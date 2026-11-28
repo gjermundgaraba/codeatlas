@@ -8,7 +8,7 @@ The pages you own, the files each covers and the pages they depend on are given 
 
 ## Inputs, in this order
 
-- `{{ATLAS}}/facts/files.json` (per file: module, lines, definitions with line ranges, resolved imports, inbound import count, repo-map rank), `module-edges.json`, `coupling.json` (file pairs that change together; `imports: false` means no import edge links them, which is hidden coupling worth explaining), `hotspots.json` (revisions and churn per file), `commits.json` (every non-merge commit with subject and files, for history).
+- `{{ATLAS}}/facts/files.json` (per file: `module`, `loc` (line count), `defs` (definitions with `start` and `end` lines), resolved `imports`, `inbound` import count, repo-map `rank`), `module-edges.json`, `coupling.json` (file pairs that change together; `imports: false` means no import edge links them, which is hidden coupling worth explaining), `cochange-pairs.json` (every pair of files that changed together in at least 2 commits, with the count as `shared`), `hotspots.json` (revisions and churn per file), `commits.json` (every non-merge commit with subject and files, for history).
 - Pages already written in `{{ATLAS}}/content/pages/wiki/`. Link to them with `[[wiki/<slug>]]` instead of re-explaining what they cover.
 - The target's AGENTS.md or CONTRIBUTING file, for rules. Cite it where it explains why; do not copy it.
 

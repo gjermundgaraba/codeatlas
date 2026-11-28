@@ -73,6 +73,8 @@ const commands = {
     const m = generateModel(atlas);
     console.log(`model: ${m.components} generated components, ${m.relations} relations -> content/model/components.generated.c4`);
     if (m.units) console.log(m.units.note ? `model: componentsFrom "units": ${m.units.note}` : `model: units: ${m.units.services} service components, ${m.units.entries} entry elements, ${m.units.externals} external systems, ${m.units.relations} unit relations${m.units.unattributed ? ` (${m.units.unattributed} yields from shared code not drawn)` : ""}`);
+    if (m.generatedContainers.length) console.log(`model: containers ${m.generatedContainers.join(", ")} are in atlas.json but not in the hand-owned .c4 files; declared them in components.generated.c4 (declare them in system.c4 to describe them)`);
+    if (m.staleContainers.length) console.log(`model: containers ${m.staleContainers.join(", ")} are declared in the hand-owned .c4 files but not in atlas.json model.containers; no code maps to them`);
     if (m.unmatched.length) console.log(`model: ${m.unmatched.length} files match no model.components rule (placed by module): ${m.unmatched.slice(0, 12).join(", ")}${m.unmatched.length > 12 ? ", …" : ""}`);
     console.log(`done in ${((Date.now() - t0) / 1000).toFixed(1)}s. Read facts/SUMMARY.md and facts/repo-map.md next.`);
   },
@@ -191,11 +193,16 @@ function report(r) {
   const u = pages.reduce((a, [, s]) => a + s.unverified, 0);
   if (u) console.log(`UNVERIFIED markers: ${u}`);
   if (r.rules) console.log(`rules: ${r.rules.rules} (${r.rules.holds} hold, ${r.rules.excepted} hold with ${r.rules.exceptions} known exceptions, ${r.rules.violated} violated${r.rules.invalid ? `, ${r.rules.invalid} invalid` : ""}); details in build/rules.json and \`atlas rules\``);
-  if (r.warnings?.length) {
-    console.log(`${r.warnings.length} warnings (\`atlas reflexion\` explains them):`);
-    for (const w of r.warnings.slice(0, 12)) console.log("  " + w);
-    if (r.warnings.length > 12) console.log(`  … ${r.warnings.length - 12} more`);
+  // Reflexion warnings fold into one count line (`atlas reflexion` or --warnings lists them); others print.
+  const rx = (r.warnings ?? []).filter((w) => w.startsWith("reflexion "));
+  const other = (r.warnings ?? []).filter((w) => !w.startsWith("reflexion "));
+  if (rx.length && !opts.warnings) {
+    const n = {};
+    for (const w of rx) { const k = w.match(/^reflexion (\S+ \(\S+\))/)?.[1] ?? "other"; n[k] = (n[k] ?? 0) + 1; }
+    console.log(`reflexion: ${Object.entries(n).map(([k, c]) => `${c} ${k}`).join(", ")}; \`atlas reflexion\` or --warnings lists them`);
   }
+  for (const w of opts.warnings ? r.warnings : other.slice(0, 12)) console.log("warning: " + w);
+  if (!opts.warnings && other.length > 12) console.log(`  … ${other.length - 12} more warnings (--warnings lists them)`);
   console.log(r.problems.length ? `${r.problems.length} problems:` : "no problems");
   for (const p of r.problems.slice(0, 60)) console.log("  " + p);
   if (r.problems.length > 60) console.log(`  … ${r.problems.length - 60} more`);

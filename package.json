@@ -15,5 +15,8 @@
     "likec4": "^1.61.1",
     "marked": "^16.0.0",
     "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "test": "node --test test/"
   }
 }

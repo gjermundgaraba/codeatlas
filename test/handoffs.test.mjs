@@ -1,0 +1,121 @@
+// Stage handoffs: each test is a way the cosmos-bot trial saw `atlas check` break between stages.
+// They share one fixture atlas and run in order.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import { makeFixture } from "./fixture.mjs";
+
+let f;
+before(() => {
+  f = makeFixture();
+  const a = f.atlas("analyze");
+  assert.equal(a.code, 0, a.out);
+});
+after(() => f?.cleanup());
+
+const setConfig = (fn) => {
+  const p = path.join(f.dir, "atlas.json");
+  const c = JSON.parse(fs.readFileSync(p, "utf8"));
+  fn(c);
+  fs.writeFileSync(p, JSON.stringify(c, null, 1));
+};
+
+test("a fresh atlas builds before any agent stage", () => {
+  const b = f.atlas("build");
+  assert.equal(b.code, 0, b.out);
+  assert.match(b.out, /no problems/);
+  assert.match(f.read("content/model/system.c4"), /user = person[\s\S]*?evidence 'README\.md'/);
+});
+
+test("starter evidence that is still TODO warns instead of failing", () => {
+  const sys = f.read("content/model/system.c4");
+  f.write("content/model/system.c4", sys.replace(/(user = person[\s\S]*?evidence ')README\.md'/, "$1TODO: cite README or docs'"));
+  const c = f.atlas("check");
+  assert.equal(c.code, 0, c.out);
+  assert.match(c.out, /warning: model element user: evidence is still the starter's TODO/);
+  f.write("content/model/system.c4", sys);
+});
+
+test("reflexion warnings fold into one count line", () => {
+  const c = f.atlas("check");
+  assert.match(c.out, /^reflexion: 1 divergence \(container\), 1 divergence \(component\);/m);
+  assert.doesNotMatch(c.out, /reflexion divergence/);
+  assert.match(f.atlas("check", "--warnings").out, /warning: reflexion divergence \(container\): system\.api -> system\.store/);
+});
+
+test("renaming a container in atlas.json keeps the model valid", () => {
+  setConfig((c) => (c.model.containers.find((x) => x.id === "store").id = "backend"));
+  const a = f.atlas("analyze");
+  assert.match(a.out, /containers backend are in atlas.json but not in the hand-owned/);
+  assert.match(a.out, /containers store are declared in the hand-owned .c4 files but not in atlas.json/);
+  assert.match(f.read("content/model/components.generated.c4"), /extend system \{\n\s+backend = container 'packages\/store'/);
+  const c = f.atlas("check");
+  assert.equal(c.code, 0, c.out);
+  assert.match(c.out, /system\.api -> system\.backend|1 divergence \(container\)/);
+  setConfig((c) => (c.model.containers.find((x) => x.id === "backend").id = "store"));
+  assert.equal(f.atlas("analyze").code, 0);
+});
+
+test("a declared relation from an element nested in a component is checked as that component", () => {
+  f.write("content/model/intent.c4", `model {
+  extend system.api.src {
+    handler = component 'Request handler' {
+      metadata {
+        source 'static'
+        evidence 'packages/api/src/server.ts'
+      }
+    }
+  }
+  system.api.src.handler -> system.store 'saves orders' {
+    metadata {
+      source 'static'
+      evidence 'packages/api/src/server.ts:1'
+    }
+  }
+}
+`);
+  const r = JSON.parse(f.atlas("reflexion", "--json").out);
+  assert.equal(r.unchecked.length, 0, JSON.stringify(r.unchecked));
+  const row = r.levels.container.find((x) => x.from === "system.api" && x.to === "system.store");
+  assert.equal(row.class, "convergence");
+  fs.rmSync(path.join(f.dir, "content/model/intent.c4"));
+});
+
+test("a claim audited wrong, then rewritten and marked fixed, passes check", () => {
+  f.write("content/pages/overview.md", "# Overview\n\nThe API stores each order in a database table. ⟦packages/api/src/server.ts#L3-L6⟧\n");
+  const first = f.atlas("check");
+  assert.equal(first.code, 0, first.out);
+  const claim = fs.readFileSync(path.join(f.dir, "build/claims.jsonl"), "utf8").split("\n").map((l) => l && JSON.parse(l)).find((c) => c?.page === "overview");
+  const row = { id: claim.id, key: claim.key, text: claim.claim, verdict: "wrong", note: "it is an in-memory array" };
+  f.write("content/audits/v1.jsonl", JSON.stringify(row) + "\n");
+  assert.match(f.atlas("check").out, /audited wrong and not marked fixed/);
+
+  f.write("content/pages/overview.md", "# Overview\n\nThe API passes each order to `saveOrder`, which keeps it in an in-memory array. ⟦packages/api/src/server.ts#L3-L6⟧\n");
+  assert.match(f.atlas("check").out, /matches no current claim/, "an unfixed row for a changed claim still needs a re-audit");
+  f.write("content/audits/v1.jsonl", JSON.stringify({ ...row, fixed: true }) + "\n");
+  const fixed = f.atlas("check");
+  assert.equal(fixed.code, 0, fixed.out);
+  assert.match(fixed.out, /audits: 1 wrong/);
+  fs.rmSync(path.join(f.dir, "content/audits/v1.jsonl"));
+});
+
+test("walkthrough size counts main steps, not branches", () => {
+  const node = (id) => ({ id, label: id, text: "Handles the request.", path: "packages/api/src/server.ts", lines: [[3, 6]], expect: ["saveOrder(order)"] });
+  const wt = (steps) => JSON.stringify({ label: "Order", title: "t", steps });
+  // 5 steps with 2 branches each: 15 nodes, inside the brief's 5–12 steps.
+  f.write("content/walkthroughs/order.json", wt([1, 2, 3, 4, 5].map((i) => ({ ...node(`s${i}`), branches: [node(`s${i}a`), node(`s${i}b`)] }))));
+  const ok = f.atlas("check");
+  assert.equal(ok.code, 0, ok.out);
+  f.write("content/walkthroughs/order.json", wt(Array.from({ length: 13 }, (_, i) => node(`s${i}`))));
+  assert.match(f.atlas("check").out, /walkthrough\/order: 13 main steps/);
+  fs.rmSync(path.join(f.dir, "content/walkthroughs/order.json"));
+});
+
+test("query path takes --to like the query: embeds do", () => {
+  const positional = f.atlas("query", "path", "handleRequest", "saveOrder", "--json");
+  const flag = f.atlas("query", "path", "handleRequest", "--to", "saveOrder", "--json");
+  assert.equal(flag.code, 0, flag.out);
+  assert.deepEqual(JSON.parse(flag.out), JSON.parse(positional.out));
+  assert.match(f.atlas("query", "who-calls", "x").out, /unknown question "who-calls"/);
+});
