@@ -10,6 +10,8 @@
 //   atlas status             what exists, what is missing, what to do next
 //   atlas brief <stage>      prints the subagent brief for a stage (see skills/)
 //   atlas query <question>   path | who-provides | uses | blast | why | cycles | entries | map  (--json for agents)
+//   atlas reflexion          declared model vs actual dependencies: convergences, divergences, absences
+//                            [--level container|component] [--class divergence] [--evidence N] [--json]
 //
 // Global: --atlas <dir> (default: cwd or its parents, or $ATLAS_DIR).
 import { spawnSync } from "node:child_process";
@@ -23,6 +25,7 @@ import { check } from "../lib/check.mjs";
 import { refresh } from "../lib/refresh.mjs";
 import { buildSite } from "../lib/site.mjs";
 import { query } from "../lib/query.mjs";
+import { exportModel, reflexionText, writeReflexion } from "../lib/reflexion.mjs";
 
 const { pos, opts } = parseArgs(process.argv.slice(2));
 const cmd = pos.shift();
@@ -119,6 +122,14 @@ const commands = {
     } catch (e) { die(e.message); }
   },
 
+  reflexion() {
+    const atlas = loadAtlas();
+    try {
+      const r = writeReflexion(atlas, exportModel(atlas));
+      process.stdout.write((opts.json ? JSON.stringify(r, null, 2) : reflexionText(r, { level: opts.level, cls: opts.class, evidence: opts.evidence != null ? +opts.evidence : 5 })) + "\n");
+    } catch (e) { die(e.message); }
+  },
+
   brief() {
     const stage = pos[0];
     const f = path.join(ROOT, "skills", "codebase-atlas", "briefs", `${stage}.md`);
@@ -136,13 +147,18 @@ function report(r) {
   if (v.length) console.log(`audits: ${v.map(([k, n]) => `${n} ${k}`).join(", ")}`);
   const u = pages.reduce((a, [, s]) => a + s.unverified, 0);
   if (u) console.log(`UNVERIFIED markers: ${u}`);
+  if (r.warnings?.length) {
+    console.log(`${r.warnings.length} warnings (\`atlas reflexion\` explains them):`);
+    for (const w of r.warnings.slice(0, 12)) console.log("  " + w);
+    if (r.warnings.length > 12) console.log(`  … ${r.warnings.length - 12} more`);
+  }
   console.log(r.problems.length ? `${r.problems.length} problems:` : "no problems");
   for (const p of r.problems.slice(0, 60)) console.log("  " + p);
   if (r.problems.length > 60) console.log(`  … ${r.problems.length - 60} more`);
 }
 
 if (!commands[cmd]) {
-  console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1, 14).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+  console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1, 16).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(cmd ? 1 : 0);
 }
 commands[cmd]();

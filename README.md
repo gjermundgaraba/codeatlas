@@ -10,6 +10,7 @@ It combines six experiments run on one real TypeScript monorepo; `skills/codebas
 - **Agents write content** under `<atlas>/content/`, all plain text: Markdown pages, walkthrough JSON, `.c4` model files, HTML views, audit JSONL, agent files and eval tables. Each stage has a brief (`atlas brief <stage>`) that is a complete subagent prompt.
 - **The CLI gates and renders** (`atlas check`, `atlas build`): every `⟦path#La-Lb⟧` citation, walkthrough snippet and model evidence path is checked against the pinned commit, and the site shows each claim's evidence in a popover with its audit verdict.
 - **The CLI answers structural questions** (`atlas query path|who-provides|uses|blast|why|cycles|entries|map`), for agents (`--json`) and people.
+- **The CLI checks the model against the code** (`atlas reflexion`): a reflexion model that sorts every arrow between components and containers into convergence, divergence or absence, with the `file:line` evidence behind it, shown on the site's "Declared vs actual" page and as `atlas check` warnings.
 - **The CLI tracks drift** (`atlas refresh`): which claims still hold, only moved, or went stale after new commits.
 
 ## Quick start
@@ -34,7 +35,7 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 
 - `bin/atlas.mjs`: the CLI.
 - `lib/analyze/`: fact extraction (`graph.mjs`, `ts.mjs` for JS/TS, `effect.mjs` for Effect units, `python_graph.py`, `git_signals.py`, `cluster.py`, `summary.mjs`, `model.mjs`).
-- `lib/check.mjs`, `lib/refresh.mjs`, `lib/content.mjs`, `lib/query.mjs`: the gate, drift tracking, content conventions and structural queries.
+- `lib/check.mjs`, `lib/refresh.mjs`, `lib/content.mjs`, `lib/query.mjs`, `lib/reflexion.mjs`: the gate, drift tracking, content conventions, structural queries and the declared-vs-actual comparison.
 - `lib/site.mjs`, `site/assets/`: the static site, including the walkthrough player and the embedded LikeC4 viewer.
 - `skills/codebase-atlas/`: the skill (`SKILL.md`) and the stage briefs (`briefs/*.md`). `.agents/skills/codebase-atlas` links to it so agents working in this directory find it.
 - `templates/walkthrough.example.json`: the walkthrough schema by example.
