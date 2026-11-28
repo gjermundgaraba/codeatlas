@@ -63,11 +63,15 @@ for f in files:
                          "start": n.lineno, "end": n.end_lineno, "exported": not n.name.startswith("_")})
         elif isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) and n.targets[0].id.isupper():
             defs.append({"name": n.targets[0].id, "kind": "Constant", "start": n.lineno, "end": n.end_lineno, "exported": True})
+    # Imports under `if TYPE_CHECKING:` (or typing.TYPE_CHECKING) never run: they are type-only.
+    type_only = {id(m) for g in ast.walk(tree) if isinstance(g, ast.If) and ast.unparse(g.test).split(".")[-1] == "TYPE_CHECKING"
+                 for b in g.body for m in ast.walk(b) if isinstance(m, (ast.Import, ast.ImportFrom))}
     for n in ast.walk(tree):
+        typed = {"typeOnly": True} if id(n) in type_only else {}
         if isinstance(n, ast.Import):
             for a in n.names:
                 t = resolve(a.name)
-                imports.append({"spec": a.name, "file": t, "names": [a.asname or a.name]} if t else {"spec": a.name, "external": True})
+                imports.append({"spec": a.name, "file": t, "names": [a.asname or a.name], **typed} if t else {"spec": a.name, "external": True, **typed})
         elif isinstance(n, ast.ImportFrom):
             base = n.module or ""
             if n.level:
@@ -80,8 +84,8 @@ for f in files:
             targets.discard(None)
             if targets:
                 for t in sorted(targets):
-                    imports.append({"spec": ("." * n.level) + (n.module or ""), "file": t, "names": names})
+                    imports.append({"spec": ("." * n.level) + (n.module or ""), "file": t, "names": names, **typed})
             else:
-                imports.append({"spec": ("." * n.level) + (n.module or ""), "external": True})
+                imports.append({"spec": ("." * n.level) + (n.module or ""), "external": True, **typed})
     out[f] = {"defs": defs, "imports": imports}
 print(json.dumps(out))
