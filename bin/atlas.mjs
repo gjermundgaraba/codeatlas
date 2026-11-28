@@ -4,7 +4,9 @@
 //   atlas init <target-repo> [--out <atlas-dir>] [--name N] [--repo-url URL]
 //   atlas analyze            facts/: inventory, import graph, repo map, git signals, clusters, SUMMARY.md,
 //                            and content/model/components.generated.c4
-//   atlas check              mechanical gate over content/ -> build/claims.jsonl (exit 1 on problems)
+//   atlas check              mechanical gate over content/ -> build/claims.jsonl (exit 1 on problems),
+//                            including the architecture rules in content/rules.md
+//   atlas rules [--try "<rule>"]   evaluates content/rules.md (or one draft rule) and lists every violation
 //   atlas refresh [rev]      which claims went stale at <rev> (default HEAD of the target); --relink
 //   atlas build              build/site (static); runs check first
 //   atlas status             what exists, what is missing, what to do next
@@ -23,6 +25,7 @@ import { check } from "../lib/check.mjs";
 import { refresh } from "../lib/refresh.mjs";
 import { buildSite } from "../lib/site.mjs";
 import { query } from "../lib/query.mjs";
+import { runRules } from "../lib/rules.mjs";
 
 const { pos, opts } = parseArgs(process.argv.slice(2));
 const cmd = pos.shift();
@@ -103,6 +106,7 @@ const commands = {
       ["views", n(atlas.content("views"), ".html")],
       ["audits", n(atlas.content("audits"), ".jsonl")],
       ["agent files", n(atlas.content("agent-files"))],
+      ["rules (rules.md)", has(atlas.content("rules.md")) ? "yes" : "no"],
       ["evals", n(atlas.content("evals"), ".json")],
       ["built site", has(atlas.build("site", "index.html")) ? "yes" : "no"],
     ];
@@ -117,6 +121,29 @@ const commands = {
       const r = query(atlas, sub, pos, opts);
       process.stdout.write((opts.json && r.json !== undefined ? JSON.stringify(r.json, null, 2) : r.text) + "\n");
     } catch (e) { die(e.message); }
+  },
+
+  rules() {
+    const atlas = loadAtlas();
+    const file = atlas.content("rules.md");
+    // --try "forbid: a -> b; edges: runtime" evaluates one draft rule block; `;` separates its lines.
+    const only = opts.try ? [{ id: "try", line: 0, statement: "(draft)", reason: "(draft)", block: { lines: String(opts.try).split(/;|\n/).map((text) => ({ text, line: 0 })) } }] : undefined;
+    if (!only && !fs.existsSync(file)) die(`no ${file}; write one (see \`atlas brief rules\`) or pass --try "<rule>"`);
+    const r = runRules(atlas, only ? "" : fs.readFileSync(file, "utf8"), { only });
+    if (opts.json) { process.stdout.write(JSON.stringify(r.rules, null, 2) + "\n"); return; }
+    for (const p of r.problems.filter((p) => p.startsWith("rules.md:") && !/^rules\.md:\d+: [a-z0-9-]+: exception/.test(p))) console.log(p);
+    for (const x of r.rules) {
+      console.log(`\n${x.id}: ${x.status.toUpperCase()}  (${x.checked} edges examined; ${x.violations.length} violations, ${x.exceptions.length} known exceptions)`);
+      for (const e of x.errors) console.log(`  error: ${e}`);
+      for (const [label, list] of [["violation", x.violations], ["exception", x.exceptions]]) for (const v of list) {
+        console.log(`  ${label}: ${v.cycle ? `cycle ${v.cycle.join(" -> ")}` : `${v.from} -> ${v.to}`}${v.cycle ? `  (${v.members.length} nodes in the cycle group: ${v.members.join(", ")})` : v.count > 1 ? `  (${v.count} edges)` : ""}${v.reason ? `  — ${v.reason}` : ""}`);
+        for (const e of v.evidence) console.log(`      ${e.file}:${e.line}  ${e.what}`);
+      }
+      for (const u of x.unusedExceptions) console.log(`  stale exception: ${u.from} -> ${u.to} (matches nothing; remove it)`);
+    }
+    const s = r.summary;
+    console.log(`\n${s.rules} rules: ${s.holds} hold, ${s.excepted} hold with ${s.exceptions} known exceptions, ${s.violated} violated${s.invalid ? `, ${s.invalid} invalid` : ""}`);
+    if (r.problems.length) process.exit(1);
   },
 
   brief() {
@@ -136,13 +163,14 @@ function report(r) {
   if (v.length) console.log(`audits: ${v.map(([k, n]) => `${n} ${k}`).join(", ")}`);
   const u = pages.reduce((a, [, s]) => a + s.unverified, 0);
   if (u) console.log(`UNVERIFIED markers: ${u}`);
+  if (r.rules) console.log(`rules: ${r.rules.rules} (${r.rules.holds} hold, ${r.rules.excepted} hold with ${r.rules.exceptions} known exceptions, ${r.rules.violated} violated${r.rules.invalid ? `, ${r.rules.invalid} invalid` : ""}); details in build/rules.json and \`atlas rules\``);
   console.log(r.problems.length ? `${r.problems.length} problems:` : "no problems");
   for (const p of r.problems.slice(0, 60)) console.log("  " + p);
   if (r.problems.length > 60) console.log(`  … ${r.problems.length - 60} more`);
 }
 
 if (!commands[cmd]) {
-  console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1, 14).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+  console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1).join("\n").split(/\n(?!\/\/)/)[0].split("\n").map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(cmd ? 1 : 0);
 }
 commands[cmd]();
