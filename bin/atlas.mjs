@@ -3,7 +3,7 @@
 //
 //   atlas init <target-repo> [--out <atlas-dir>] [--name N] [--repo-url URL]
 //   atlas analyze            facts/: inventory, import graph, repo map, git signals, clusters, SUMMARY.md,
-//                            and content/model/components.generated.c4
+//                            and content/model/components.generated.c4 (atlas.json model.componentsFrom: folders | units)
 //   atlas check              mechanical gate over content/ -> build/claims.jsonl (exit 1 on problems),
 //                            including the architecture rules in content/rules.md
 //   atlas rules [--try "<rule>"]   evaluates content/rules.md (or one draft rule) and lists every violation
@@ -69,6 +69,7 @@ const commands = {
     writeSummary(atlas);
     const m = generateModel(atlas);
     console.log(`model: ${m.components} generated components, ${m.relations} relations -> content/model/components.generated.c4`);
+    if (m.units) console.log(m.units.note ? `model: componentsFrom "units": ${m.units.note}` : `model: units: ${m.units.services} service components, ${m.units.entries} entry elements, ${m.units.externals} external systems, ${m.units.relations} unit relations${m.units.unattributed ? ` (${m.units.unattributed} yields from shared code not drawn)` : ""}`);
     if (m.unmatched.length) console.log(`model: ${m.unmatched.length} files match no model.components rule (placed by module): ${m.unmatched.slice(0, 12).join(", ")}${m.unmatched.length > 12 ? ", …" : ""}`);
     console.log(`done in ${((Date.now() - t0) / 1000).toFixed(1)}s. Read facts/SUMMARY.md and facts/repo-map.md next.`);
   },

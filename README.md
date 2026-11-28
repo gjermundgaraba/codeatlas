@@ -6,7 +6,7 @@ It combines six experiments run on one real TypeScript monorepo; `skills/codebas
 
 ## How it splits the work
 
-- **The CLI computes facts** (`bin/atlas.mjs analyze`): inventory, import graph for JS/TS (TypeScript compiler API, with a declaration-level reference graph), Python and Go, Effect services, layers and entry points, a PageRank repo map, git hotspots and co-change coupling, Leiden clusters, and generated model components. Agents read these instead of rediscovering them.
+- **The CLI computes facts** (`bin/atlas.mjs analyze`): inventory, import graph for JS/TS (TypeScript compiler API, with a declaration-level reference graph), Python and Go, Effect services, layers and entry points, a PageRank repo map, git hotspots and co-change coupling, Leiden clusters, and generated model components: from folders by default, or with `"model": {"componentsFrom": "units"}` in atlas.json, from the units a framework declares (a component per service and its layers, entry points, requirement edges, and external systems from required platform services). Agents read these instead of rediscovering them.
 - **Agents write content** under `<atlas>/content/`, all plain text: Markdown pages, walkthrough JSON, `.c4` model files, HTML views, audit JSONL, agent files and eval tables. Each stage has a brief (`atlas brief <stage>`) that is a complete subagent prompt.
 - **The CLI gates and renders** (`atlas check`, `atlas build`): every `⟦path#La-Lb⟧` citation, walkthrough snippet and model evidence path is checked against the pinned commit, and the site shows each claim's evidence in a popover with its audit verdict.
 - **The CLI checks architecture rules** (`atlas rules`, and on every `atlas check`): invariants such as "domain code never touches the database" or "the web app never imports server code", which an agent proposes from the repository's guidance and the dependency graph confirms. Each has a reason with a citation, known exceptions are listed with theirs, and any other violation fails the check. The site's Invariants page shows each rule with its evidence.
@@ -35,7 +35,7 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 ## Layout
 
 - `bin/atlas.mjs`: the CLI.
-- `lib/analyze/`: fact extraction (`graph.mjs`, `ts.mjs` for JS/TS, `effect.mjs` for Effect units, `python_graph.py`, `git_signals.py`, `cluster.py`, `summary.mjs`, `model.mjs`).
+- `lib/analyze/`: fact extraction (`graph.mjs`, `ts.mjs` for JS/TS, `effect.mjs` for Effect units, `python_graph.py`, `git_signals.py`, `cluster.py`, `summary.mjs`, `model.mjs`, `units-model.mjs` for components from framework units).
 - `lib/rules.mjs`: architecture rules and the Invariants page.
 - `lib/check.mjs`, `lib/refresh.mjs`, `lib/content.mjs`, `lib/query.mjs`, `lib/query-core.mjs`, `lib/explore.mjs`: the gate, drift tracking, content conventions, structural queries (the core runs in Node and in the browser), and the Explore and matrix pages with `query:` embeds.
 - `lib/reflexion.mjs`, `lib/reflexion-site.mjs`: the declared-vs-actual comparison and its page.
