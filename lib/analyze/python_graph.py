@@ -67,7 +67,7 @@ for f in files:
         if isinstance(n, ast.Import):
             for a in n.names:
                 t = resolve(a.name)
-                imports.append({"spec": a.name, "file": t, "names": [a.asname or a.name]} if t else {"spec": a.name, "external": True})
+                imports.append({"spec": a.name, "file": t, "names": [a.asname or a.name], "line": n.lineno} if t else {"spec": a.name, "external": True, "line": n.lineno})
         elif isinstance(n, ast.ImportFrom):
             base = n.module or ""
             if n.level:
@@ -80,8 +80,8 @@ for f in files:
             targets.discard(None)
             if targets:
                 for t in sorted(targets):
-                    imports.append({"spec": ("." * n.level) + (n.module or ""), "file": t, "names": names})
+                    imports.append({"spec": ("." * n.level) + (n.module or ""), "file": t, "names": names, "line": n.lineno})
             else:
-                imports.append({"spec": ("." * n.level) + (n.module or ""), "external": True})
+                imports.append({"spec": ("." * n.level) + (n.module or ""), "external": True, "line": n.lineno})
     out[f] = {"defs": defs, "imports": imports}
 print(json.dumps(out))
