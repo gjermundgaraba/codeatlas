@@ -1,0 +1,52 @@
+# codeatlas
+
+Point an agent at this project and a target repository, and get a verified, browsable atlas of that codebase: an architecture guide, a grounded wiki, a LikeC4 architecture model with diagrams, step-by-step flow walkthroughs, git-history facts (hotspots, hidden coupling, ownership, clusters), drafted agent context files, and the audits and evals that say how far to trust each part. Everything renders as one static site.
+
+It combines six experiments run on one real TypeScript monorepo; `skills/codebase-atlas/SKILL.md` lists what each showed and how the pipeline answers it.
+
+## How it splits the work
+
+- **The CLI computes facts** (`bin/atlas.mjs analyze`): inventory, import graph for JS/TS, Python and Go, a PageRank repo map, git hotspots and co-change coupling, Leiden clusters, and generated model components. Agents read these instead of rediscovering them.
+- **Agents write content** under `<atlas>/content/`, all plain text: Markdown pages, walkthrough JSON, `.c4` model files, HTML views, audit JSONL, agent files and eval tables. Each stage has a brief (`atlas brief <stage>`) that is a complete subagent prompt.
+- **The CLI gates and renders** (`atlas check`, `atlas build`): every `⟦path#La-Lb⟧` citation, walkthrough snippet and model evidence path is checked against the pinned commit, and the site shows each claim's evidence in a popover with its audit verdict.
+- **The CLI tracks drift** (`atlas refresh`): which claims still hold, only moved, or went stale after new commits.
+
+## Quick start
+
+```sh
+npm install                       # in this directory; Node 20+, git, python3; uv for clustering
+node bin/atlas.mjs init ../some-repo --out ../atlas-some-repo
+cd ../atlas-some-repo
+node ../codeatlas/bin/atlas.mjs analyze
+node ../codeatlas/bin/atlas.mjs status
+```
+
+Then give an agent this prompt from the atlas directory:
+
+```text copy Copy Agent Prompt
+Build the codebase atlas in this directory with the codebase-atlas skill in <path to codeatlas>/skills/codebase-atlas. Run every stage, use subagents with the stage briefs, and finish with a passing `atlas build`.
+```
+
+Serve the result with any static server, such as `python3 -m http.server -d build/site 8080`.
+
+## Layout
+
+- `bin/atlas.mjs`: the CLI.
+- `lib/analyze/`: fact extraction (`graph.mjs`, `python_graph.py`, `git_signals.py`, `cluster.py`, `summary.mjs`, `model.mjs`).
+- `lib/check.mjs`, `lib/refresh.mjs`, `lib/content.mjs`: the gate, drift tracking and content conventions.
+- `lib/site.mjs`, `site/assets/`: the static site, including the walkthrough player and the embedded LikeC4 viewer.
+- `skills/codebase-atlas/`: the skill (`SKILL.md`) and the stage briefs (`briefs/*.md`). `.agents/skills/codebase-atlas` links to it so agents working in this directory find it.
+- `templates/walkthrough.example.json`: the walkthrough schema by example.
+- `examples/atlas-ci.yml`: a CI job that keeps an atlas honest as the target changes.
+
+## Content conventions
+
+- Pages: `content/pages/<slug>.md`, with optional frontmatter `kind` (overview, guide, wiki, flow, decision, eval, agents, note), `title`, `navTitle`, `group`, `order`, `featured`, `summary`, `requireCitations`. Subfolders become slug prefixes.
+- Embeds, each on its own line: `![cap](view:name)`, `![cap](walkthrough:id)`, `![cap](model:viewId)`, `![cap](chart:hotspots|coupling|clusters|modules)`, `![cap](eval:name)`, `![cap](agentfile:path)`.
+- Links: `[[slug]]`. History: `commit:<sha>`. Unchecked claims: `UNVERIFIED:`.
+
+## Limits
+
+- Import graphs exist for JS/TS, Python and Go only; other languages get facts from git and the file inventory, and the model falls back to folders.
+- The model viewer and validation need the `likec4` npm package (no JVM). Clustering needs `uv`; without it, analyze skips clusters.
+- The evals are briefs, not automation: they need agent runs and the user's approval.

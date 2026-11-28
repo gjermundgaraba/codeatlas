@@ -1,0 +1,25 @@
+# Example GitHub Actions workflow for a repository that keeps its atlas next to the code, with
+# codeatlas vendored at tools/codeatlas and the atlas at docs/atlas (atlas.json "target": "../..").
+# On every pull request it checks the atlas still verifies at the pinned commit, and reports how
+# many claims the pull request makes stale. Rebuilding the content stays an agent's job.
+name: atlas
+on: pull_request
+jobs:
+  atlas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix tools/codeatlas
+      - name: Check the atlas at its pinned commit
+        working-directory: docs/atlas
+        run: node ../../tools/codeatlas/bin/atlas.mjs check
+      - name: Claims made stale by this pull request
+        working-directory: docs/atlas
+        run: |
+          node ../../tools/codeatlas/bin/atlas.mjs refresh HEAD | tee refresh.txt
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; cat refresh.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"

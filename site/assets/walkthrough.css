@@ -1,0 +1,44 @@
+/* Walkthrough layout (from experiment 3's template). */
+.h { font-size: 13px; font-weight: 500; margin: 24px 0 6px; }
+.prose, .bg li { max-width: 65ch; text-wrap: pretty; margin: 0 0 8px; }
+.bg { margin: 0; padding-left: 16px; }
+.bg .term { color: var(--foreground); font-weight: 500; }
+.bg li { color: var(--muted-foreground); }
+.controls { margin: 4px 0 12px; }
+.cap { margin-top: 12px; max-width: 65ch; text-wrap: pretty; }
+#flow { position: relative; }
+#wires { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.step { display: grid; grid-template-columns: minmax(0, 280px) minmax(0, 230px); column-gap: 48px; align-items: start; }
+.branches { display: grid; gap: 8px; }
+.gap { height: 30px; padding-left: 30px; font-size: 11px; line-height: 30px; color: var(--muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.node { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; background: var(--background); border: 0; border-radius: 6px; padding: 7px 10px; box-shadow: 0 0 0 1px var(--border); position: relative; }
+.node .n { display: block; font-size: 12px; line-height: 16px; }
+.node .s { display: block; font-size: 11px; line-height: 16px; color: var(--muted-foreground); }
+.node .k { color: var(--muted-foreground); font-size: 11px; margin-right: 6px; font-variant-numeric: tabular-nums; }
+.node.branch { box-shadow: none; outline: 1px dashed var(--muted-foreground); outline-offset: -1px; }
+.node[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--chart-1); }
+.node.branch[aria-expanded="true"] { outline: 2px solid var(--chart-1); outline-offset: -2px; }
+.node:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+@media (hover: hover) { .node:hover { background: var(--muted); } }
+.detail { grid-column: 1 / -1; padding: 10px 0 2px 30px; }
+.detail p { max-width: 65ch; text-wrap: pretty; margin: 0 0 8px; }
+.ref { font-family: var(--font-mono); font-size: 11px; color: var(--muted-foreground); overflow-wrap: anywhere; margin-bottom: 6px; }
+pre.code { margin: 0; padding: 10px 12px; background: var(--card); box-shadow: 0 0 0 1px var(--border); border-radius: var(--radius); font: 11px/16px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+pre.code .ln { color: var(--muted-foreground); user-select: none; display: inline-block; min-width: 4ch; margin-right: 8px; text-align: right; }
+pre.code .row { display: block; padding-left: calc(4ch + 8px); text-indent: calc(-4ch - 8px); }
+.handoff { font-size: 12px; color: var(--muted-foreground); margin-top: 8px; }
+.q { margin-bottom: 16px; max-width: 65ch; }
+.q p { margin: 0 0 6px; text-wrap: pretty; }
+.opts { display: grid; gap: 6px; }
+.opts .ui-btn { justify-content: flex-start; text-align: left; height: auto; min-height: 28px; padding-top: 4px; padding-bottom: 4px; white-space: normal; }
+.opts .ui-btn[data-mark="right"] { box-shadow: 0 0 0 2px var(--success); }
+.opts .ui-btn[data-mark="wrong"] { box-shadow: 0 0 0 2px var(--destructive); }
+.fb { margin-top: 6px; }
+.fb .ui-status { margin-right: 6px; }
+.linkbtn { background: none; border: 0; padding: 0; font: inherit; font-size: 12px; color: var(--link); cursor: pointer; }
+@media (max-width: 560px) {
+	.step { grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr); column-gap: 20px; }
+	.detail { padding-left: 24px; }
+	.gap { padding-left: 26px; }
+}
+@media print { .controls, #reset { display: none; } }

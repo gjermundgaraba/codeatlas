@@ -1,0 +1,67 @@
+{
+ "label": "Checkout to paid order",
+ "title": "A checkout becomes an order row first, and only a webhook from the payment provider marks it paid",
+ "sub": "How a POST /checkout turns into a pending order, a payment intent, and later a paid order. (An invented example showing the format; its paths are not real.)",
+ "background": [
+  ["Orders.", "An order row has a status: `pending`, `paid` or `cancelled`. Only the webhook handler moves it to `paid`."],
+  ["Payment intents.", "The payment provider returns an intent id at checkout and later calls our webhook with the result for that id."]
+ ],
+ "intuition": [
+  "Think of a coat check: you get a ticket (the pending order) before anyone knows whether the coat is valuable. The provider's webhook is the attendant coming back with the verdict, matched by ticket number.",
+  "Two things keep it correct: the order is stored before the provider is called, so a crash never loses a payment, and the webhook updates the order only while it is still pending, so a repeated webhook changes nothing."
+ ],
+ "omits": "Left out: refunds, the email receipt worker, and retries of failed provider calls.",
+ "default": "webhook",
+ "steps": [
+  {
+   "id": "route",
+   "label": "Checkout route",
+   "sub": "routes/checkout.ts",
+   "path": "src/routes/checkout.ts",
+   "lines": [[12, 30]],
+   "expect": ["router.post(\"/checkout\"", "orders.createPending"],
+   "text": "The route validates the cart, then stores a `pending` order before talking to the provider. If the provider call fails, the order stays pending and a sweeper cancels it later.",
+   "out": "a pending order id"
+  },
+  {
+   "id": "intent",
+   "label": "Create payment intent",
+   "sub": "payments/provider.ts",
+   "path": "src/payments/provider.ts",
+   "lines": [[40, 58]],
+   "expect": ["createIntent", "metadata: { orderId }"],
+   "text": "The provider client creates an intent carrying the order id in its metadata, which is how the webhook finds the order again.",
+   "out": "an intent id stored on the order"
+  },
+  {
+   "id": "webhook",
+   "label": "Webhook marks it paid",
+   "sub": "routes/webhooks.ts",
+   "path": "src/routes/webhooks.ts",
+   "lines": [[20, 44]],
+   "expect": ["verifySignature", "WHERE status = 'pending'"],
+   "text": "The webhook verifies the provider's signature, then sets the order to `paid` only where it is still pending. This conditional update is what makes repeated deliveries harmless.",
+   "out": "a paid order",
+   "branches": [
+    {
+     "id": "duplicate",
+     "label": "Same webhook twice",
+     "sub": "update matches no row",
+     "path": "src/routes/webhooks.ts",
+     "lines": [[45, 50]],
+     "expect": ["rowsAffected === 0"],
+     "text": "A second delivery updates no row, and the handler still answers 200 so the provider stops retrying."
+    }
+   ]
+  }
+ ],
+ "quiz": [
+  {
+   "q": "Why is the order stored before the provider is called?",
+   "options": ["To make checkout faster", "So a crash after the provider call never loses track of a payment", "Because the provider requires it", "To lock the cart"],
+   "answer": 1,
+   "why": "The pending row exists before money can move, and the webhook can always find it by the order id in the intent's metadata.",
+   "node": "route"
+  }
+ ]
+}

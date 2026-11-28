@@ -1,0 +1,15 @@
+{
+  "name": "codeatlas",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Point an agent at this project and a target repo; get a verified, browsable codebase atlas.",
+  "bin": { "atlas": "bin/atlas.mjs" },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@babel/parser": "^7.28.0",
+    "diff": "^8.0.0",
+    "likec4": "^1.61.1",
+    "marked": "^16.0.0"
+  }
+}

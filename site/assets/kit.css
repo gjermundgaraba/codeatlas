@@ -1,0 +1,72 @@
+/* Design tokens and the subset of Amp's view kit (.ui-*) that atlas pages and views use.
+   Views in content/views/*.html can use these tokens and classes and render the same in Amp and here. */
+:root {
+	--background: #ffffff; --foreground: #18181b; --muted-foreground: #6b6b74;
+	--border: rgb(0 0 0 / 0.1); --grid: rgb(0 0 0 / 0.05); --card: rgb(0 0 0 / 0.025); --muted: rgb(0 0 0 / 0.06);
+	--chart-1: #2563eb; --chart-2: #d97706; --chart-3: #7c3aed; --chart-4: #059669; --chart-5: #db2777; --chart-6: #0891b2;
+	--chart-context: #a1a1aa; --success: #16a34a; --warning: #d97706; --destructive: #dc2626;
+	--link: #2563eb; --radius: 8px;
+	--series-1: #2563eb; --series-2: #d97706; --series-3: #7c3aed; --series-4: #059669; --series-5: #db2777;
+	--series-6: #0891b2; --series-7: #65a30d; --series-8: #ea580c; --series-9: #4f46e5; --series-10: #0d9488;
+	--font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+	--font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme="light"]) {
+		--background: #0c0c0e; --foreground: #ececef; --muted-foreground: #a1a1aa;
+		--border: rgb(255 255 255 / 0.12); --grid: rgb(255 255 255 / 0.06); --card: rgb(255 255 255 / 0.03); --muted: rgb(255 255 255 / 0.08);
+		--chart-1: #60a5fa; --chart-2: #fbbf24; --chart-3: #a78bfa; --chart-4: #34d399; --chart-5: #f472b6; --chart-6: #22d3ee;
+		--chart-context: #52525b; --success: #4ade80; --warning: #fbbf24; --destructive: #f87171; --link: #60a5fa;
+		color-scheme: dark;
+	}
+}
+:root[data-theme="dark"] {
+	--background: #0c0c0e; --foreground: #ececef; --muted-foreground: #a1a1aa;
+	--border: rgb(255 255 255 / 0.12); --grid: rgb(255 255 255 / 0.06); --card: rgb(255 255 255 / 0.03); --muted: rgb(255 255 255 / 0.08);
+	--chart-1: #60a5fa; --chart-2: #fbbf24; --chart-3: #a78bfa; --chart-4: #34d399; --chart-5: #f472b6; --chart-6: #22d3ee;
+	--chart-context: #52525b; --success: #4ade80; --warning: #fbbf24; --destructive: #f87171; --link: #60a5fa;
+	color-scheme: dark;
+}
+html { background: var(--background); }
+body { margin: 0; background: var(--background); color: var(--foreground); font: 13px/20px var(--font-sans); -webkit-font-smoothing: antialiased; }
+code { font-family: var(--font-mono); font-size: 0.92em; }
+.ui-header { margin-bottom: 16px; }
+.ui-title { font-size: 13px; font-weight: 500; line-height: 20px; margin: 0; text-wrap: balance; }
+.ui-sub { font-size: 12px; color: var(--muted-foreground); margin: 0; text-wrap: pretty; }
+.ui-label { font-size: 12px; color: var(--muted-foreground); }
+.ui-caption { font-size: 11px; line-height: 16px; color: var(--muted-foreground); }
+.ui-muted { color: var(--muted-foreground); }
+.ui-num { font-variant-numeric: tabular-nums; }
+.ui-mono { font-family: var(--font-mono); }
+.ui-big { font-size: 20px; line-height: 28px; font-variant-numeric: tabular-nums; }
+.ui-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ui-stack { display: grid; gap: var(--gap, 12px); }
+.ui-rule { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
+.ui-btn { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border: 0; border-radius: 6px; font: inherit; font-size: 13px; background: var(--foreground); color: var(--background); cursor: pointer; transition: transform 150ms ease-out; }
+.ui-btn.outline { background: var(--background); color: var(--foreground); box-shadow: 0 0 0 1px var(--border); }
+.ui-btn.sm { height: 28px; padding: 0 10px; font-size: 12px; }
+.ui-btn:active { transform: scale(0.97); }
+.ui-btn:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+@media (hover: hover) { .ui-btn.outline:hover { background: var(--muted); } }
+.ui-chip { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 5px; font-size: 11px; line-height: 18px; box-shadow: 0 0 0 1px var(--border); color: var(--muted-foreground); }
+.ui-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.ui-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--muted-foreground); }
+.ui-status[data-tone="success"]::before { background: var(--success); }
+.ui-status[data-tone="warning"]::before { background: var(--warning); }
+.ui-status[data-tone="danger"]::before { background: var(--destructive); }
+.ui-status[data-tone="info"]::before { background: var(--link); }
+.ui-table { border-collapse: collapse; font-size: 12px; }
+.ui-table th, .ui-table td { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+.ui-table th { color: var(--muted-foreground); font-weight: 400; }
+.ui-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.ui-section { font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; color: var(--muted-foreground); }
+.ui-legend { display: flex; flex-wrap: wrap; gap: 12px; font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; color: var(--muted-foreground); }
+.ui-legend i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; background: var(--c); }
+.ui-enter { animation: ui-enter 200ms ease-out; }
+@keyframes ui-enter { from { opacity: 0; transform: translateY(2px); } }
+@media (prefers-reduced-motion: reduce) { .ui-enter { animation: none; } .ui-btn { transition: none; } }
+i[data-icon] { display: inline-flex; width: 16px; height: 16px; }
+i[data-icon].sm { width: 14px; height: 14px; }
+i[data-icon].xs { width: 12px; height: 12px; }
+i[data-icon] svg { width: 100%; height: 100%; }

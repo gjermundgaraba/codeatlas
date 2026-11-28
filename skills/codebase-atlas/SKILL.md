@@ -1,0 +1,58 @@
+---
+name: codebase-atlas
+description: Builds a verified, browsable atlas of a target repository with the codeatlas CLI: deterministic facts, a LikeC4 architecture model, a grounded wiki, an architecture guide, interactive flow walkthroughs, drafted agent context files, verifier audits and evals, rendered as one static site. Use when asked to map, document, explain or onboard someone to a codebase's architecture, to make architecture diagrams or a codebase wiki, or to refresh an existing atlas after the code changed.
+---
+
+# Codebase atlas
+
+An atlas is a directory, separate from the target repository, that holds `atlas.json`, `facts/` (written by the CLI), `content/` (written by agents, plain text) and `build/` (written by the CLI). Nothing is ever written into the target repository. Run the CLI as `node <codeatlas>/bin/atlas.mjs <command>` from inside the atlas directory; `<codeatlas>` is the directory that holds this skill's `bin/`.
+
+The CLI does everything that can be computed; agents do only what needs judgment, and every judgment is grounded in a citation that `atlas check` verifies. Never hand-write a fact the CLI already computed (file lists, import edges, hotspots, co-change, owners); read it from `facts/` and cite the code.
+
+## Commands
+
+- `atlas init <target-checkout> [--out dir] [--name N]` creates the atlas directory and `atlas.json`.
+- `atlas analyze` writes `facts/`: `SUMMARY.md` (read first), `repo-map.md` (PageRank-ranked files and symbols), `inventory.json`, `files.json`, `module-edges.json`, `hotspots.json`, `coupling.json` (file pairs that change together; `imports: false` marks hidden coupling), `ownership.json`, `commits.json`, `clusters.json`, `head.txt`. It also regenerates `content/model/components.generated.c4`.
+- `atlas check` is the gate. It extracts every claim, verifies each citation against the commit in `facts/head.txt`, validates the model, matches audit rows, and exits 1 on any problem. Fix every problem it prints.
+- `atlas build` runs check, then renders `build/site/`. Serve that directory with any static server.
+- `atlas status` shows which parts exist. `atlas brief <stage>` prints the brief for one stage with this atlas's paths filled in.
+- `atlas refresh [rev] [--relink]` sorts every claim into unchanged, moved, stale or gone at `rev` (default: the target's HEAD). `--relink` rewrites citations that only moved.
+
+## Citations, the one format everything shares
+
+- Code: `⟦path/from/repo/root#L10-L24⟧` (or `#L10` for one line), placed right after the sentence, bullet or table cell it supports. Several citations in a row support the same claim.
+- History: `commit:<sha>`, at least 7 hex characters.
+- Links between pages: `[[slug]]`, where the slug is the path under `content/pages/` without `.md`, such as `[[wiki/billing]]`.
+- `UNVERIFIED:` at the start of a sentence marks a claim the writer could not check. It is counted and shown, so use it instead of guessing.
+- Facts from `facts/` (graph, co-change, hotspots) are written as plain text such as "(facts: coupling)", never as ⟦⟧ citations, because they are not repository files.
+
+## Pipeline
+
+Run the stages in this order. Each stage's brief (`atlas brief <stage>`) is complete enough to hand to a subagent as its whole prompt; run independent work in parallel subagents where the stage says so, and run `atlas check` after each stage before starting the next.
+
+1. **Setup**: `atlas init`, then `atlas analyze`. Read `facts/SUMMARY.md` and `facts/repo-map.md` yourself before briefing anyone.
+2. **Calibrate** (`brief calibrate`, you or one subagent): writes `work/plan.md` with the reader, the questions the atlas must answer, the page plan (wiki slugs per module group and their dependency order), the 2–3 flows to walk through, and the container/component rules. Copy the rules into `atlas.json` under `model`, then run `atlas analyze` again so the generated components follow them.
+3. **Model** (`brief model`, one subagent): hand-owned `content/model/system.c4`, `deployment.c4` and `views.c4` on top of the generated components. Every element and relation needs `metadata { source '…' evidence '…' }`.
+4. **Wiki** (`brief mapper`, one subagent per page or small group of pages): run them in waves following the dependency order from the plan, so later pages link to earlier ones instead of re-explaining. Pages go in `content/pages/wiki/`.
+5. **Guide** (`brief guide`, one subagent, after the wiki): `content/pages/guide.md`, the short matklad-style ARCHITECTURE.md, plus any views it embeds in `content/views/`.
+6. **Walkthroughs** (`brief walkthrough`, one subagent per flow, in parallel with the guide): `content/walkthroughs/<id>.json`.
+7. **Agent files** (`brief agent-files`, one subagent): minimal `AGENTS.md` drafts under `content/agent-files/`, and optionally their small eval (`brief eval-agent-files`).
+8. **Verify** (`brief verifier`, one or more subagents with a sample of claims each, never the writers): audits into `content/audits/<name>.jsonl`. Fix each claim audited wrong, then mark the row `"fixed": true`.
+   Optionally, measure whether the wiki helps an agent find the files a change touches (`brief eval-localization`).
+9. **Build and show**: `atlas build`, serve `build/site/`, inspect home, one wiki page with a citation popover, one walkthrough, the model viewer and the facts page in a browser.
+10. **Refresh** when the target moves: `atlas refresh --relink`, then send each stale claim's page to a mapper with the stale list, and re-audit what changed.
+
+Stages 3–7 may be skipped or reordered for a smaller request; the site renders whatever exists. For a first look in under half an hour, run `brief quick` instead of stages 2–8, and say in the result that it is unverified.
+
+## What the experiments behind this pipeline showed
+
+These are the failure patterns the briefs are written against; keep them in mind when you review a subagent's output.
+
+- Diagrams fail more often than prose. In a one-shot overview, 4 of 30 diagram edges were misleading against 1 of 31 prose claims, usually an edge drawn to the service that seems responsible instead of the code that makes the call. Model edges therefore come from the import graph or cite the call site.
+- Omissions are the bigger risk than errors. Check the page plan against every module in `facts/SUMMARY.md`.
+- Writers copy doc comments as if they were code, and a stale comment becomes a wrong claim. Briefs say to cite the code, not the comment.
+- A table row that lists several symbols tends to cite only some of them. Each backticked symbol in a row needs its own citation or a range that covers it.
+- An independent verifier finds wrong claims that pass the writer's own check: 8 of 91 claims in a first-draft guide, and 2 of 60 sampled claims in a wiki written with citations from the start. Always audit before showing the result as verified.
+- A grounded wiki made an agent name the right file first more often, but it did not find more of the files a real change touched. Present the wiki as orientation, not as a change plan.
+- A minimal, hand-checked AGENTS.md mainly saved effort on "run the repo's checks" tasks. Keep agent files short and limited to facts an agent cannot discover from the code.
+- Line-pinned claims go stale fast in an active repository (18% after one day in one case), so the refresh step that separates moved from changed lines matters more than the first write.
