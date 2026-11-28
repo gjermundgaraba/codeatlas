@@ -10,7 +10,7 @@ It combines six experiments run on one real TypeScript monorepo; `skills/codebas
 - **Agents write content** under `<atlas>/content/`, all plain text: Markdown pages, walkthrough JSON, `.c4` model files, HTML views, audit JSONL, agent files and eval tables. Each stage has a brief (`atlas brief <stage>`) that is a complete subagent prompt.
 - **The CLI gates and renders** (`atlas check`, `atlas build`): every `⟦path#La-Lb⟧` citation, walkthrough snippet and model evidence path is checked against the pinned commit, and the site shows each claim's evidence in a popover with its audit verdict.
 - **The CLI checks architecture rules** (`atlas rules`, and on every `atlas check`): invariants such as "domain code never touches the database" or "the web app never imports server code", which an agent proposes from the repository's guidance and the dependency graph confirms. Each has a reason with a citation, known exceptions are listed with theirs, and any other violation fails the check. The site's Invariants page shows each rule with its evidence.
-- **The CLI answers structural questions** (`atlas query path|who-provides|uses|blast|why|cycles|entries|map`), for agents (`--json`) and people.
+- **The CLI answers structural questions** (`atlas query path|who-provides|uses|blast|why|cycles|entries|map|matrix`), for agents (`--json`) and people. The site asks the same questions in the browser with the same code (`lib/query-core.mjs`): an Explore page, a dependency matrix ordered by layers (upward dependencies and cycles stand out), and `query:` embeds that pin one answer in a page.
 - **The CLI tracks drift** (`atlas refresh`): which claims still hold, only moved, or went stale after new commits.
 
 ## Quick start
@@ -35,7 +35,8 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 
 - `bin/atlas.mjs`: the CLI.
 - `lib/analyze/`: fact extraction (`graph.mjs`, `ts.mjs` for JS/TS, `effect.mjs` for Effect units, `python_graph.py`, `git_signals.py`, `cluster.py`, `summary.mjs`, `model.mjs`).
-- `lib/check.mjs`, `lib/refresh.mjs`, `lib/content.mjs`, `lib/query.mjs`, `lib/rules.mjs`: the gate, drift tracking, content conventions, structural queries and architecture rules.
+- `lib/rules.mjs`: architecture rules and the Invariants page.
+- `lib/check.mjs`, `lib/refresh.mjs`, `lib/content.mjs`, `lib/query.mjs`, `lib/query-core.mjs`, `lib/explore.mjs`: the gate, drift tracking, content conventions, structural queries (the core runs in Node and in the browser), and the Explore and matrix pages with `query:` embeds.
 - `lib/site.mjs`, `site/assets/`: the static site, including the walkthrough player and the embedded LikeC4 viewer.
 - `skills/codebase-atlas/`: the skill (`SKILL.md`) and the stage briefs (`briefs/*.md`). `.agents/skills/codebase-atlas` links to it so agents working in this directory find it.
 - `templates/walkthrough.example.json`: the walkthrough schema by example.
@@ -44,7 +45,7 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 ## Content conventions
 
 - Pages: `content/pages/<slug>.md`, with optional frontmatter `kind` (overview, guide, wiki, flow, decision, eval, agents, note), `title`, `navTitle`, `group`, `order`, `featured`, `summary`, `requireCitations`. Subfolders become slug prefixes.
-- Embeds, each on its own line: `![cap](view:name)`, `![cap](walkthrough:id)`, `![cap](model:viewId)`, `![cap](chart:hotspots|coupling|clusters|modules)`, `![cap](eval:name)`, `![cap](agentfile:path)`.
+- Embeds, each on its own line: `![cap](view:name)`, `![cap](walkthrough:id)`, `![cap](model:viewId)`, `![cap](chart:hotspots|coupling|clusters|modules)`, `![cap](eval:name)`, `![cap](agentfile:path)`, `![cap](query:who-provides?thing=Outbox)` (one `atlas query` answer, checked by `atlas check`).
 - Links: `[[slug]]`. History: `commit:<sha>`. Unchecked claims: `UNVERIFIED:`.
 - Rules: `content/rules.md`, one `## <id>` section per rule with a statement, a `Reason:` with a citation, and a ```` ```rule ```` block (`forbid: A -> B`, `only: A -> B`, `independent: A, B`, `acyclic: scope`, plus `edges:`, `level:`, `tests:` and `except:` lines). `atlas brief rules` documents the selectors.
 

@@ -11,7 +11,8 @@
 //   atlas build              build/site (static); runs check first
 //   atlas status             what exists, what is missing, what to do next
 //   atlas brief <stage>      prints the subagent brief for a stage (see skills/)
-//   atlas query <question>   path | who-provides | uses | blast | why | cycles | entries | map  (--json for agents)
+//   atlas query <question>   path | who-provides | uses | blast | why | cycles | entries | map | matrix  (--json for agents);
+//                            the site's explore.html, matrix.html and ![cap](query:…) embeds ask the same questions
 //
 // Global: --atlas <dir> (default: cwd or its parents, or $ATLAS_DIR).
 import { spawnSync } from "node:child_process";
