@@ -2,7 +2,7 @@
 
 Point an agent at this project and a target repository, and get a verified, browsable atlas of that codebase: an architecture guide, a grounded wiki, a LikeC4 architecture model with diagrams, step-by-step flow walkthroughs, git-history facts (hotspots, hidden coupling, ownership, clusters), drafted agent context files, and the audits and evals that say how far to trust each part. Everything renders as one static site.
 
-It combines six experiments run on one real TypeScript monorepo; `skills/codebase-atlas/SKILL.md` lists what each showed and how the pipeline answers it.
+It combines six experiments run on one real TypeScript monorepo; `skills/codebase-atlas/SKILL.md` lists what each showed and how the pipeline answers it. [docs/originals.md](docs/originals.md) links the tools, papers and posts the techniques come from.
 
 ## How it splits the work
 
