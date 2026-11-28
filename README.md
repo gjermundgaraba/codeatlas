@@ -11,6 +11,7 @@ It combines six experiments run on one real TypeScript monorepo; `skills/codebas
 - **The CLI gates and renders** (`atlas check`, `atlas build`): every `⟦path#La-Lb⟧` citation, walkthrough snippet and model evidence path is checked against the pinned commit, and the site shows each claim's evidence in a popover with its audit verdict.
 - **The CLI checks architecture rules** (`atlas rules`, and on every `atlas check`): invariants such as "domain code never touches the database" or "the web app never imports server code", which an agent proposes from the repository's guidance and the dependency graph confirms. Each has a reason with a citation, known exceptions are listed with theirs, and any other violation fails the check. The site's Invariants page shows each rule with its evidence.
 - **The CLI answers structural questions** (`atlas query path|who-provides|uses|blast|why|cycles|entries|map|matrix`), for agents (`--json`) and people. The site asks the same questions in the browser with the same code (`lib/query-core.mjs`): an Explore page, a dependency matrix ordered by layers (upward dependencies and cycles stand out), and `query:` embeds that pin one answer in a page.
+- **The CLI checks the model against the code** (`atlas reflexion`): a reflexion model that sorts every arrow between components and containers into convergence, divergence or absence, with the `file:line` evidence behind it, shown on the site's "Declared vs actual" page and as `atlas check` warnings.
 - **The CLI tracks drift** (`atlas refresh`): which claims still hold, only moved, or went stale after new commits.
 
 ## Quick start
@@ -37,6 +38,7 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 - `lib/analyze/`: fact extraction (`graph.mjs`, `ts.mjs` for JS/TS, `effect.mjs` for Effect units, `python_graph.py`, `git_signals.py`, `cluster.py`, `summary.mjs`, `model.mjs`).
 - `lib/rules.mjs`: architecture rules and the Invariants page.
 - `lib/check.mjs`, `lib/refresh.mjs`, `lib/content.mjs`, `lib/query.mjs`, `lib/query-core.mjs`, `lib/explore.mjs`: the gate, drift tracking, content conventions, structural queries (the core runs in Node and in the browser), and the Explore and matrix pages with `query:` embeds.
+- `lib/reflexion.mjs`, `lib/reflexion-site.mjs`: the declared-vs-actual comparison and its page.
 - `lib/site.mjs`, `site/assets/`: the static site, including the walkthrough player and the embedded LikeC4 viewer.
 - `skills/codebase-atlas/`: the skill (`SKILL.md`) and the stage briefs (`briefs/*.md`). `.agents/skills/codebase-atlas` links to it so agents working in this directory find it.
 - `templates/walkthrough.example.json`: the walkthrough schema by example.

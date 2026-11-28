@@ -13,6 +13,8 @@
 //   atlas brief <stage>      prints the subagent brief for a stage (see skills/)
 //   atlas query <question>   path | who-provides | uses | blast | why | cycles | entries | map | matrix  (--json for agents);
 //                            the site's explore.html, matrix.html and ![cap](query:…) embeds ask the same questions
+//   atlas reflexion          declared model vs actual dependencies: convergences, divergences, absences
+//                            [--level container|component] [--class divergence] [--evidence N] [--json]
 //
 // Global: --atlas <dir> (default: cwd or its parents, or $ATLAS_DIR).
 import { spawnSync } from "node:child_process";
@@ -27,6 +29,7 @@ import { refresh } from "../lib/refresh.mjs";
 import { buildSite } from "../lib/site.mjs";
 import { query } from "../lib/query.mjs";
 import { runRules } from "../lib/rules.mjs";
+import { exportModel, reflexionText, writeReflexion } from "../lib/reflexion.mjs";
 
 const { pos, opts } = parseArgs(process.argv.slice(2));
 const cmd = pos.shift();
@@ -147,6 +150,14 @@ const commands = {
     if (r.problems.length) process.exit(1);
   },
 
+  reflexion() {
+    const atlas = loadAtlas();
+    try {
+      const r = writeReflexion(atlas, exportModel(atlas));
+      process.stdout.write((opts.json ? JSON.stringify(r, null, 2) : reflexionText(r, { level: opts.level, cls: opts.class, evidence: opts.evidence != null ? +opts.evidence : 5 })) + "\n");
+    } catch (e) { die(e.message); }
+  },
+
   brief() {
     const stage = pos[0];
     const f = path.join(ROOT, "skills", "codebase-atlas", "briefs", `${stage}.md`);
@@ -165,6 +176,11 @@ function report(r) {
   const u = pages.reduce((a, [, s]) => a + s.unverified, 0);
   if (u) console.log(`UNVERIFIED markers: ${u}`);
   if (r.rules) console.log(`rules: ${r.rules.rules} (${r.rules.holds} hold, ${r.rules.excepted} hold with ${r.rules.exceptions} known exceptions, ${r.rules.violated} violated${r.rules.invalid ? `, ${r.rules.invalid} invalid` : ""}); details in build/rules.json and \`atlas rules\``);
+  if (r.warnings?.length) {
+    console.log(`${r.warnings.length} warnings (\`atlas reflexion\` explains them):`);
+    for (const w of r.warnings.slice(0, 12)) console.log("  " + w);
+    if (r.warnings.length > 12) console.log(`  … ${r.warnings.length - 12} more`);
+  }
   console.log(r.problems.length ? `${r.problems.length} problems:` : "no problems");
   for (const p of r.problems.slice(0, 60)) console.log("  " + p);
   if (r.problems.length > 60) console.log(`  … ${r.problems.length - 60} more`);

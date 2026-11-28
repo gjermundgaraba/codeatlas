@@ -16,6 +16,7 @@ Where the techniques and tools in codeatlas come from.
 - [C4 model](https://c4model.com) (Simon Brown): context, container, component and deployment levels, each with its own source of truth ([FAQ](https://c4model.com/diagrams/faq)).
 - [Simon Brown on C4 and AI](https://www.software-architecture-gathering.com/when-good-looking-diagrams-arent-good-enough-simon-brown-on-c4-ai-and-software-architecture): have the LLM write a validated model, not draw diagrams.
 - [LikeC4](https://likec4.dev): the model language, validator and viewer (chosen over [Structurizr](https://structurizr.com) to avoid a JVM).
+- [Murphy, Notkin and Sullivan, "Software Reflexion Models", FSE 1995](https://dl.acm.org/doi/10.1145/222124.222136) and Koschke and Simon, "Hierarchical Reflexion Models" (WCRE 2003): convergences, divergences and absences between a declared model and the code, with parent relations allowing the ones below. `atlas reflexion`.
 - [R2ABench](https://arxiv.org/abs/2604.06683): invented edges are the main failure of LLM architecture diagrams. Why every model edge needs evidence.
 
 ## Guide, wiki and walkthroughs
