@@ -9,7 +9,7 @@ Where the techniques and tools in codeatlas come from.
 - [Nagappan et al., ICSE 2008](https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/tr-2008-11.pdf): organizational metrics such as ownership predicted failures better than code metrics. Why ownership is in the facts.
 - [Leiden algorithm](https://www.nature.com/articles/s41598-019-41695-z) (Traag et al. 2019), via [leidenalg](https://github.com/vtraag/leidenalg): clustering the import and co-change graphs to spot where folders and coupling disagree.
 - [Lutellier et al., TSE 2018](https://jgarcia.ics.uci.edu/wp-content/uploads/lutellier_tse_2017.pdf): architecture recovery depends mostly on accurate dependencies. Why the CLI computes the graph and the model only names it.
-- [@babel/parser](https://babeljs.io/docs/babel-parser): JS/TS import extraction.
+- [TypeScript compiler API](https://github.com/microsoft/TypeScript/wiki/Using-the-Compiler-API): JS/TS imports, declarations and references.
 
 ## Architecture model
 

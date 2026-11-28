@@ -9,6 +9,7 @@
 //   atlas build              build/site (static); runs check first
 //   atlas status             what exists, what is missing, what to do next
 //   atlas brief <stage>      prints the subagent brief for a stage (see skills/)
+//   atlas query <question>   path | who-provides | uses | blast | why | cycles | entries | map  (--json for agents)
 //
 // Global: --atlas <dir> (default: cwd or its parents, or $ATLAS_DIR).
 import { spawnSync } from "node:child_process";
@@ -21,6 +22,7 @@ import { generateModel } from "../lib/analyze/model.mjs";
 import { check } from "../lib/check.mjs";
 import { refresh } from "../lib/refresh.mjs";
 import { buildSite } from "../lib/site.mjs";
+import { query } from "../lib/query.mjs";
 
 const { pos, opts } = parseArgs(process.argv.slice(2));
 const cmd = pos.shift();
@@ -106,6 +108,15 @@ const commands = {
     ];
     for (const [k, v] of rows) console.log(`${k.padEnd(24)} ${v}`);
     console.log("\nPipeline: skills/codebase-atlas/SKILL.md lists the stages and what each one writes.");
+  },
+
+  query() {
+    const atlas = loadAtlas();
+    const sub = pos.shift();
+    try {
+      const r = query(atlas, sub, pos, opts);
+      process.stdout.write((opts.json && r.json !== undefined ? JSON.stringify(r.json, null, 2) : r.text) + "\n");
+    } catch (e) { die(e.message); }
   },
 
   brief() {

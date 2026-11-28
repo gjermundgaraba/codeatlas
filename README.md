@@ -6,9 +6,10 @@ It combines six experiments run on one real TypeScript monorepo; `skills/codebas
 
 ## How it splits the work
 
-- **The CLI computes facts** (`bin/atlas.mjs analyze`): inventory, import graph for JS/TS, Python and Go, a PageRank repo map, git hotspots and co-change coupling, Leiden clusters, and generated model components. Agents read these instead of rediscovering them.
+- **The CLI computes facts** (`bin/atlas.mjs analyze`): inventory, import graph for JS/TS (TypeScript compiler API, with a declaration-level reference graph), Python and Go, Effect services, layers and entry points, a PageRank repo map, git hotspots and co-change coupling, Leiden clusters, and generated model components. Agents read these instead of rediscovering them.
 - **Agents write content** under `<atlas>/content/`, all plain text: Markdown pages, walkthrough JSON, `.c4` model files, HTML views, audit JSONL, agent files and eval tables. Each stage has a brief (`atlas brief <stage>`) that is a complete subagent prompt.
 - **The CLI gates and renders** (`atlas check`, `atlas build`): every `⟦path#La-Lb⟧` citation, walkthrough snippet and model evidence path is checked against the pinned commit, and the site shows each claim's evidence in a popover with its audit verdict.
+- **The CLI answers structural questions** (`atlas query path|who-provides|uses|blast|why|cycles|entries|map`), for agents (`--json`) and people.
 - **The CLI tracks drift** (`atlas refresh`): which claims still hold, only moved, or went stale after new commits.
 
 ## Quick start
@@ -32,8 +33,8 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 ## Layout
 
 - `bin/atlas.mjs`: the CLI.
-- `lib/analyze/`: fact extraction (`graph.mjs`, `python_graph.py`, `git_signals.py`, `cluster.py`, `summary.mjs`, `model.mjs`).
-- `lib/check.mjs`, `lib/refresh.mjs`, `lib/content.mjs`: the gate, drift tracking and content conventions.
+- `lib/analyze/`: fact extraction (`graph.mjs`, `ts.mjs` for JS/TS, `effect.mjs` for Effect units, `python_graph.py`, `git_signals.py`, `cluster.py`, `summary.mjs`, `model.mjs`).
+- `lib/check.mjs`, `lib/refresh.mjs`, `lib/content.mjs`, `lib/query.mjs`: the gate, drift tracking, content conventions and structural queries.
 - `lib/site.mjs`, `site/assets/`: the static site, including the walkthrough player and the embedded LikeC4 viewer.
 - `skills/codebase-atlas/`: the skill (`SKILL.md`) and the stage briefs (`briefs/*.md`). `.agents/skills/codebase-atlas` links to it so agents working in this directory find it.
 - `templates/walkthrough.example.json`: the walkthrough schema by example.
@@ -47,6 +48,6 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 
 ## Limits
 
-- Import graphs exist for JS/TS, Python and Go only; other languages get facts from git and the file inventory, and the model falls back to folders.
+- Declaration-level graphs and framework units exist for TypeScript/JavaScript (Effect only so far); Python and Go get file-level import graphs; other languages get facts from git and the file inventory, and the model falls back to folders.
 - The model viewer and validation need the `likec4` npm package (no JVM). Clustering needs `uv`; without it, analyze skips clusters.
 - The evals are briefs, not automation: they need agent runs and the user's approval.
