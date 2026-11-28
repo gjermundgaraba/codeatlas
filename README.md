@@ -9,7 +9,7 @@ It combines six experiments run on one real TypeScript monorepo; `skills/codebas
 - **The CLI computes facts** (`bin/atlas.mjs analyze`): inventory, import graph for JS/TS (TypeScript compiler API, with a declaration-level reference graph), Python and Go, Effect services, layers and entry points, a PageRank repo map, git hotspots and co-change coupling, Leiden clusters, and generated model components. Agents read these instead of rediscovering them.
 - **Agents write content** under `<atlas>/content/`, all plain text: Markdown pages, walkthrough JSON, `.c4` model files, HTML views, audit JSONL, agent files and eval tables. Each stage has a brief (`atlas brief <stage>`) that is a complete subagent prompt.
 - **The CLI gates and renders** (`atlas check`, `atlas build`): every `⟦path#La-Lb⟧` citation, walkthrough snippet and model evidence path is checked against the pinned commit, and the site shows each claim's evidence in a popover with its audit verdict.
-- **The CLI answers structural questions** (`atlas query path|who-provides|uses|blast|why|cycles|entries|map`), for agents (`--json`) and people.
+- **The CLI answers structural questions** (`atlas query path|who-provides|uses|blast|why|cycles|entries|map|matrix`), for agents (`--json`) and people. The site asks the same questions in the browser with the same code (`lib/query-core.mjs`): an Explore page, a dependency matrix ordered by layers (upward dependencies and cycles stand out), and `query:` embeds that pin one answer in a page.
 - **The CLI tracks drift** (`atlas refresh`): which claims still hold, only moved, or went stale after new commits.
 
 ## Quick start
@@ -34,7 +34,7 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 
 - `bin/atlas.mjs`: the CLI.
 - `lib/analyze/`: fact extraction (`graph.mjs`, `ts.mjs` for JS/TS, `effect.mjs` for Effect units, `python_graph.py`, `git_signals.py`, `cluster.py`, `summary.mjs`, `model.mjs`).
-- `lib/check.mjs`, `lib/refresh.mjs`, `lib/content.mjs`, `lib/query.mjs`: the gate, drift tracking, content conventions and structural queries.
+- `lib/check.mjs`, `lib/refresh.mjs`, `lib/content.mjs`, `lib/query.mjs`, `lib/query-core.mjs`, `lib/explore.mjs`: the gate, drift tracking, content conventions, structural queries (the core runs in Node and in the browser), and the Explore and matrix pages with `query:` embeds.
 - `lib/site.mjs`, `site/assets/`: the static site, including the walkthrough player and the embedded LikeC4 viewer.
 - `skills/codebase-atlas/`: the skill (`SKILL.md`) and the stage briefs (`briefs/*.md`). `.agents/skills/codebase-atlas` links to it so agents working in this directory find it.
 - `templates/walkthrough.example.json`: the walkthrough schema by example.
@@ -43,7 +43,7 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 ## Content conventions
 
 - Pages: `content/pages/<slug>.md`, with optional frontmatter `kind` (overview, guide, wiki, flow, decision, eval, agents, note), `title`, `navTitle`, `group`, `order`, `featured`, `summary`, `requireCitations`. Subfolders become slug prefixes.
-- Embeds, each on its own line: `![cap](view:name)`, `![cap](walkthrough:id)`, `![cap](model:viewId)`, `![cap](chart:hotspots|coupling|clusters|modules)`, `![cap](eval:name)`, `![cap](agentfile:path)`.
+- Embeds, each on its own line: `![cap](view:name)`, `![cap](walkthrough:id)`, `![cap](model:viewId)`, `![cap](chart:hotspots|coupling|clusters|modules)`, `![cap](eval:name)`, `![cap](agentfile:path)`, `![cap](query:who-provides?thing=Outbox)` (one `atlas query` answer, checked by `atlas check`).
 - Links: `[[slug]]`. History: `commit:<sha>`. Unchecked claims: `UNVERIFIED:`.
 
 ## Limits

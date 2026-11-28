@@ -2,14 +2,15 @@
 {
 	const evEl = document.getElementById('ev')
 	const EV = evEl ? JSON.parse(evEl.textContent) : {}
+	window.atlasEV = EV // explore.js adds evidence for answers it computes in the page
 	const pop = document.getElementById('pop')
 	let pinned = null, timer = null
 	const show = (a) => {
 		const e = EV[a.dataset.k]; if (!e || !pop) return
-		const rows = e.lines.map((t, i) => '<div><i>' + (e.start + i) + '</i>' + t + '</div>').join('')
+		const rows = e.lines.map((t, i) => '<div' + (e.hl === e.start + i ? ' class="hl"' : '') + '><i>' + (e.start + i) + '</i>' + t + '</div>').join('')
 		const more = e.cut ? '<div><i>…</i>' + e.cut + ' more lines</div>' : ''
 		const used = (e.claims || []).slice(0, 3).map((c) => '<p>' + c + '</p>').join('')
-		pop.innerHTML = '<header><b>' + e.path + '#L' + e.start + (e.end !== e.start ? '-L' + e.end : '') + '</b><span>' + (e.sha ? 'sha ' + e.sha + ' · ' : '') + (e.gh && e.gh !== '#' ? '<a href="' + e.gh + '" target="_blank" rel="noopener">source</a>' : '') + '</span></header><pre class="src">' + rows + more + '</pre>' + (used ? '<footer>' + used + '</footer>' : '')
+		pop.innerHTML = '<header><b>' + e.path + (e.hl ? ':' + e.hl : '#L' + e.start + (e.end !== e.start ? '-L' + e.end : '')) + '</b><span>' + (e.sha ? 'sha ' + e.sha + ' · ' : '') + (e.gh && e.gh !== '#' ? '<a href="' + e.gh + '" target="_blank" rel="noopener">source</a>' : '') + '</span></header><pre class="src">' + rows + more + '</pre>' + (used ? '<footer>' + used + '</footer>' : '')
 		const r = a.getBoundingClientRect()
 		pop.style.display = 'block'
 		const w = pop.offsetWidth, h = pop.offsetHeight

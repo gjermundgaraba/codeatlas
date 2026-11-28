@@ -9,7 +9,8 @@
 //   atlas build              build/site (static); runs check first
 //   atlas status             what exists, what is missing, what to do next
 //   atlas brief <stage>      prints the subagent brief for a stage (see skills/)
-//   atlas query <question>   path | who-provides | uses | blast | why | cycles | entries | map  (--json for agents)
+//   atlas query <question>   path | who-provides | uses | blast | why | cycles | entries | map | matrix  (--json for agents);
+//                            the site's explore.html, matrix.html and ![cap](query:…) embeds ask the same questions
 //
 // Global: --atlas <dir> (default: cwd or its parents, or $ATLAS_DIR).
 import { spawnSync } from "node:child_process";
@@ -142,7 +143,7 @@ function report(r) {
 }
 
 if (!commands[cmd]) {
-  console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1, 14).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+  console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1, 15).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(cmd ? 1 : 0);
 }
 commands[cmd]();
