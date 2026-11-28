@@ -15,6 +15,8 @@
 //                            the site's explore.html, matrix.html and ![cap](query:…) embeds ask the same questions
 //   atlas reflexion          declared model vs actual dependencies: convergences, divergences, absences
 //                            [--level container|component] [--class divergence] [--evidence N] [--json]
+//   atlas flow <entry> [--to <thing>] [--via a,b] [--then e2,e3] [--max 12] [--tree] [--json] [--out file] [--force]
+//                            walkthrough skeleton from the call graph -> work/flows/<id>.json
 //
 // Global: --atlas <dir> (default: cwd or its parents, or $ATLAS_DIR).
 import { spawnSync } from "node:child_process";
@@ -30,6 +32,7 @@ import { buildSite } from "../lib/site.mjs";
 import { query } from "../lib/query.mjs";
 import { runRules } from "../lib/rules.mjs";
 import { exportModel, reflexionText, writeReflexion } from "../lib/reflexion.mjs";
+import { flow, writeFlow } from "../lib/flow.mjs";
 
 const { pos, opts } = parseArgs(process.argv.slice(2));
 const cmd = pos.shift();
@@ -156,6 +159,17 @@ const commands = {
     try {
       const r = writeReflexion(atlas, exportModel(atlas));
       process.stdout.write((opts.json ? JSON.stringify(r, null, 2) : reflexionText(r, { level: opts.level, cls: opts.class, evidence: opts.evidence != null ? +opts.evidence : 5 })) + "\n");
+    } catch (e) { die(e.message); }
+  },
+
+  flow() {
+    const atlas = loadAtlas();
+    if (!pos[0]) die("usage: atlas flow <entry point or declaration> [--to <thing>] [--via a,b] [--then e2,e3] [--max N] [--depth N] [--cross N | --no-cross] [--id ID] [--tree] [--json] [--out file] [--force]");
+    try {
+      const r = flow(atlas, pos[0], opts);
+      if (opts.json) { process.stdout.write(JSON.stringify(r.walkthrough, null, 1) + "\n"); return; }
+      console.log(r.text);
+      console.log(`\nskeleton: ${path.relative(process.cwd(), writeFlow(atlas, r, opts))} (${r.walkthrough.steps.length} steps, ${r.boundaries.length} boundaries); write its text, then copy it to content/walkthroughs/${r.id}.json`);
     } catch (e) { die(e.message); }
   },
 

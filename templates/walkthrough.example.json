@@ -42,6 +42,7 @@
    "expect": ["verifySignature", "WHERE status = 'pending'"],
    "text": "The webhook verifies the provider's signature, then sets the order to `paid` only where it is still pending. This conditional update is what makes repeated deliveries harmless.",
    "out": "a paid order",
+   "boundary": {"kind": "handoff", "note": "Nothing in our code calls this handler: the payment provider calls the webhook URL when the payment settles, minutes or days later."},
    "branches": [
     {
      "id": "duplicate",

@@ -4,9 +4,20 @@ You are tracing one flow through the repository at {{TARGET}} and writing it as 
 
 Work read-only on the target. Write only your walkthrough file. The flow's id, trigger, end point and entry file are given at the end of this brief or in `{{ATLAS}}/work/plan.md`.
 
-## Trace first
+## Start from `atlas flow` when it exists
 
-Start at the entry file and follow the real calls: open each callee, follow it across queues, tables, signals and processes, and stop where the flow's result is visible to a person or another system. Write down each hop with its file and line range before you write any JSON. A hop through a queue is two steps: the write, and the worker that reads it.
+For TypeScript/JavaScript and Python, `facts/calls.json` holds call sites, and `node <codeatlas>/bin/atlas.mjs flow <entry> [--to <thing>]` from {{ATLAS}} writes a skeleton to `{{ATLAS}}/work/flows/<id>.json`: steps and branches in the order the code runs, each with `path`, `lines` and `expect` already taken from the code, and every text field empty. `<entry>` is an entry point from `atlas query entries` (a route such as `"POST /webhooks"`, a worker, `file:line`) or any declaration (`Billing.charge`, `Router.add`). It follows in-repo calls, resolves `yield*`ed Effect services to the layer code that implements them, crosses a table one worker writes and another reads, follows callbacks handed to a library on the same client, and stops at stores and external systems.
+
+- `--to <thing>` stops at a declaration, service, table, external system, or a call such as `chat.postMessage`.
+- `--via a,b` names declarations the path must pass through where the code branches several ways (which handler, which worker).
+- `--then e2,e3` continues from further entries when control crosses something no trace can see: a person clicking, a scheduler, an agent calling a tool. `--cross 0,0,3` sets per-hop queue crossings.
+- `--tree` prints every traced hop, `--max N` the number of steps (default 12).
+
+Steps with a `boundary` (`queue`, `callback`, `dynamic`, `unresolved`, `handoff`) are where static tracing could not follow the code; the site marks them. Read the code at each one and replace its `note` with one sentence on how control really gets across. Rerun with `--via`/`--then` until the path is the flow you were asked for, then copy the skeleton to `{{ATLAS}}/content/walkthroughs/<id>.json` and write `label`, `text`, `out`, `title`, `sub`, `background`, `intuition`, `omits` and `quiz`. You may drop a step, turn a branch into a step, or widen `lines` and change `expect` when the shown lines miss the point; delete the `flow` fields when done. List every hop the skeleton missed in your final message.
+
+## Trace by hand otherwise
+
+Without `facts/calls.json` (other languages), or where the skeleton cannot reach the flow, start at the entry file and follow the real calls: open each callee, follow it across queues, tables, signals and processes, and stop where the flow's result is visible to a person or another system. Write down each hop with its file and line range before you write any JSON. A hop through a queue is two steps: the write, and the worker that reads it.
 
 ## The file
 
@@ -17,11 +28,11 @@ Copy the shape of `<codeatlas>/templates/walkthrough.example.json`. Fields:
 - `intuition`: 1–2 paragraphs with an everyday analogy and the one or two mechanisms that make the flow safe or correct.
 - `omits`: one sentence on what the walkthrough leaves out and where that is covered.
 - `default`: the id of the step to show first, usually the most important one.
-- `steps`: 5–12 main steps. Each has `id`, `label` (2–5 words), `sub` (file or function), `path`, `lines` (a list of `[start, end]` ranges, 1-based inclusive), `expect` (2–4 exact substrings of those lines, so the check catches drift), `text` (2–4 sentences: what happens here and why it matters), and `out` (what this step hands to the next). A step may have `branches`: side paths with the same fields except `out`.
+- `steps`: 5–12 main steps. Each has `id`, `label` (2–5 words), `sub` (file or function), `path`, `lines` (a list of `[start, end]` ranges, 1-based inclusive), `expect` (2–4 exact substrings of those lines, so the check catches drift), `text` (2–4 sentences: what happens here and why it matters), and `out` (what this step hands to the next). A step may have `branches`: side paths with the same fields except `out`. A step or branch may have `boundary: {kind, note}` where control crosses something the code does not call directly.
 - `quiz`: 3–5 questions `{q, options, answer, why, node}`, where `answer` is the 0-based index of the right option and `node` is the step that explains it. Ask about the mechanisms, not trivia.
 
 Write `text` from the code you printed, not from doc comments. Inline code goes in backticks.
 
 ## Done when
 
-`node <codeatlas>/bin/atlas.mjs check --no-model` from {{ATLAS}} prints no problem for your walkthrough: every range exists and every `expect` string is in its lines. Your final message gives the flow's insight in one sentence and lists any hop you could not trace.
+`node <codeatlas>/bin/atlas.mjs check --no-model` from {{ATLAS}} prints no problem for your walkthrough: every range exists, every `expect` string is in its lines, every step has a label and text, and every boundary has a note. Your final message gives the flow's insight in one sentence and lists any hop you could not trace.

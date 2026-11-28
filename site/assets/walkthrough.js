@@ -18,15 +18,19 @@ const wires = document.getElementById('wires')
 function nodeHtml(n, branch) {
 	const open = state.selected === n.id
 	const k = branch ? '' : `<span class="k">${n.index}</span>`
-	return `<button class="node${branch ? ' branch' : ''}" data-id="${n.id}" aria-expanded="${open}" aria-controls="detail"><span class="n">${k}${esc(n.label)}</span><span class="s">${esc(n.sub)}</span></button>`
+	const bk = n.boundary ? `<span class="bk" title="Static tracing stops here; the text explains how control gets across">${esc(BOUNDARY[n.boundary.kind] ?? n.boundary.kind)}</span>` : ''
+	return `<button class="node${branch ? ' branch' : ''}${n.boundary ? ' bound' : ''}" data-id="${n.id}" aria-expanded="${open}" aria-controls="detail"><span class="n">${k}${esc(n.label)}</span><span class="s">${bk}${esc(n.sub)}</span></button>`
 }
+// A step where static tracing cannot follow the code (written by `atlas flow`): a queue between workers, a callback
+// from a library, a call chosen at runtime, a hop the writer named.
+const BOUNDARY = { queue: 'queue', callback: 'callback', dynamic: 'runtime dispatch', unresolved: 'unresolved', handoff: 'handoff' }
 function codeHtml(code) {
 	return code.map((l) => l === null
 		? '<span class="row"><span class="ln"></span>…</span>'
 		: `<span class="row"><span class="ln">${l[0]}</span>${esc(l[1]) || ' '}</span>`).join('')
 }
 function detailHtml(n) {
-			return `<div class="detail ui-enter" id="detail" role="region" aria-label="${esc(n.label)}"><p>${n.text}</p><div class="ref">${n.gh && n.gh !== '#' ? `<a href="${n.gh}" target="_blank" rel="noopener">${esc(n.ref)}</a>` : esc(n.ref)}</div><pre class="code">${codeHtml(n.code)}</pre></div>`
+			return `<div class="detail ui-enter" id="detail" role="region" aria-label="${esc(n.label)}"><p>${n.text}</p>${n.boundary ? `<p class="bnote"><span class="ui-status" data-tone="warning">${esc(BOUNDARY[n.boundary.kind] ?? n.boundary.kind)}</span> ${n.boundary.note}</p>` : ''}<div class="ref">${n.gh && n.gh !== '#' ? `<a href="${n.gh}" target="_blank" rel="noopener">${esc(n.ref)}</a>` : esc(n.ref)}</div><pre class="code">${codeHtml(n.code)}</pre></div>`
 }
 function render() {
 	const sel = byId[state.selected]
