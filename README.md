@@ -10,6 +10,7 @@ It combines six experiments run on one real TypeScript monorepo; `skills/codebas
 - **Agents write content** under `<atlas>/content/`, all plain text: Markdown pages, walkthrough JSON, `.c4` model files, HTML views, audit JSONL, agent files and eval tables. Each stage has a brief (`atlas brief <stage>`) that is a complete subagent prompt.
 - **The CLI gates and renders** (`atlas check`, `atlas build`): every `⟦path#La-Lb⟧` citation, walkthrough snippet and model evidence path is checked against the pinned commit, and the site shows each claim's evidence in a popover with its audit verdict.
 - **The CLI answers structural questions** (`atlas query path|who-provides|uses|blast|why|cycles|entries|map`), for agents (`--json`) and people.
+- **The CLI derives flow skeletons** (`atlas flow <entry> [--to <thing>]`): call sites from the TypeScript compiler (Effect services resolved to their layers) or Python's ast become a walkthrough with checked code ranges, marking queues, callbacks and runtime dispatch it cannot cross; an agent writes only the text.
 - **The CLI tracks drift** (`atlas refresh`): which claims still hold, only moved, or went stale after new commits.
 
 ## Quick start
@@ -33,8 +34,8 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 ## Layout
 
 - `bin/atlas.mjs`: the CLI.
-- `lib/analyze/`: fact extraction (`graph.mjs`, `ts.mjs` for JS/TS, `effect.mjs` for Effect units, `python_graph.py`, `git_signals.py`, `cluster.py`, `summary.mjs`, `model.mjs`).
-- `lib/check.mjs`, `lib/refresh.mjs`, `lib/content.mjs`, `lib/query.mjs`: the gate, drift tracking, content conventions and structural queries.
+- `lib/analyze/`: fact extraction (`graph.mjs`, `ts.mjs` for JS/TS, `effect.mjs` for Effect units, `calls.mjs` and `python_calls.py` for call sites, `python_graph.py`, `git_signals.py`, `cluster.py`, `summary.mjs`, `model.mjs`).
+- `lib/check.mjs`, `lib/refresh.mjs`, `lib/content.mjs`, `lib/query.mjs`, `lib/flow.mjs`: the gate, drift tracking, content conventions, structural queries and flow skeletons.
 - `lib/site.mjs`, `site/assets/`: the static site, including the walkthrough player and the embedded LikeC4 viewer.
 - `skills/codebase-atlas/`: the skill (`SKILL.md`) and the stage briefs (`briefs/*.md`). `.agents/skills/codebase-atlas` links to it so agents working in this directory find it.
 - `templates/walkthrough.example.json`: the walkthrough schema by example.

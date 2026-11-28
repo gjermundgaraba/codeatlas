@@ -15,6 +15,8 @@
 .node .n { display: block; font-size: 12px; line-height: 16px; }
 .node .s { display: block; font-size: 11px; line-height: 16px; color: var(--muted-foreground); }
 .node .k { color: var(--muted-foreground); font-size: 11px; margin-right: 6px; font-variant-numeric: tabular-nums; }
+.node .bk { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; font-size: 10px; line-height: 15px; color: var(--warning); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 55%, transparent); }
+.bnote { font-size: 12px; color: var(--muted-foreground); }
 .node.branch { box-shadow: none; outline: 1px dashed var(--muted-foreground); outline-offset: -1px; }
 .node[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--chart-1); }
 .node.branch[aria-expanded="true"] { outline: 2px solid var(--chart-1); outline-offset: -2px; }

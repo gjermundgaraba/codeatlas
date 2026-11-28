@@ -17,6 +17,7 @@ The CLI does everything that can be computed; agents do only what needs judgment
 - `atlas build` runs check, then renders `build/site/`. Serve that directory with any static server.
 - `atlas status` shows which parts exist. `atlas brief <stage>` prints the brief for one stage with this atlas's paths filled in.
 - `atlas query <question>` answers structural questions from the facts, each with `file:line` evidence: `path <a> <b>`, `who-provides <service>`, `uses <thing>`, `blast <thing>`, `why <a> <b>`, `cycles`, `entries`, `map --focus "<task text>"`. A thing is a declaration name, a file path, a module or an external service. Add `--json` to parse the answer. Use it instead of reading import lists by hand, and before citing any "A calls B" or "X depends on Y" claim.
+- `atlas flow <entry> [--to <thing>] [--via a,b] [--then e2,e3]` writes a walkthrough skeleton to `work/flows/<id>.json` from `facts/calls.json` (TypeScript/JavaScript and Python): steps in run order with checked `path`, `lines` and `expect`, and `boundary` marks where tracing cannot follow (a queue table between workers, a library callback, runtime dispatch, a handoff). The walkthrough brief starts from it.
 - `atlas refresh [rev] [--relink]` sorts every claim into unchanged, moved, stale or gone at `rev` (default: the target's HEAD). `--relink` rewrites citations that only moved.
 
 ## Citations, the one format everything shares
@@ -36,7 +37,7 @@ Run the stages in this order. Each stage's brief (`atlas brief <stage>`) is comp
 3. **Model** (`brief model`, one subagent): hand-owned `content/model/system.c4`, `deployment.c4` and `views.c4` on top of the generated components. Every element and relation needs `metadata { source '…' evidence '…' }`.
 4. **Wiki** (`brief mapper`, one subagent per page or small group of pages): run them in waves following the dependency order from the plan, so later pages link to earlier ones instead of re-explaining. Pages go in `content/pages/wiki/`.
 5. **Guide** (`brief guide`, one subagent, after the wiki): `content/pages/guide.md`, the short matklad-style ARCHITECTURE.md, plus any views it embeds in `content/views/`.
-6. **Walkthroughs** (`brief walkthrough`, one subagent per flow, in parallel with the guide): `content/walkthroughs/<id>.json`.
+6. **Walkthroughs** (`brief walkthrough`, one subagent per flow, in parallel with the guide): `content/walkthroughs/<id>.json`, each started from `atlas flow` output where call facts exist.
 7. **Agent files** (`brief agent-files`, one subagent): minimal `AGENTS.md` drafts under `content/agent-files/`, and optionally their small eval (`brief eval-agent-files`).
 8. **Verify** (`brief verifier`, one or more subagents with a sample of claims each, never the writers): audits into `content/audits/<name>.jsonl`. Fix each claim audited wrong, then mark the row `"fixed": true`.
    Optionally, measure whether the wiki helps an agent find the files a change touches (`brief eval-localization`).
