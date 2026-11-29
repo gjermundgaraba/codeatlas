@@ -14,6 +14,8 @@ metadata:
 
 # Migrate Callers Then Delete Legacy APIs
 
+Move every caller to the new API and delete the old one in the same change. Keep no compatibility layer, alias or deprecated path for it.
+
 - Update tests to assert the new contract, and delete tests that only protect pre-refactor implementation details
 
 **When this applies:**
