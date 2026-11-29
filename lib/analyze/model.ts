@@ -7,8 +7,8 @@
 // Each module becomes a component of the first container whose prefix matches it.
 import fs from "node:fs";
 import path from "node:path";
-import { readJSON, writeJSON } from "../util.mjs";
-import { unitsModel, unitsSpec } from "./units-model.mjs";
+import { readJSON, writeJSON } from "../util.ts";
+import { unitsModel, unitsSpec } from "./units-model.ts";
 
 const q = (s) => String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 const ident = (s) => (s.replace(/[^A-Za-z0-9]+(.)?/g, (_, c) => (c ? c.toUpperCase() : "")).replace(/^[^A-Za-z]+/, "") || "x").replace(/^./, (c) => c.toLowerCase());
@@ -70,7 +70,7 @@ export function generateModel(atlas) {
     for (const n of e.names) if (n !== "*" && n !== "default") s[n] = (s[n] ?? 0) + 1;
   }
   if (!fs.existsSync(views)) fs.writeFileSync(views, starterViews(cfg.containers, comp, pairs));
-  // atlas.json model.componentsFrom "units": framework units nested in these components (units-model.mjs).
+  // atlas.json model.componentsFrom "units": framework units nested in these components (units-model.ts).
   const units = cfg.componentsFrom === "units" ? unitsModel(atlas, { owner, comp, files, q, ident }) : null;
   const unitsOn = units?.children ? units : null;
   const L = [
@@ -236,7 +236,7 @@ ${containers.map((c) => containerBlock(c, inv, "    ")).join("\n")}
 `;
 }
 
-// Starter views stay inside the view budget `atlas check` enforces (VIEW_BUDGET in check.mjs): a container
+// Starter views stay inside the view budget `atlas check` enforces (VIEW_BUDGET in check.ts): a container
 // with more than VIEW_MAX components gets several views, each a group of components that import each other.
 const VIEW_MAX = 12;
 

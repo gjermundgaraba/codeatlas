@@ -10,7 +10,7 @@
 //   ![caption](model:viewId)        that LikeC4 view drawn inline, with a link to the full viewer
 //   ![caption](eval:name)           table from content/evals/name.json
 //   ![caption](agentfile:path)      diff of a drafted agent file against the target repo
-//   ![caption](query:who-provides?thing=X)   one `atlas query` answer, pinned (see explore.mjs)
+//   ![caption](query:who-provides?thing=X)   one `atlas query` answer, pinned (see explore.ts)
 //   UNVERIFIED: / INFERRED:         rendered as markers
 // content/rules.md becomes the Invariants page, with each rule's verdict from build/rules.json.
 // Audit verdicts from content/audits/*.jsonl appear as badges after the claim they judge.
@@ -19,12 +19,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { marked } from "marked";
 import { diffLines } from "diff";
-import { CITE_RE, ROOT, esc, linker, listFiles, readJSON, readJSONL, revReader } from "./util.mjs";
-import { citationGroups, parseDiagram, parsePage } from "./content.mjs";
-import { invariantsPage } from "./rules.mjs";
-import { exploreSite } from "./explore.mjs";
-import { reflexionPage } from "./reflexion-site.mjs";
-import { CHANGE_CSS, changePage } from "./diff-site.mjs";
+import { CITE_RE, ROOT, esc, linker, listFiles, readJSON, readJSONL, revReader } from "./util.ts";
+import { citationGroups, parseDiagram, parsePage } from "./content.ts";
+import { invariantsPage } from "./rules.ts";
+import { exploreSite } from "./explore.ts";
+import { reflexionPage } from "./reflexion-site.ts";
+import { CHANGE_CSS, changePage } from "./diff-site.ts";
 
 const MAX_LINES = 160;
 
@@ -268,7 +268,7 @@ ${inferred.length ? `<h2>Inferred items (no direct evidence)</h2><ul>${inferred.
     explore.write(shell, write, out);
   }
 
-  // --- Invariants (lib/rules.mjs) ----------------------------------------------------------------
+  // --- Invariants (lib/rules.ts) ----------------------------------------------------------------
   if (rules) {
     const { body, ev } = invariantsPage(rules, { render: (md) => renderMarkdown(md, "invariants.html", "invariants"), cite: citeHtml });
     write("invariants.html", shell("invariants.html", "invariants.html", "Invariants", body, ev));

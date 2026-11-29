@@ -4,10 +4,10 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, trackedFiles, writeJSON } from "../util.mjs";
-import { analyzeTs } from "./ts.mjs";
-import { effectUnits } from "./effect.mjs";
-import { extractCalls, pythonCalls } from "./calls.mjs";
+import { ROOT, trackedFiles, writeJSON } from "../util.ts";
+import { analyzeTs } from "./ts.ts";
+import { effectUnits } from "./effect.ts";
+import { extractCalls, pythonCalls } from "./calls.ts";
 
 
 const LANG = [
@@ -65,7 +65,7 @@ export function analyzeGraph(atlas) {
   const fileSet = new Set(Object.keys(files));
   const adapters = {};
 
-  // --- JS / TS (TypeScript compiler API, see ts.mjs) ---------------------------------------------
+  // --- JS / TS (TypeScript compiler API, see ts.ts) ---------------------------------------------
   const jsFiles = Object.keys(files).filter((f) => files[f].lang === "typescript" || files[f].lang === "javascript");
   let tsGraph = null, units = null, calls = null;
   if (jsFiles.length) {

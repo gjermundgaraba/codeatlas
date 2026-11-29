@@ -12,7 +12,7 @@
 // verifies them; label, text, out, title, background, intuition and quiz are left for the writer.
 import fs from "node:fs";
 import path from "node:path";
-import { readJSON, revReader, writeJSON } from "./util.mjs";
+import { readJSON, revReader, writeJSON } from "./util.ts";
 
 const STOP_SERVICE = /sql|client|db|database|redis|queue|storage|cache/i; // external Effect services that are systems
 const ERROR_BRANCH = new Set(["handler", "catch"]);

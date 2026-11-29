@@ -1,6 +1,6 @@
 // facts/SUMMARY.md: the one file an agent reads first. Every number comes from the facts/*.json files.
 import fs from "node:fs";
-import { readJSON } from "../util.mjs";
+import { readJSON } from "../util.ts";
 
 export function writeSummary(atlas) {
   const f = (n, d) => readJSON(atlas.facts(n), d);

@@ -17,12 +17,12 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ROOT, gitIn, readJSON, readJSONL, writeJSON } from "./util.mjs";
-import { analyzeGraph } from "./analyze/graph.mjs";
-import { fileOwners } from "./analyze/model.mjs";
-import { layerOrder, scc } from "./query-core.mjs";
-import { runRules } from "./rules.mjs";
-import { reflexion } from "./reflexion.mjs";
+import { ROOT, gitIn, readJSON, readJSONL, writeJSON } from "./util.ts";
+import { analyzeGraph } from "./analyze/graph.ts";
+import { fileOwners } from "./analyze/model.ts";
+import { layerOrder, scc } from "./query-core.ts";
+import { runRules } from "./rules.ts";
+import { reflexion } from "./reflexion.ts";
 
 export const COUPLING_MIN = 50;
 const LIMIT = 40;

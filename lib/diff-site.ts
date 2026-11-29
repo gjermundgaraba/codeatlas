@@ -4,7 +4,7 @@
 // and `standalonePage` inlines the assets into one file for CI artifacts and PR links.
 import fs from "node:fs";
 import path from "node:path";
-import { CITE_RE, ROOT, esc, linker, readJSON, revReader } from "./util.mjs";
+import { CITE_RE, ROOT, esc, linker, readJSON, revReader } from "./util.ts";
 
 const MAX_NODES = 20, MAX_EDGES = 30, MAX_HUNK_LINES = 240;
 

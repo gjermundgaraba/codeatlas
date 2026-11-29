@@ -6,15 +6,15 @@
 //   content/walkthroughs/*.json    each node's path/lines must exist and contain its `expect` strings
 //   content/model/*.c4             via `likec4 validate` + export json: evidence on every item
 //   content/audits/*.jsonl         every audit row must point at an existing claim
-//   content/rules.md               architecture rules, evaluated over facts/ (see rules.mjs)
+//   content/rules.md               architecture rules, evaluated over facts/ (see rules.ts)
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, hash16, listFiles, readJSON, readJSONL, revReader, trackedFiles, writeJSONL } from "./util.mjs";
-import { citationGroups, parseDiagram, parsePage } from "./content.mjs";
-import { checkRules } from "./rules.mjs";
-import { checkQueryEmbeds } from "./explore.mjs";
-import { writeReflexion } from "./reflexion.mjs";
+import { ROOT, hash16, listFiles, readJSON, readJSONL, revReader, trackedFiles, writeJSONL } from "./util.ts";
+import { citationGroups, parseDiagram, parsePage } from "./content.ts";
+import { checkRules } from "./rules.ts";
+import { checkQueryEmbeds } from "./explore.ts";
+import { writeReflexion } from "./reflexion.ts";
 
 export function check(atlas, { model = true } = {}) {
   const head = fs.readFileSync(atlas.facts("head.txt"), "utf8").trim();

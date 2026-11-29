@@ -1,4 +1,4 @@
-// Call sites for `atlas flow`, read from the TypeScript program built in ts.mjs.
+// Call sites for `atlas flow`, read from the TypeScript program built in ts.ts.
 //
 // facts/calls.json holds:
 //   scopes   code regions a flow can enter: top-level declarations (ids as in graph.json), class members
@@ -26,7 +26,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT } from "../util.mjs";
+import { ROOT } from "../util.ts";
 
 const FRAMEWORK = /^(effect|@effect\/|node:|react$|react-dom|@types\/|tslib$)/;
 const STORE = /sql|\bdb\b|database|redis|\bkv\b|mongo|prisma|drizzle|knex|kysely|postgres|\bpg\b|mysql|sqlite|dynamo|firestore|storage|cache/i;

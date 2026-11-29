@@ -1,4 +1,4 @@
-// Effect adapter: the units an Effect program declares, read from the TypeScript program built in ts.mjs.
+// Effect adapter: the units an Effect program declares, read from the TypeScript program built in ts.ts.
 //
 //   services   classes extending Context.Service / Context.Tag / Effect.Service / ServiceMap.Service
 //              (and Context.GenericTag constants)

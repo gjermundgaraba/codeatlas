@@ -1,5 +1,5 @@
 // Units mode for the generated model (atlas.json `"model": {"componentsFrom": "units"}`): components are the
-// units a framework adapter found (facts/units.json), not folders. model.mjs calls this after it has placed
+// units a framework adapter found (facts/units.json), not folders. model.ts calls this after it has placed
 // every file in a folder component ("area"); the result nests inside those areas, so every id the hand-owned
 // system.c4 / views.c4 name still exists and their views show area-level edges derived from the unit edges.
 //
@@ -22,7 +22,7 @@
 // when no unit edge connects them in that direction (helper-level coupling, wire types, code with no adapter).
 import fs from "node:fs";
 import path from "node:path";
-import { listFiles, readJSON } from "../util.mjs";
+import { listFiles, readJSON } from "../util.ts";
 
 // Request-scoped and runtime services are context, not systems; yielding the inbound request marks an HTTP handler.
 const CONTEXT_RE = /^(HttpServerRequest|HttpServerResponse|HttpRouter|HttpApp|Scope|Tracer|Clock|Random|Logger|ConfigProvider|FiberRef|References)(\.|$)/;
@@ -39,7 +39,7 @@ const KNOWN = [
 const ENTRY_KINDS = ["main", "route", "http", "worker", "process", "background"];
 
 // The kinds and tags units mode uses, minus those the hand-owned files already declare (LikeC4 rejects a
-// second declaration). model.mjs emits them in folder mode too, so views that filter on #wiring or #imports
+// second declaration). model.ts emits them in folder mode too, so views that filter on #wiring or #imports
 // stay valid when an atlas switches modes.
 export function unitsSpec(atlas) {
   const handKinds = new Set(), handTags = new Set();

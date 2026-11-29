@@ -23,7 +23,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, listFiles, readJSON, writeJSON } from "./util.mjs";
+import { ROOT, listFiles, readJSON, writeJSON } from "./util.ts";
 
 export const CLASSES = ["convergence", "divergence", "absence"];
 const MAX_ITEMS = 200;

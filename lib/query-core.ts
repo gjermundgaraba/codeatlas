@@ -1,6 +1,6 @@
 // The structural questions behind `atlas query`, the site's Explore and matrix pages, and `query:` embeds.
 // Pure functions over the facts that `atlas analyze` writes; no Node APIs, so the site ships this file
-// unchanged (assets/query-core.mjs) and the browser answers with the same code as the CLI.
+// unchanged (assets/query-core.ts) and the browser answers with the same code as the CLI.
 //
 //   buildIndex(facts)          facts = { graph, units, files, fileEdges, components?, moduleOrder? }
 //   ask(ix, q, params, opts)   one answer: { q, title, summary, rows, empty, json } or { error, choices }

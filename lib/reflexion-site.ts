@@ -1,7 +1,7 @@
 // The site's reflexion page: build/reflexion.json (written by `atlas check`) as an arrow view colored by
-// class and a table with the file:line evidence behind every present arrow. See lib/reflexion.mjs.
+// class and a table with the file:line evidence behind every present arrow. See lib/reflexion.ts.
 import path from "node:path";
-import { esc, readJSON } from "./util.mjs";
+import { esc, readJSON } from "./util.ts";
 
 const EVIDENCE_SHOWN = 40;
 const KIND_LABEL = { import: "import", "type-import": "type import", ref: "reference", "type-ref": "type reference", service: "Effect service", "external-import": "package import", "external-service": "external service" };

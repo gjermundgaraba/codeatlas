@@ -3,7 +3,7 @@
 // still exists elsewhere in the file (relink, no re-check); stale otherwise. With --relink the
 // moved citations are rewritten in place in content/pages, so only stale claims need an agent.
 import fs from "node:fs";
-import { hash16, readJSONL, revReader, writeJSON } from "./util.mjs";
+import { hash16, readJSONL, revReader, writeJSON } from "./util.ts";
 
 export function refresh(atlas, rev = "HEAD", { relink = false } = {}) {
   const claims = readJSONL(atlas.build("claims.jsonl"));

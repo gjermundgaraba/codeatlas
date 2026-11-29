@@ -12,7 +12,7 @@
 //   content/evals/<name>.json       Eval tables: {title, columns, rows, notes}.
 import fs from "node:fs";
 import path from "node:path";
-import { CITE_RE } from "./util.mjs";
+import { CITE_RE } from "./util.ts";
 
 const KINDS = ["overview", "guide", "wiki", "flow", "decision", "eval", "agents", "note"];
 

@@ -1,6 +1,6 @@
 // `atlas query`: answers structural questions from facts/ (graph.json, units.json, files.json, edges.json),
 // for people and agents. Every answer carries file:line evidence. The questions themselves live in
-// query-core.mjs, which the site also runs in the browser (Explore and matrix pages, `query:` embeds).
+// query-core.ts, which the site also runs in the browser (Explore and matrix pages, `query:` embeds).
 //
 //   path <from> <to> [--types]   shortest chain of references from one thing to another
 //   who-provides <service>       layers that provide a service, and the composition chain up to an entry
@@ -16,8 +16,8 @@
 // (billing/outbox.ts), a module (apps/api/src/billing), an external service (SqlClient), or an
 // explicit group: module:<m>, file:<f>, component:<container.id>, unit:<service id>.
 import fs from "node:fs";
-import { readJSON } from "./util.mjs";
-import { QUESTION, answerText, ask, buildIndex, levels, matrix, matrixText } from "./query-core.mjs";
+import { readJSON } from "./util.ts";
+import { QUESTION, answerText, ask, buildIndex, levels, matrix, matrixText } from "./query-core.ts";
 
 export function loadFacts(atlas) {
   const files = readJSON(atlas.facts("files.json"), {});
@@ -36,7 +36,7 @@ export function loadIndex(atlas) {
   return { atlas, ...buildIndex(loadFacts(atlas)) };
 }
 
-// Components: the file-to-component mapping `atlas analyze` wrote (lib/analyze/model.mjs). Without any
+// Components: the file-to-component mapping `atlas analyze` wrote (lib/analyze/model.ts). Without any
 // component rules in atlas.json the mapping is one component per module, which the module level already shows.
 function componentsOf(atlas) {
   if (!(atlas.config.model?.components ?? []).some((r) => r.id)) return null;

@@ -1,6 +1,6 @@
 // Question-shaped views of the facts in the site: the Explore page (pick a thing, pick a question, get
 // the answer with file:line evidence), the layered dependency matrix, and `query:` embeds that pin one
-// answer in a page. Every answer comes from query-core.mjs, the same code `atlas query` runs; the site
+// answer in a page. Every answer comes from query-core.ts, the same code `atlas query` runs; the site
 // ships it as assets/query-core.mjs together with the facts (data/explore.json) and the analysed
 // sources (data/src/<path>.txt, read lazily for the evidence popovers).
 //
@@ -11,10 +11,11 @@
 // Parameters: thing (or from), to, focus; options types, tests, depth, limit. `atlas check` runs every
 // embed and reports one that no longer resolves, is ambiguous, or comes back empty.
 import fs from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
-import { ROOT, esc } from "./util.mjs";
-import { QUESTION, answerHtml, ask, buildIndex, cliLine, levels, packFacts } from "./query-core.mjs";
-import { loadFacts } from "./query.mjs";
+import { ROOT, esc } from "./util.ts";
+import { QUESTION, answerHtml, ask, buildIndex, cliLine, levels, packFacts } from "./query-core.ts";
+import { loadFacts } from "./query.ts";
 
 export const QUERY_EMBED_RE = /!\[([^\]]*)\]\(query:([^)\s]+)\)/g;
 const PARAMS = new Set(["thing", "to", "focus"]), OPTS = new Set(["types", "tests", "depth", "limit"]);
@@ -94,7 +95,7 @@ export function exploreSite(atlas, { link, lines }) {
   function write(shell, writeFile, out) {
     const facts = loadFacts(atlas);
     const head = fs.readFileSync(atlas.facts("head.txt"), "utf8").trim();
-    fs.copyFileSync(path.join(ROOT, "lib/query-core.mjs"), path.join(out, "assets/query-core.mjs"));
+    fs.writeFileSync(path.join(out, "assets/query-core.mjs"), stripTypeScriptTypes(fs.readFileSync(path.join(ROOT, "lib/query-core.ts"), "utf8")));
     const data = { name: atlas.config.name, head, repoUrl: atlas.config.repoUrl ?? "", levels: levels(index()), ...packFacts(facts) };
     writeFile("data/explore.json", JSON.stringify(data));
     for (const f of Object.keys(facts.files)) {

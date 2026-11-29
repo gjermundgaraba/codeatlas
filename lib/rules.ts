@@ -39,8 +39,8 @@
 // a layer providing a service; a yield of an external service such as SqlClient is a dependency on it).
 import fs from "node:fs";
 import path from "node:path";
-import { CITE_RE, esc, hash16, readJSON, revReader, writeJSON } from "./util.mjs";
-import { citationGroups } from "./content.mjs";
+import { CITE_RE, esc, hash16, readJSON, revReader, writeJSON } from "./util.ts";
+import { citationGroups } from "./content.ts";
 
 const KINDS = ["import", "import-type", "package", "package-type", "ref", "ref-type", "yields", "composes", "provides"];
 const GROUPS = {
@@ -209,7 +209,7 @@ export function loadFacts(atlas) {
   return { files, edges, compOf: componentResolver(atlas), units: !!units, decls: Object.keys(graph.decls).length };
 }
 
-// The file-to-component mapping `atlas analyze` wrote (lib/analyze/model.mjs).
+// The file-to-component mapping `atlas analyze` wrote (lib/analyze/model.ts).
 function componentResolver(atlas) {
   const owner = readJSON(atlas.facts("model-map.json"), {});
   return (f) => owner[f] ?? null;
