@@ -49,7 +49,7 @@ a.commit { font: 11px var(--font-mono); }
 .badge.unsupported { color: var(--muted-foreground); box-shadow: 0 0 0 1px var(--border); }
 .badges-off .badge { display: none; }
 .marker { font-size: 11px; padding: 0 5px; border-radius: 4px; background: var(--muted); color: var(--muted-foreground); }
-#pop { position: absolute; z-index: 20; display: none; width: min(720px, calc(100vw - 24px)); background: var(--background); border-radius: 10px; box-shadow: 0 0 0 1px var(--border), 0 12px 32px -8px rgb(0 0 0 / 0.25); overflow: hidden; }
+#pop { z-index: 20; width: min(720px, calc(100vw - 24px)); background: var(--background); border-radius: 10px; box-shadow: 0 0 0 1px var(--border), 0 12px 32px -8px rgb(0 0 0 / 0.25); overflow: hidden; }
 #pop header { display: flex; gap: 10px; align-items: baseline; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px; }
 #pop header b { font: 500 12px var(--font-mono); word-break: break-all; }
 #pop header span { margin-left: auto; color: var(--muted-foreground); white-space: nowrap; }
@@ -95,8 +95,8 @@ nav.side .meta a { display: inline; padding: 0; color: var(--muted-foreground); 
 .diagram text.dg-n { font-size: 12px; fill: var(--foreground); }
 .diagram text.dg-s, .diagram text.dg-e { font-size: 11px; fill: var(--muted-foreground); }
 .diagram text.dg-e { paint-order: stroke; stroke: var(--background); stroke-width: 3px; }
-.diagram a.dg-cite { cursor: pointer; text-decoration: none; }
-.diagram a.dg-cite:hover text, .diagram a.dg-cite.active text { fill: var(--link); }
-.diagram a.dg-cite:hover rect, .diagram a.dg-cite.active rect { stroke: var(--link); }
+.diagram .dg-cite { cursor: pointer; outline: none; }
+.diagram .dg-cite:hover text, .diagram .dg-cite.active text, .diagram .dg-cite:focus-visible text { fill: var(--link); }
+.diagram .dg-cite:hover rect, .diagram .dg-cite.active rect, .diagram .dg-cite:focus-visible rect { stroke: var(--link); }
 .diagram figcaption { margin-top: 8px; }
 .diagram svg text { font-family: var(--font-sans); }
