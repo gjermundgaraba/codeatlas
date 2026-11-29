@@ -44,6 +44,7 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 - `lib/flow.mjs`: flow skeletons for walkthroughs.
 - `lib/site.mjs`, `site/assets/`: the static site, including the walkthrough player and the embedded LikeC4 viewer.
 - `skills/codebase-atlas/`: the skill (`SKILL.md`) and the stage briefs (`briefs/*.md`). `.agents/skills/codebase-atlas` links to it so agents working in this directory find it.
+- `.agents/skills/` (other than that link): skills for agents changing codeatlas itself, such as specs, reviews and landing a PR. They are not part of the product.
 - `templates/walkthrough.example.json`: the walkthrough schema by example.
 - `lib/diff.mjs`, `lib/diff-site.mjs`: `atlas diff` and its page.
 - `examples/atlas-ci.yml`: a CI job that publishes the change page for each pull request and keeps an atlas honest as the target changes.
