@@ -5,7 +5,7 @@ description: Builds a verified, browsable atlas of a target repository with the 
 
 # Codebase atlas
 
-An atlas is a directory, separate from the target repository, that holds `atlas.json`, `facts/` (written by the CLI), `content/` (written by agents, plain text) and `build/` (written by the CLI). Nothing is ever written into the target repository. Run the CLI as `node <codeatlas>/bin/atlas.mjs <command>` from inside the atlas directory; `<codeatlas>` is the directory that holds this skill's `bin/`.
+An atlas is a directory, separate from the target repository, that holds `atlas.json`, `facts/` (written by the CLI), `content/` (written by agents, plain text) and `build/` (written by the CLI). Nothing is ever written into the target repository. Run the CLI as `node <codeatlas>/bin/atlas.ts <command>` from inside the atlas directory; `<codeatlas>` is the directory that holds this skill's `bin/`.
 
 The CLI does everything that can be computed; agents do only what needs judgment, and every judgment is grounded in a citation that `atlas check` verifies. Never hand-write a fact the CLI already computed (file lists, import edges, hotspots, co-change, owners); read it from `facts/` and cite the code.
 

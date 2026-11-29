@@ -10,25 +10,28 @@
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+import type { Decl, Files, Ref } from "../facts.ts";
+
+export type TsContext = ReturnType<typeof analyzeTs>["ctx"];
 
 const EXTS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
-const EXT_ENUM = { ".ts": ts.Extension.Ts, ".tsx": ts.Extension.Tsx, ".mts": ts.Extension.Mts, ".cts": ts.Extension.Cts, ".js": ts.Extension.Js, ".jsx": ts.Extension.Jsx, ".mjs": ts.Extension.Mjs, ".cjs": ts.Extension.Cjs };
-const KIND = {
+const EXT_ENUM: Record<string, ts.Extension> = { ".ts": ts.Extension.Ts, ".tsx": ts.Extension.Tsx, ".mts": ts.Extension.Mts, ".cts": ts.Extension.Cts, ".js": ts.Extension.Js, ".jsx": ts.Extension.Jsx, ".mjs": ts.Extension.Mjs, ".cjs": ts.Extension.Cjs };
+const KIND: Partial<Record<ts.SyntaxKind, string>> = {
   [ts.SyntaxKind.FunctionDeclaration]: "Function", [ts.SyntaxKind.ClassDeclaration]: "Class", [ts.SyntaxKind.InterfaceDeclaration]: "Interface",
   [ts.SyntaxKind.TypeAliasDeclaration]: "TypeAlias", [ts.SyntaxKind.EnumDeclaration]: "Enum", [ts.SyntaxKind.ModuleDeclaration]: "Namespace",
 };
 
 // The file a package's "exports" names for its root: "./src/x.ts", {".": …}, or {import|default|types: …}.
 
-export function analyzeTs({ target, files, jsFiles, tracked, manifests }) {
-  const abs = (f) => path.join(target, f);
-  const rel = (p) => path.relative(target, p).split(path.sep).join("/");
+export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { target: string; files: Files; jsFiles: string[]; tracked: string[]; manifests: string[] }) {
+  const abs = (f: string) => path.join(target, f);
+  const rel = (p: string) => path.relative(target, p).split(path.sep).join("/");
   const fileSet = new Set(Object.keys(files));
 
   // --- Resolution --------------------------------------------------------------------------------
-  const base = { allowJs: true, noEmit: true, noLib: true, types: [], skipLibCheck: true, jsx: ts.JsxEmit.Preserve, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, target: ts.ScriptTarget.ESNext, allowImportingTsExtensions: true };
+  const base: ts.CompilerOptions = { allowJs: true, noEmit: true, noLib: true, types: [], skipLibCheck: true, jsx: ts.JsxEmit.Preserve, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, target: ts.ScriptTarget.ESNext, allowImportingTsExtensions: true };
   const tsconfigs = tracked.filter((f) => /(^|\/)[tj]sconfig[^/]*\.json$/.test(f) && !/node_modules/.test(f)).filter((f) => /(^|\/)[tj]sconfig\.json$/.test(f));
-  const configOpts = {};
+  const configOpts: Record<string, ts.CompilerOptions> = {};
   for (const c of tsconfigs) {
     const read = ts.readConfigFile(abs(c), ts.sys.readFile);
     if (read.error) continue;
@@ -37,42 +40,42 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }) {
     configOpts[path.posix.dirname(c)] = { ...base, ...(o.paths ? { paths: o.paths, pathsBasePath: o.pathsBasePath } : {}), ...(o.baseUrl ? { baseUrl: o.baseUrl } : {}), ...(o.rootDirs ? { rootDirs: o.rootDirs } : {}) };
   }
   const dirs = Object.keys(configOpts).sort((a, b) => b.length - a.length);
-  const optsFor = (f) => configOpts[dirs.find((d) => d === "." || f.startsWith(d + "/"))] ?? base;
+  const optsFor = (f: string) => configOpts[dirs.find((d) => d === "." || f.startsWith(d + "/")) ?? ""] ?? base;
 
-  const pkgDirs = {};
+  const pkgDirs: Record<string, { dir: string; main: string | undefined; exports: unknown }> = {};
   for (const m of manifests.filter((m) => m.endsWith("package.json"))) {
     try { const j = JSON.parse(fs.readFileSync(abs(m), "utf8")); if (j.name) pkgDirs[j.name] = { dir: path.posix.dirname(m), main: j.main || j.module || j.types || exportOf(j.exports, "."), exports: j.exports }; } catch {}
   }
   const names = Object.keys(pkgDirs).sort((a, b) => b.length - a.length);
   // package.json "exports": a string, or {".": …, "./sub": …} with conditions such as import, default, types.
-  function exportOf(ex, key) {
+  function exportOf(ex: any, key: string): string | undefined {
     let v = typeof ex === "string" ? (key === "." ? ex : undefined) : ex?.[key];
     while (v && typeof v === "object") v = v.import ?? v.default ?? v.types ?? v.node ?? Object.values(v)[0];
     return typeof v === "string" ? v : undefined;
   }
-  const tryBase = (b) => {
+  const tryBase = (b: string) => {
     b = path.posix.normalize(b);
     for (const c of [b, b.replace(/\.(m|c)?js$/, ".$1ts"), b.replace(/\.jsx$/, ".tsx")]) if (fileSet.has(c)) return c;
     for (const e of [...EXTS, ...EXTS.map((x) => "/index" + x)]) if (fileSet.has(b + e)) return b + e;
     return null;
   };
-  const workspace = (spec) => {
+  const workspace = (spec: string) => {
     const name = names.find((n) => spec === n || spec.startsWith(n + "/"));
     if (!name) return null;
     const { dir, main, exports } = pkgDirs[name];
     const sub = spec.slice(name.length).replace(/^\//, "");
     const d = dir === "." ? "" : dir + "/";
     const subExport = sub && exportOf(exports, `./${sub}`);
-    const cands = sub ? [subExport && `${d}${subExport.replace(/^\.\//, "")}`, `${d}src/${sub}`, `${d}${sub}`].filter(Boolean) : [main && `${d}${main.replace(/^\.\//, "").replace(/^dist\//, "src/").replace(/\.d\.ts$/, ".ts")}`, `${d}src/index`, `${d}index`].filter(Boolean);
+    const cands = sub ? [subExport && `${d}${subExport.replace(/^\.\//, "")}`, `${d}src/${sub}`, `${d}${sub}`].filter((x): x is string => !!x) : [main && `${d}${main.replace(/^\.\//, "").replace(/^dist\//, "src/").replace(/\.d\.ts$/, ".ts")}`, `${d}src/index`, `${d}index`].filter((x): x is string => !!x);
     for (const c of cands) { const r = tryBase(c); if (r) return r; }
     return "UNRESOLVED";
   };
-  const cache = new Map();
+  const cache = new Map<string, string | null>();
   // Returns a repo-relative file, "UNRESOLVED" for a repo-looking spec that matched nothing, or null (external).
-  const resolve = (from, spec) => {
+  const resolve = (from: string, spec: string): string | null => {
     const k = from + "\0" + spec;
-    if (cache.has(k)) return cache.get(k);
-    let r = null;
+    if (cache.has(k)) return cache.get(k)!;
+    let r: string | null = null;
     const res = ts.resolveModuleName(spec, abs(from), optsFor(from), ts.sys).resolvedModule;
     if (res && !res.isExternalLibraryImport) {
       const f = rel(res.resolvedFileName);
@@ -93,33 +96,34 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }) {
   const program = ts.createProgram({ rootNames: jsFiles.map(abs), options: base, host });
   const checker = program.getTypeChecker();
 
-  const lineOf = (sf, pos) => sf.getLineAndCharacterOfPosition(pos).line + 1;
-  const isExported = (n) => !!(ts.getCombinedModifierFlags(n) & ts.ModifierFlags.Export);
-  const decls = {};
-  const declOfNode = new Map(); // top-level declaration node -> decl id
-  const sources = [];
+  const lineOf = (sf: ts.SourceFile, pos: number) => sf.getLineAndCharacterOfPosition(pos).line + 1;
+  const isExported = (n: ts.Node) => !!(ts.getCombinedModifierFlags(n as ts.Declaration) & ts.ModifierFlags.Export);
+  const decls: Record<string, Decl> = {};
+  const declOfNode = new Map<ts.Node, string>();
+  const sources: [string, ts.SourceFile][] = [];
 
   for (const f of jsFiles) {
     const sf = program.getSourceFile(abs(f));
     const rec = files[f];
     if (!sf) { rec.parseError = "not loaded by the TypeScript program"; continue; }
-    if (sf.parseDiagnostics?.length) rec.parseError = ts.flattenDiagnosticMessageText(sf.parseDiagnostics[0].messageText, " ").slice(0, 200);
+    const diags: ts.Diagnostic[] | undefined = (sf as any).parseDiagnostics;
+    if (diags?.length) rec.parseError = ts.flattenDiagnosticMessageText(diags[0].messageText, " ").slice(0, 200);
     sources.push([f, sf]);
-    const addDef = (name, kind, node, exported) => {
+    const addDef = (name: string, kind: string, node: ts.Node, exported: boolean) => {
       const id = `${f}#${name}`;
       const d = { name, kind, start: lineOf(sf, node.getStart(sf)), end: lineOf(sf, node.getEnd()), exported };
       rec.defs.push(d);
       decls[id] = { file: f, ...d };
       declOfNode.set(node, id);
     };
-    const addImport = (spec, nm, typeOnly, node) => {
+    const addImport = (spec: string, nm: string[], typeOnly: boolean, node: ts.Node) => {
       const r = resolve(f, spec), line = lineOf(sf, node.getStart(sf));
       rec.imports.push(r ? { spec, file: r === "UNRESOLVED" ? undefined : r, unresolved: r === "UNRESOLVED" || undefined, names: nm, typeOnly: typeOnly || undefined, line } : { spec, external: true, typeOnly: typeOnly || undefined, line });
     };
     for (const n of sf.statements) {
       if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier)) {
         const c = n.importClause;
-        const nm = [], els = c?.namedBindings && ts.isNamedImports(c.namedBindings) ? c.namedBindings.elements : [];
+        const nm: string[] = [], els: readonly ts.ImportSpecifier[] = c?.namedBindings && ts.isNamedImports(c.namedBindings) ? c.namedBindings.elements : [];
         if (c?.name) nm.push("default");
         if (c?.namedBindings && ts.isNamespaceImport(c.namedBindings)) nm.push("*");
         for (const e of els) nm.push((e.propertyName ?? e.name).text);
@@ -132,12 +136,12 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }) {
       }
       if (ts.isVariableStatement(n)) {
         for (const d of n.declarationList.declarations) if (ts.isIdentifier(d.name)) addDef(d.name.text, "Variable", n.declarationList.declarations.length === 1 ? n : d, isExported(n));
-      } else if (KIND[n.kind] && n.name) addDef(n.name.text, KIND[n.kind], n, isExported(n));
+      } else if (KIND[n.kind] && "name" in n && n.name) addDef((n.name as ts.Identifier).text, KIND[n.kind]!, n, isExported(n));
       else if (ts.isExportAssignment(n)) addDef("default", "Export", n, true);
     }
     // Dynamic import() and require() anywhere in the file.
-    const walk = (n) => {
-      if (ts.isCallExpression(n) && n.arguments.length && ts.isStringLiteralLike(n.arguments[0]) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === "require"))) addImport(n.arguments[0].text, ["*"], false, n);
+    const walk = (n: ts.Node) => {
+      if (ts.isCallExpression(n) && n.arguments.length && ts.isStringLiteralLike(n.arguments[0]) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === "require"))) addImport((n.arguments[0] as ts.StringLiteralLike).text, ["*"], false, n);
       ts.forEachChild(n, walk);
     };
     walk(sf);
@@ -145,16 +149,16 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }) {
 
   // --- Declaration-level references ----------------------------------------------------------------
   // Map a symbol to the top-level declaration that owns it, following import aliases and re-exports.
-  const topOf = (node) => {
-    let n = node;
+  const topOf = (node: ts.Node): string | null => {
+    let n: ts.Node = node;
     while (n && n.parent && !ts.isSourceFile(n.parent)) n = n.parent;
     if (!n) return null;
-    if (declOfNode.has(n)) return declOfNode.get(n);
-    if (ts.isVariableStatement(n)) for (const d of n.declarationList.declarations) if (declOfNode.has(d) && (node === d || isInside(node, d))) return declOfNode.get(d);
+    if (declOfNode.has(n)) return declOfNode.get(n)!;
+    if (ts.isVariableStatement(n)) for (const d of n.declarationList.declarations) if (declOfNode.has(d) && (node === d || isInside(node, d))) return declOfNode.get(d)!;
     return null;
   };
-  const isInside = (node, outer) => node.pos >= outer.pos && node.end <= outer.end;
-  const symbolTarget = (sym) => {
+  const isInside = (node: ts.Node, outer: ts.Node) => node.pos >= outer.pos && node.end <= outer.end;
+  const symbolTarget = (sym: ts.Symbol | undefined) => {
     if (!sym) return null;
     if (sym.flags & ts.SymbolFlags.Alias) { try { sym = checker.getAliasedSymbol(sym); } catch { return null; } }
     const d = sym.valueDeclaration ?? sym.declarations?.[0];
@@ -163,8 +167,8 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }) {
     if (!fileSet.has(f)) return null;
     return topOf(d);
   };
-  const inTypePosition = (id) => {
-    for (let p = id.parent; p && !ts.isSourceFile(p); p = p.parent) {
+  const inTypePosition = (id: ts.Node) => {
+    for (let p: ts.Node = id.parent; p && !ts.isSourceFile(p); p = p.parent) {
       if (ts.isExpressionWithTypeArguments(p)) {
         const h = p.parent;
         return !(ts.isHeritageClause(h) && h.token === ts.SyntaxKind.ExtendsKeyword && ts.isClassLike(h.parent));
@@ -174,18 +178,18 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }) {
     }
     return false;
   };
-  const refs = new Map();
+  const refs = new Map<string, Ref>();
   for (const [f, sf] of sources) {
     const topLevelId = `${f}#(top-level)`;
     for (const stmt of sf.statements) {
       if (ts.isImportDeclaration(stmt) || ts.isImportEqualsDeclaration(stmt) || (ts.isExportDeclaration(stmt) && stmt.moduleSpecifier)) continue;
-      const visit = (n, owner) => {
-        if (declOfNode.has(n)) owner = declOfNode.get(n);
-        if (ts.isIdentifier(n) && !(n.parent && ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) && !(n.parent && "name" in n.parent && n.parent.name === n && declOfNode.has(n.parent))) {
+      const visit = (n: ts.Node, owner: string | null) => {
+        if (declOfNode.has(n)) owner = declOfNode.get(n)!;
+        if (ts.isIdentifier(n) && !(n.parent && ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) && !(n.parent && "name" in n.parent && (n.parent as ts.NamedDeclaration).name === n && declOfNode.has(n.parent))) {
           const to = symbolTarget(checker.getSymbolAtLocation(n));
           const from = owner ?? topLevelId;
           if (to && to !== from) {
-            const kind = inTypePosition(n) ? "type" : "value";
+            const kind: Ref["kind"] = inTypePosition(n) ? "type" : "value";
             const k = `${from}\t${to}\t${kind}`;
             const r = refs.get(k) ?? { from, to, kind, count: 0, line: lineOf(sf, n.getStart(sf)) };
             r.count++;

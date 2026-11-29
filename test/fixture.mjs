@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const ATLAS_BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../bin/atlas.mjs");
+export const ATLAS_BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../bin/atlas.ts");
 
 const FILES = {
   "README.md": "# shop\n\nA tiny shop: an API that stores orders.\n",

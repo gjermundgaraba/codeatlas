@@ -5,10 +5,10 @@
   "type": "module",
   "description": "Point an agent at this project and a target repo; get a verified, browsable codebase atlas.",
   "bin": {
-    "atlas": "bin/atlas.mjs"
+    "atlas": "bin/atlas.ts"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.18"
   },
   "dependencies": {
     "diff": "^8.0.0",
@@ -17,6 +17,10 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "test": "node --test test/"
+    "check": "tsc -p .",
+    "test": "tsc -p . && node --test test/"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7"
   }
 }

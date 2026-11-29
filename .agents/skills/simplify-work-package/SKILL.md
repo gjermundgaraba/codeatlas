@@ -38,7 +38,7 @@ Review the completed work package and simplify its implementation without changi
 - Do not keep fallback behavior for states that should be impossible, or special-case branches, state, and tests added only for unlikely corner cases outside a hard boundary (see the `architecture` skill). Prefer fixing the invariant or accepting the harmless outcome of the simpler design.
 - Do not hardcode narrow agent rules or rigid phase machinery in code where a general primitive plus agent instructions or a skill belongs instead (see the `architecture` skill).
 - Simplify excessive state, boolean flags, branching, indirection, and special cases. Rework the underlying representation when that is clearer.
-- Shape data so invalid states are unrepresentable: an object with a `kind` over parallel flags, and no optional fields for impossible states. codeatlas is plain JavaScript and Python, with no type checker.
+- Shape data so invalid states are unrepresentable: an object with a `kind` over parallel flags, and no optional fields for impossible states. codeatlas is TypeScript checked by `tsc`, so the types hold these shapes.
 - Prefer direct, readable code over cleverness, premature abstraction, and framework-like infrastructure.
 - Delete tests the work package added or changed that AGENTS.md's test rule doesn't keep, and merge the ones that check one behavior into one test. This is routine cleanup, not a significant removal.
 - Delete comments that only restate the code. Leave every other comment to the `no-comments` skill, which encodes a constraint before deleting its comment.

@@ -21,7 +21,7 @@ Work read-only on the target. Write only `{{ATLAS}}/work/plan.md` and the `model
 
 ## Update atlas.json
 
-Write the containers and components as rules, then run `node <codeatlas>/bin/atlas.mjs analyze` from {{ATLAS}} and read the `files match no model.components rule` line it prints; adjust the rules until only files you accept as unplaced remain. The rule format:
+Write the containers and components as rules, then run `node <codeatlas>/bin/atlas.ts analyze` from {{ATLAS}} and read the `files match no model.components rule` line it prints; adjust the rules until only files you accept as unplaced remain. The rule format:
 
 ```json
 "model": {

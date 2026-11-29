@@ -6,7 +6,7 @@ Work read-only on the target. Write only your walkthrough file. The flow's id, t
 
 ## Start from `atlas flow` when it exists
 
-For TypeScript/JavaScript and Python, `facts/calls.json` holds call sites, and `node <codeatlas>/bin/atlas.mjs flow <entry> [--to <thing>]` from {{ATLAS}} writes a skeleton to `{{ATLAS}}/work/flows/<id>.json`: steps and branches in the order the code runs, each with `path`, `lines` and `expect` already taken from the code, and every text field empty. `<entry>` is an entry point from `atlas query entries` (a route such as `"POST /webhooks"`, a worker, `file:line`) or any declaration (`Billing.charge`, `Router.add`). It follows in-repo calls, resolves `yield*`ed Effect services to the layer code that implements them, crosses a table one worker writes and another reads, follows callbacks handed to a library on the same client, and stops at stores and external systems.
+For TypeScript/JavaScript and Python, `facts/calls.json` holds call sites, and `node <codeatlas>/bin/atlas.ts flow <entry> [--to <thing>]` from {{ATLAS}} writes a skeleton to `{{ATLAS}}/work/flows/<id>.json`: steps and branches in the order the code runs, each with `path`, `lines` and `expect` already taken from the code, and every text field empty. `<entry>` is an entry point from `atlas query entries` (a route such as `"POST /webhooks"`, a worker, `file:line`) or any declaration (`Billing.charge`, `Router.add`). It follows in-repo calls, resolves `yield*`ed Effect services to the layer code that implements them, crosses a table one worker writes and another reads, follows callbacks handed to a library on the same client, and stops at stores and external systems.
 
 - `--to <thing>` stops at a declaration, service, table, external system, or a call such as `chat.postMessage`.
 - `--via a,b` names declarations the path must pass through where the code branches several ways (which handler, which worker).
@@ -35,4 +35,4 @@ Write `text` from the code you printed, not from doc comments. Inline code goes 
 
 ## Done when
 
-`node <codeatlas>/bin/atlas.mjs check --no-model` from {{ATLAS}} prints no problem for your walkthrough: every range exists, every `expect` string is in its lines, every step has a label and text, and every boundary has a note. Your final message gives the flow's insight in one sentence and lists any hop you could not trace.
+`node <codeatlas>/bin/atlas.ts check --no-model` from {{ATLAS}} prints no problem for your walkthrough: every range exists, every `expect` string is in its lines, every step has a label and text, and every boundary has a note. Your final message gives the flow's insight in one sentence and lists any hop you could not trace.

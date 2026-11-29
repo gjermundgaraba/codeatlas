@@ -1,4 +1,3 @@
-// Draws the checked diagrams from content/views/<id>.json (see lib/content.mjs) as inline SVG.
 // kind "flow": boxes in layers, left to right (top to bottom when narrow), arrows labeled.
 // kind "sequence": one lane per node, numbered messages top to bottom.
 // Every arrow and box with evidence is a citation link, so the site's popover shows its lines.

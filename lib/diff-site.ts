@@ -4,15 +4,19 @@
 // and `standalonePage` inlines the assets into one file for CI artifacts and PR links.
 import fs from "node:fs";
 import path from "node:path";
-import { CITE_RE, ROOT, esc, linker, readJSON, revReader } from "./util.mjs";
+import { CITE_RE, ROOT, esc, linker, readJSON, revReader, type Atlas, type CitedMap } from "./util.ts";
+import type { Change } from "./diff.ts";
+
+type Rev = "base" | "head";
+interface Story { intent?: string; callouts?: { text: string }[]; chapters?: { title: string; text?: string; files?: string[] }[] }
 
 const MAX_NODES = 20, MAX_EDGES = 30, MAX_HUNK_LINES = 240;
 
-export function changePage(atlas, r) {
-  const ev = {};
+export function changePage(atlas: Atlas, r: Change) {
+  const ev: CitedMap = {};
   const at = { base: revReader(atlas.git, r.base), head: revReader(atlas.git, r.head) };
   const links = { base: linker(atlas.config, r.base), head: linker(atlas.config, r.head) };
-  const evKey = (rev, p, a, b = a) => {
+  const evKey = (rev: Rev, p: string, a: number, b = a) => {
     const k = `${rev}:${p}#L${a}-L${b}`;
     if (!ev[k]) {
       const L = (at[rev](p) ?? []).slice(a - 1, b);
@@ -20,26 +24,26 @@ export function changePage(atlas, r) {
     }
     return k;
   };
-  const cite = (rev, p, a, b = a) => `<a class="cite" tabindex="0" href="${esc(ev[evKey(rev, p, a, b)].gh)}" data-k="${esc(evKey(rev, p, a, b))}">${esc(path.posix.basename(p))}:${a}</a>`;
+  const cite = (rev: Rev, p: string, a: number, b = a) => `<a class="cite" tabindex="0" href="${esc(ev[evKey(rev, p, a, b)].gh)}" data-k="${esc(evKey(rev, p, a, b))}">${esc(path.posix.basename(p))}:${a}</a>`;
   // A component's own name, with its container when several touched components share the name (api.src, store.src).
   const names = [...r.components.map((c) => c.id), ...r.neighbors];
-  const story = readJSON(atlas.content("changes", `${r.id}.json`), null);
-  const prose = (t) => esc(t ?? "").replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(CITE_RE, (_, p, a, b, c) => (c ? `<code>${c.slice(0, 8)}</code>` : cite("head", p.trim(), +a, +(b ?? a))));
-  const short = (c) => { const last = c.split(".").slice(-1)[0]; return names.filter((x) => x.split(".").slice(-1)[0] === last).length > 1 ? c : last; };
-  const n = (x, w) => `${x} ${w}${x === 1 ? "" : "s"}`;
+  const story: Story | null = readJSON(atlas.content("changes", `${r.id}.json`), null);
+  const prose = (t: string | undefined) => esc(t ?? "").replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(CITE_RE, (_, p: string, a: string, b: string | undefined, c: string | undefined) => (c ? `<code>${c.slice(0, 8)}</code>` : cite("head", p.trim(), +a, +(b ?? a))));
+  const short = (c: string) => { const last = c.split(".").slice(-1)[0]; return names.filter((x) => x.split(".").slice(-1)[0] === last).length > 1 ? c : last; };
+  const n = (x: number, w: string) => `${x} ${w}${x === 1 ? "" : "s"}`;
   const plus = r.files.reduce((a, f) => a + f.added, 0), minus = r.files.reduce((a, f) => a + f.removed, 0);
 
   // --- Architecture delta -------------------------------------------------------------------------
   const touched = r.components.filter((c) => !c.id.startsWith("("));
   const shown = [...touched.map((c) => c.id), ...r.neighbors].slice(0, MAX_NODES);
   const inView = new Set(shown);
-  const edges = [];
+  const edges: { from: string; to: string; label: string; highlight?: boolean; dashed?: boolean; k: string }[] = [];
   for (const e of r.edgesAdded) if (inView.has(e.from) && inView.has(e.to)) edges.push({ from: e.from, to: e.to, label: `new: ${e.count > 1 ? `${e.count} imports` : "imports"}`, highlight: true, k: evKey("head", e.file, e.line) });
   for (const e of r.edgesRemoved) if (inView.has(e.from) && inView.has(e.to)) edges.push({ from: e.from, to: e.to, label: "removed", dashed: true, k: evKey("base", e.file, e.line) });
   const delta = new Set(edges.map((e) => `${e.from} -> ${e.to}`));
   for (const e of r.context ?? []) if (edges.length < MAX_EDGES && inView.has(e.from) && inView.has(e.to) && !delta.has(`${e.from} -> ${e.to}`)) edges.push({ from: e.from, to: e.to, label: "imports", k: evKey("head", e.file, e.line) });
-  const comp = new Map(r.components.map((c) => [c.id, c]));
+  const comp = new Map<string, (typeof r.components)[number]>(r.components.map((c) => [c.id, c]));
   const nodes = shown.map((id) => { const c = comp.get(id); return { id, label: short(id), sub: c ? `${c.change === "edited" ? "" : c.change + " · "}+${c.added} −${c.removed}, ${n(c.files, "file")}` : "unchanged", highlight: !!c }; });
   const title = r.edgesAdded.length || r.edgesRemoved.length
     ? `This change ${[r.edgesAdded.length && `adds ${n(r.edgesAdded.length, "dependency")}`, r.edgesRemoved.length && `removes ${r.edgesRemoved.length}`].filter(Boolean).join(" and ")} between components, across ${n(touched.length, "touched component")}`
@@ -56,31 +60,31 @@ ${bc.length ? `<div class="chart-bars">${bc.map(([c, v]) => `<span class="lab">$
 ${r.blast.entries.length ? `<ul class="entries">${r.blast.entries.slice(0, 15).map((e) => `<li><span class="ui-chip">${esc(e.kind)}</span> ${esc(e.label)} ${cite("head", e.file, e.line)}</li>`).join("")}</ul>` : ""}`;
 
   // --- Risks ----------------------------------------------------------------------------------------
-  const k = r.risks, risk = [];
+  const k = r.risks, risk: [string, string, boolean?][] = [];
   for (const c of story?.callouts ?? []) risk.push(["warning", prose(c.text), true]);
   for (const c of k.newCycles) risk.push(["danger", `New import cycle between ${c.map(short).join(", ")}`]);
   if (Array.isArray(k.rulesBroken)) for (const v of k.rulesBroken) risk.push(["danger", `Breaks rule <b>${esc(v.rule)}</b>: ${esc(v.what)} ${(v.evidence ?? []).map((e) => cite("head", e.file, e.line)).join(" ")}`, true]);
   const containerDiv = new Set((Array.isArray(k.divergences) ? k.divergences : []).filter((d) => d.level === "container").map((d) => `${d.from} -> ${d.to}`));
-  const lift = (x) => x.split(".").slice(0, 2).join(".");
+  const lift = (x: string) => x.split(".").slice(0, 2).join(".");
   if (Array.isArray(k.divergences)) for (const d of k.divergences) if (d.level === "container" || !containerDiv.has(`${lift(d.from)} -> ${lift(d.to)}`)) risk.push(["warning", `New dependency the architecture model does not declare: ${esc(d.from)} → ${esc(d.to)} ${d.evidence.map((e) => cite("head", e.file, e.line)).join(" ")}`, true]);
   for (const m of k.missingPartners.slice(0, 10)) risk.push(["warning", `<code>${esc(m.changed)}</code> changed without <code>${esc(m.partner)}</code>; they change together in ${m.degree}% of their commits${m.imports ? "" : " with no import between them"}`, true]);
   if (k.staleClaims?.length) risk.push(["info", `${n(k.staleClaims.length, "atlas claim")} cite lines this change edits: ${k.staleClaims.slice(0, 5).map((c) => `<span class="ui-chip">${esc(c.id)}</span>`).join(" ")}${k.staleClaims.length > 5 ? ` and ${k.staleClaims.length - 5} more` : ""}; \`atlas refresh\` sorts them`, true]);
   const risks = `<h2>Risks</h2>${risk.length ? `<ul class="risks">${risk.map(([tone, html, raw]) => `<li><span class="ui-status" data-tone="${tone}"></span><span>${raw ? html : esc(html)}</span></li>`).join("")}</ul>` : `<p class="ui-muted">No new cycles${k.rulesBroken ? ", no rules broken" : ""}${k.divergences ? ", no undeclared dependencies" : ""}, and no usual co-change partner left out.</p>`}`;
 
   // --- Review order ---------------------------------------------------------------------------------
-  const declsBy = new Map();
-  for (const d of r.decls) { const f = d.at === "base" ? (r.files.find((x) => (x.from ?? x.path) === d.file)?.path ?? d.file) : d.file; if (!declsBy.has(f)) declsBy.set(f, []); declsBy.get(f).push(d); }
-  const hunkHtml = (f) => {
+  const declsBy = new Map<string, (typeof r.decls)[number][]>();
+  for (const d of r.decls) { const f = d.at === "base" ? (r.files.find((x) => (x.from ?? x.path) === d.file)?.path ?? d.file) : d.file; if (!declsBy.has(f)) declsBy.set(f, []); declsBy.get(f)!.push(d); }
+  const hunkHtml = (f: (typeof r.files)[number]) => {
     let text = "";
     try { text = atlas.git("diff", "-M", "--no-color", "-U2", r.base, r.head, "--", ...(f.from ? [f.from, f.path] : [f.path])); } catch {}
     const L = text.split("\n").filter((l) => !/^(diff --git|index |--- |\+\+\+ |similarity|rename )/.test(l));
     const cut = Math.max(0, L.length - MAX_HUNK_LINES);
     return `<pre class="hunk">${L.slice(0, MAX_HUNK_LINES).map((l) => `<span class="${l[0] === "+" ? "add" : l[0] === "-" ? "del" : l.startsWith("@@") ? "at" : ""}">${esc(l) || " "}</span>`).join("\n")}${cut ? `\n<span class="at">… ${cut} more lines</span>` : ""}</pre>`;
   };
-  const groups = story?.chapters?.length ? story.chapters.map((c) => ({ title: c.title, text: c.text, files: [...new Set(c.files ?? [])].filter((p) => r.files.some((x) => x.path === p)) })) : r.review.map((g) => ({ title: g.component, files: g.files }));
+  const groups: { title: string; text?: string; files: string[] }[] = story?.chapters?.length ? story.chapters.map((c) => ({ title: c.title, text: c.text, files: [...new Set(c.files ?? [])].filter((p) => r.files.some((x) => x.path === p)) })) : r.review.map((g) => ({ title: g.component, files: g.files }));
   if (story?.chapters?.length) { const listed = new Set(groups.flatMap((g) => g.files)); const rest = r.files.map((f) => f.path).filter((p) => !listed.has(p)); if (rest.length) groups.push({ title: "Everything else", files: rest }); }
   const review = `<h2>Review in this order</h2><p class="ui-muted">${story?.chapters?.length ? "Chapters in the order the change builds up." : "Components the others depend on come first."}</p>${groups.map((g, i) => `<h3>${i + 1}. ${esc(g.title)}</h3>${g.text ? `<p>${prose(g.text)}</p>` : ""}${g.files.map((p) => {
-    const f = r.files.find((x) => x.path === p);
+    const f = r.files.find((x) => x.path === p)!;
     const ds = (declsBy.get(p) ?? []).map((d) => `<span class="ui-chip" data-change="${d.change}">${d.change === "added" ? "+" : d.change === "removed" ? "−" : "~"} ${esc(d.name)}</span>`).join(" ");
     return `<details class="file"><summary><code>${esc(f.from ? `${f.from} → ${p}` : p)}</code> <span class="ui-num ui-muted">+${f.added} −${f.removed}</span> ${ds}</summary>${f.binary ? "<p class=\"ui-muted\">binary</p>" : hunkHtml(f)}</details>`;
   }).join("")}`).join("")}`;
@@ -100,9 +104,9 @@ export const CHANGE_CSS = `.change .intent { font-size: 15px; max-width: 76ch; }
 .change pre.hunk .add { color: var(--success); } .change pre.hunk .del { color: var(--destructive); } .change pre.hunk .at { color: var(--muted-foreground); }`;
 
 /** One self-contained HTML file: the site's styles and scripts inlined, so it opens anywhere. */
-export function standalonePage(atlas, r) {
+export function standalonePage(atlas: Atlas, r: Change) {
   const { body, ev } = changePage(atlas, r);
-  const asset = (f) => fs.readFileSync(path.join(ROOT, "site/assets", f), "utf8").replace(/<\/script/gi, "<\\/script");
+  const asset = (f: string) => fs.readFileSync(path.join(ROOT, "site/assets", f), "utf8").replace(/<\/script/gi, "<\\/script");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(r.subject)} · ${esc(atlas.config.name)}</title>
 <style>${asset("kit.css")}\n${asset("site.css")}\n${CHANGE_CSS}\nmain.solo { max-width: 1000px; margin: 0 auto; padding: 24px 20px 48px; }</style></head>
 <body><main class="solo">${body}</main><div id="pop" role="dialog" aria-label="Cited lines"></div>

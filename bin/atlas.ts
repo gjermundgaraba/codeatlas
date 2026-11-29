@@ -26,31 +26,33 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, die, have, listFiles, loadAtlas, parseArgs, readJSON, writeJSON } from "../lib/util.mjs";
-import { analyzeGraph } from "../lib/analyze/graph.mjs";
-import { writeSummary } from "../lib/analyze/summary.mjs";
-import { generateModel } from "../lib/analyze/model.mjs";
-import { check } from "../lib/check.mjs";
-import { refresh } from "../lib/refresh.mjs";
-import { buildSite } from "../lib/site.mjs";
-import { query } from "../lib/query.mjs";
-import { runRules } from "../lib/rules.mjs";
-import { exportModel, reflexionText, writeReflexion } from "../lib/reflexion.mjs";
-import { flow, writeFlow } from "../lib/flow.mjs";
-import { diff, diffText } from "../lib/diff.mjs";
-import { standalonePage } from "../lib/diff-site.mjs";
+import { ROOT, die, have, listFiles, loadAtlas, parseArgs, readJSON, writeJSON } from "../lib/util.ts";
+import type { check as Check } from "../lib/check.ts";
+import { analyzeGraph } from "../lib/analyze/graph.ts";
+import { writeSummary } from "../lib/analyze/summary.ts";
+import { generateModel } from "../lib/analyze/model.ts";
+import { check } from "../lib/check.ts";
+import { refresh } from "../lib/refresh.ts";
+import { buildSite } from "../lib/site.ts";
+import { query } from "../lib/query.ts";
+import { runRules, type RuleSection } from "../lib/rules.ts";
+import { exportModel, reflexionText, writeReflexion } from "../lib/reflexion.ts";
+import { flow, writeFlow } from "../lib/flow.ts";
+import { diff, diffText } from "../lib/diff.ts";
+import { standalonePage } from "../lib/diff-site.ts";
 
 const { pos, opts } = parseArgs(process.argv.slice(2));
 const cmd = pos.shift();
-if (opts.atlas) process.env.ATLAS_DIR = opts.atlas;
+const str = (k: string) => opts[k] as string | undefined;
+if (opts.atlas) process.env.ATLAS_DIR = str("atlas");
 
-const commands = {
+const commands: Record<string, () => void> = {
   init() {
     const target = pos[0] && path.resolve(pos[0]);
     if (!target || !fs.existsSync(path.join(target, ".git"))) die("usage: atlas init <target git checkout> [--out dir]");
-    const out = path.resolve(opts.out ?? path.join(process.cwd(), "atlas-" + path.basename(target)));
+    const out = path.resolve(str("out") ?? path.join(process.cwd(), "atlas-" + path.basename(target)));
     if (fs.existsSync(path.join(out, "atlas.json"))) die(`${out}/atlas.json exists`);
-    let repoUrl = opts["repo-url"];
+    let repoUrl = str("repo-url");
     if (!repoUrl) {
       const r = spawnSync("git", ["-C", target, "remote", "get-url", "origin"], { encoding: "utf8" });
       const u = r.stdout.trim();
@@ -58,7 +60,7 @@ const commands = {
       repoUrl = m ? `https://github.com/${m[1]}` : "";
     }
     for (const d of ["facts", "content/pages", "content/walkthroughs", "content/model", "content/audits", "content/views", "content/agent-files", "content/evals", "work"]) fs.mkdirSync(path.join(out, d), { recursive: true });
-    writeJSON(path.join(out, "atlas.json"), { name: opts.name ?? path.basename(target), target: path.relative(out, target) || ".", repoUrl, scope: { exclude: [] }, gitMonths: 12, reader: "a new engineer who must make a change within a week" });
+    writeJSON(path.join(out, "atlas.json"), { name: str("name") ?? path.basename(target), target: path.relative(out, target) || ".", repoUrl, scope: { exclude: [] }, gitMonths: 12, reader: "a new engineer who must make a change within a week" });
     fs.writeFileSync(path.join(out, ".gitignore"), "build/\n");
     fs.writeFileSync(path.join(out, "work", "README.md"), "Scratch space for mapper/verifier notes (findings.jsonl etc). Not rendered.\n");
     console.log(`atlas: created ${out}\nnext: cd ${path.relative(process.cwd(), out) || "."} && atlas analyze`);
@@ -78,7 +80,8 @@ const commands = {
     writeSummary(atlas);
     const m = generateModel(atlas);
     console.log(`model: ${m.components} generated components, ${m.relations} relations -> content/model/components.generated.c4`);
-    if (m.units) console.log(m.units.note ? `model: componentsFrom "units": ${m.units.note}` : `model: units: ${m.units.services} service components, ${m.units.entries} entry elements, ${m.units.externals} external systems, ${m.units.relations} unit relations${m.units.unattributed ? ` (${m.units.unattributed} yields from shared code not drawn)` : ""}`);
+    const u = m.units as Partial<{ note: string; services: number; entries: number; externals: number; relations: number; unattributed: number }> | null;
+    if (u) console.log(u.note ? `model: componentsFrom "units": ${u.note}` : `model: units: ${u.services} service components, ${u.entries} entry elements, ${u.externals} external systems, ${u.relations} unit relations${u.unattributed ? ` (${u.unattributed} yields from shared code not drawn)` : ""}`);
     if (m.generatedContainers.length) console.log(`model: containers ${m.generatedContainers.join(", ")} are in atlas.json but not in the hand-owned .c4 files; declared them in components.generated.c4 (declare them in system.c4 to describe them)`);
     if (m.staleContainers.length) console.log(`model: containers ${m.staleContainers.join(", ")} are declared in the hand-owned .c4 files but not in atlas.json model.containers; no code maps to them`);
     if (m.unmatched.length) console.log(`model: ${m.unmatched.length} files match no model.components rule (placed by module): ${m.unmatched.slice(0, 12).join(", ")}${m.unmatched.length > 12 ? ", …" : ""}`);
@@ -111,9 +114,9 @@ const commands = {
 
   status() {
     const atlas = loadAtlas();
-    const has = (p) => fs.existsSync(p);
-    const n = (d, e) => listFiles(d, e).length;
-    const rows = [
+    const has = (p: string) => fs.existsSync(p);
+    const n = (d: string, e?: string) => listFiles(d, e).length;
+    const rows: [string, string | number][] = [
       ["facts (atlas analyze)", has(atlas.facts("SUMMARY.md")) ? "yes" : "MISSING"],
       ["model (.c4 files)", n(atlas.content("model"), ".c4")],
       ["pages", n(atlas.content("pages"), ".md")],
@@ -136,23 +139,23 @@ const commands = {
     try {
       const r = query(atlas, sub, pos, opts);
       process.stdout.write((opts.json && r.json !== undefined ? JSON.stringify(r.json, null, 2) : r.text) + "\n");
-    } catch (e) { die(e.message); }
+    } catch (e) { die((e as Error).message); }
   },
 
   rules() {
     const atlas = loadAtlas();
     const file = atlas.content("rules.md");
     // --try "forbid: a -> b; edges: runtime" evaluates one draft rule block; `;` separates its lines.
-    const only = opts.try ? [{ id: "try", line: 0, statement: "(draft)", reason: "(draft)", block: { lines: String(opts.try).split(/;|\n/).map((text) => ({ text, line: 0 })) } }] : undefined;
+    const only = opts.try ? [{ id: "try", line: 0, statement: "(draft)", reason: "(draft)", block: { lines: String(opts.try).split(/;|\n/).map((text) => ({ text, line: 0 })) } }] as RuleSection[] : undefined;
     if (!only && !fs.existsSync(file)) die(`no ${file}; write one (see \`atlas brief rules\`) or pass --try "<rule>"`);
     const r = runRules(atlas, only ? "" : fs.readFileSync(file, "utf8"), { only });
     if (opts.json) { process.stdout.write(JSON.stringify(r.rules, null, 2) + "\n"); return; }
     for (const p of r.problems.filter((p) => p.startsWith("rules.md:") && !/^rules\.md:\d+: [a-z0-9-]+: exception/.test(p))) console.log(p);
     for (const x of r.rules) {
-      console.log(`\n${x.id}: ${x.status.toUpperCase()}  (${x.checked} edges examined; ${x.violations.length} violations, ${x.exceptions.length} known exceptions)`);
+      console.log(`\n${x.id}: ${x.status!.toUpperCase()}  (${x.checked} edges examined; ${x.violations.length} violations, ${x.exceptions.length} known exceptions)`);
       for (const e of x.errors) console.log(`  error: ${e}`);
-      for (const [label, list] of [["violation", x.violations], ["exception", x.exceptions]]) for (const v of list) {
-        console.log(`  ${label}: ${v.cycle ? `cycle ${v.cycle.join(" -> ")}` : `${v.from} -> ${v.to}`}${v.cycle ? `  (${v.members.length} nodes in the cycle group: ${v.members.join(", ")})` : v.count > 1 ? `  (${v.count} edges)` : ""}${v.reason ? `  — ${v.reason}` : ""}`);
+      for (const [label, list] of [["violation", x.violations], ["exception", x.exceptions]] as const) for (const v of list) {
+        console.log(`  ${label}: ${v.cycle ? `cycle ${v.cycle.join(" -> ")}` : `${v.from} -> ${v.to}`}${v.cycle ? `  (${v.members!.length} nodes in the cycle group: ${v.members!.join(", ")})` : v.count > 1 ? `  (${v.count} edges)` : ""}${v.reason ? `  — ${v.reason}` : ""}`);
         for (const e of v.evidence) console.log(`      ${e.file}:${e.line}  ${e.what}`);
       }
       for (const u of x.unusedExceptions) console.log(`  stale exception: ${u.from} -> ${u.to} (matches nothing; remove it)`);
@@ -166,8 +169,8 @@ const commands = {
     const atlas = loadAtlas();
     try {
       const r = writeReflexion(atlas, exportModel(atlas));
-      process.stdout.write((opts.json ? JSON.stringify(r, null, 2) : reflexionText(r, { level: opts.level, cls: opts.class, evidence: opts.evidence != null ? +opts.evidence : 5 })) + "\n");
-    } catch (e) { die(e.message); }
+      process.stdout.write((opts.json ? JSON.stringify(r, null, 2) : reflexionText(r, { level: str("level"), cls: str("class"), evidence: opts.evidence != null ? +opts.evidence : 5 })) + "\n");
+    } catch (e) { die((e as Error).message); }
   },
 
   flow() {
@@ -178,13 +181,13 @@ const commands = {
       if (opts.json) { process.stdout.write(JSON.stringify(r.walkthrough, null, 1) + "\n"); return; }
       console.log(r.text);
       console.log(`\nskeleton: ${path.relative(process.cwd(), writeFlow(atlas, r, opts))} (${r.walkthrough.steps.length} steps, ${r.boundaries.length} boundaries); write its text, then copy it to content/walkthroughs/${r.id}.json`);
-    } catch (e) { die(e.message); }
+    } catch (e) { die((e as Error).message); }
   },
 
   diff() {
     const atlas = loadAtlas();
     let r;
-    try { r = diff(atlas, pos[0] ?? "HEAD~1..HEAD", { id: opts.id }); } catch (e) { die(e.message); }
+    try { r = diff(atlas, pos[0] ?? "HEAD~1..HEAD", { id: str("id") }); } catch (e) { die((e as Error).message); }
     const page = atlas.build("changes", `${r.id}.html`);
     fs.mkdirSync(path.dirname(page), { recursive: true });
     fs.writeFileSync(page, standalonePage(atlas, r));
@@ -203,7 +206,7 @@ const commands = {
   },
 };
 
-function report(r) {
+function report(r: ReturnType<typeof Check>) {
   const pages = Object.entries(r.stats);
   console.log(`check @ ${r.head.slice(0, 8)}: ${r.claims} claims across ${pages.length} pages/walkthroughs${r.model ? `; model ${r.model.items} items ${JSON.stringify(r.model.sources)}` : ""}`);
   const v = Object.entries(r.verdicts).filter(([, n]) => n);
@@ -215,7 +218,7 @@ function report(r) {
   const rx = (r.warnings ?? []).filter((w) => w.startsWith("reflexion "));
   const other = (r.warnings ?? []).filter((w) => !w.startsWith("reflexion "));
   if (rx.length && !opts.warnings) {
-    const n = {};
+    const n: Record<string, number> = {};
     for (const w of rx) { const k = w.match(/^reflexion (\S+ \(\S+\))/)?.[1] ?? "other"; n[k] = (n[k] ?? 0) + 1; }
     console.log(`reflexion: ${Object.entries(n).map(([k, c]) => `${c} ${k}`).join(", ")}; \`atlas reflexion\` or --warnings lists them`);
   }
@@ -226,7 +229,7 @@ function report(r) {
   if (r.problems.length > 60) console.log(`  … ${r.problems.length - 60} more`);
 }
 
-if (!commands[cmd]) {
+if (!cmd || !commands[cmd]) {
   console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1).join("\n").split(/\n(?!\/\/)/)[0].split("\n").map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(cmd ? 1 : 0);
 }
