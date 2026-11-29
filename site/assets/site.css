@@ -71,8 +71,8 @@ iframe.view { width: 100%; border: 0; display: block; margin: 12px 0; min-height
 .diff table { border-collapse: collapse; width: 100%; table-layout: fixed; }
 .diff td { padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; vertical-align: top; border: 0; }
 .diff td.n { width: 40px; color: var(--muted-foreground); text-align: right; user-select: none; }
-.diff tr.del td.l, .diff td.del { background: color-mix(in srgb, var(--destructive) 12%, transparent); }
-.diff tr.add td.r, .diff td.add { background: color-mix(in srgb, var(--success) 12%, transparent); }
+.diff tr.del td.l { background: color-mix(in srgb, var(--destructive) 12%, transparent); }
+.diff tr.add td.r { background: color-mix(in srgb, var(--success) 12%, transparent); }
 .diff thead td { font-family: var(--font-sans); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border); color: var(--muted-foreground); }
 .chart-bars { display: grid; grid-template-columns: minmax(0, 46%) minmax(0, 1fr) max-content; gap: 3px 10px; align-items: center; font-size: 12px; margin: 8px 0 18px; }
 .chart-bars .lab { font: 11px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

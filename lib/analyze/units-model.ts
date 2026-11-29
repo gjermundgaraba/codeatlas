@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { AtlasConfig } from "../util.ts";
 import type { Files, Graph, Layer, Service, Units } from "../facts.ts";
+import { providers } from "../facts.ts";
 
 interface EntryUnit { unit: string; kind?: string; label: string; file: string; line: number | undefined; wiring?: boolean }
 interface UnitComp {
@@ -34,7 +35,7 @@ export function unitsSpec(handC4: string[]) {
   ];
 }
 
-export function unitsModel(config: AtlasConfig, { units, graph, handC4, owner, comp, files, q, ident }: { units: Units | null; graph: Graph; handC4: string[]; owner: Record<string, string>; comp: Record<string, { id: string; container: string }>; files: Files; q: (s: unknown) => string; ident: (s: string) => string }) {
+export function unitsModel(config: AtlasConfig, { units, graph, owner, comp, files, q, ident }: { units: Units | null; graph: Graph; owner: Record<string, string>; comp: Record<string, { id: string; container: string }>; files: Files; q: (s: unknown) => string; ident: (s: string) => string }) {
   if (!units) return { note: "no framework units in facts/units.json (no adapter for this code); components come from folders" };
   const cfgExt = config.units?.externals ?? {};
   const declOf = (id: string) => id.replace(/(#[^.#]+)\..*$/, "$1");
@@ -48,7 +49,7 @@ export function unitsModel(config: AtlasConfig, { units, graph, handC4, owner, c
   const parent: Record<string, string> = {};
   const find = (x: string): string => (parent[x] === x ? x : (parent[x] = find(parent[x])));
   for (const s of units.services) parent[s.id] = s.id;
-  const providersOf = (s: Service) => [...s.providedBy, ...(s.providedInline ?? [])].filter((p) => !isWiring(layers[p]));
+  const providersOf = (s: Service) => providers(s).filter((p) => !isWiring(layers[p]));
   const byProvider: Record<string, string[]> = {};
   for (const s of units.services) for (const p of providersOf(s)) (byProvider[p] ??= []).push(s.id);
   for (const ss of Object.values(byProvider)) for (const s of ss.slice(1)) parent[find(s)] = find(ss[0]);
@@ -168,7 +169,6 @@ export function unitsModel(config: AtlasConfig, { units, graph, handC4, owner, c
     }
   }
 
-  const spec = unitsSpec(handC4);
   const ev = (id: string) => {
     const L = layers[id], d = graph.decls[declOf(id)];
     const s = L && !graph.decls[id] ? L : d;
@@ -219,7 +219,6 @@ export function unitsModel(config: AtlasConfig, { units, graph, handC4, owner, c
   const areaRelations = Object.values(rel).filter((r) => r.to.startsWith("system.")).map((r) => ({ from: areaOfRef(r.from), to: areaOfRef(r.to), count: r.count }));
   const explained = new Set(areaRelations.map((r) => `${r.from} -> ${r.to}`));
   return {
-    spec,
     children,
     lines,
     areaRelations,

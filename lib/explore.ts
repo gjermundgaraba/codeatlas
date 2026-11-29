@@ -49,7 +49,7 @@ export function exploreSite(atlas: Atlas, facts: Required<IndexFacts>, head: str
 
   function embed(arg: string, caption: string, up: string, register: Register, lines: (p: string) => string[] | null) {
     const e = parseQueryEmbed(arg);
-    const a: Answer = QUESTION[e.q] ? askQuestion(ix, e) : { q: e.q, error: `unknown question ${e.q}`, choices: [] };
+    const a: Answer = askQuestion(ix, e);
     const cite: Cite = (ev) => {
       const [s, t] = citeSpan(ev, (lines(ev.file) ?? []).length || (ev.line ?? 1) + 5);
       const [k, payload] = register(ev.file, s, t);

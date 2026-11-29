@@ -77,7 +77,7 @@ export const ReflexionView = Html.component({
           h.svgText.attrs({ x: String(right ? 12 : -12), y: "4", transform: `translate(${p.x},${p.y}) rotate(${deg})`, "text-anchor": right ? "start" : "end" }).children(n.label),
         );
     });
-    const short = (id: string) => id.replace(/^system\./, "");
+    const short = (id: string) => nodes.find((n) => n.id === id)?.label ?? id;
     const focused = nodes.find((n) => n.id === model.focus);
     const caption = focused
       ? `${focused.title}: ${arrows.filter((a) => a.from === focused.id || a.to === focused.id).map((a) => `${a.cls} ${short(a.from)} → ${short(a.to)}${a.total ? ` (${a.total})` : ""}`).join("; ") || "no arrows"}`

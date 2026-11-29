@@ -3,6 +3,16 @@ import * as Effect from "effect/Effect";
 import { listFiles, readText, type Atlas } from "./io.ts";
 import { CITE_RE, overBudget } from "./util.ts";
 
+export const VERDICTS = ["confirmed", "partial", "wrong", "unsupported"];
+export type Evidence =
+  | { path: string; start: number; end: number; ok: boolean; sha256?: string; error?: string }
+  | { commit: string; ok: boolean; path?: undefined };
+export interface Claim {
+  id: string; key: string; kind: "page" | "walkthrough" | "view" | "model"; page: string; line?: number; claim: string;
+  evidence: Evidence[]; source?: string; evidenceText?: string; head?: string;
+  audit?: { verdict: string; note?: string; by: string; fixed?: boolean };
+}
+
 const KINDS = ["overview", "guide", "wiki", "flow", "decision", "eval", "agents", "note"];
 
 export type PageMeta = Record<string, any>;

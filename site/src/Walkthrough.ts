@@ -10,7 +10,6 @@ const Box = Schema.Struct({ l: Schema.Number, r: Schema.Number, t: Schema.Number
 const Layout = Schema.Struct({ width: Schema.Number, height: Schema.Number, boxes: Schema.Record(Schema.String, Box) });
 type Layout = typeof Layout.Type;
 
-const BOUNDARY: Record<string, string> = { queue: "queue", callback: "callback", dynamic: "runtime dispatch", unresolved: "unresolved", handoff: "handoff" };
 const NEXT_KEYS: Record<string, "next" | "prev" | "first" | "last"> = { ArrowDown: "next", ArrowRight: "next", ArrowUp: "prev", ArrowLeft: "prev", Home: "first", End: "last" };
 const NodeButton = Html.ref("WalkthroughNode", "button");
 
@@ -82,12 +81,12 @@ export const Walkthrough = Html.component({
         .on("keydown", ({ key }) => (NEXT_KEYS[key] ? Message.Moved({ id: n.id, to: NEXT_KEYS[key] }) : undefined), { preventDefault: true })
         .children(
           h.span.class("n").children(k ? h.span.class("k").children(String(k)) : "", n.label),
-          h.span.class("s").children(n.boundary ? h.span.class("bk").attr("title", "Static tracing stops here; the text explains how control gets across").children(BOUNDARY[n.boundary.kind] ?? n.boundary.kind) : "", n.sub),
+          h.span.class("s").children(n.boundary ? h.span.class("bk").attr("title", "Static tracing stops here; the text explains how control gets across").children(n.boundary.kind) : "", n.sub),
         );
     const detail = (n: WtNode) =>
       h.div.class("detail ui-enter").attrs({ id: "detail", role: "region", "aria-label": n.label }).children(
         h.p.children(...prose(h, n.text)),
-        n.boundary ? h.p.class("bnote").children(h.span.class("ui-status").attr("data-tone", "warning").children(BOUNDARY[n.boundary.kind] ?? n.boundary.kind), " ", ...prose(h, n.boundary.note)) : "",
+        n.boundary ? h.p.class("bnote").children(h.span.class("ui-status").attr("data-tone", "warning").children(n.boundary.kind), " ", ...prose(h, n.boundary.note)) : "",
         h.div.class("ref").children(n.gh !== "#" ? h.a.attrs({ href: n.gh, target: "_blank", rel: "noopener" }).children(n.ref) : n.ref),
         h.pre.class("code").children(...n.code.map((l) => (l === null ? h.span.class("row").children(h.span.class("ln"), "…") : h.span.class("row").children(h.span.class("ln").children(String(l[0])), l[1] || " ")))),
       );

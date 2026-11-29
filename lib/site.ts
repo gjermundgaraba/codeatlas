@@ -6,11 +6,10 @@ import { diffLines } from "diff";
 import { ROOT, esc, type CitedMap } from "./util.ts";
 import { loadFacts, copyFile, exists, listFiles, makeDirectory, readDirectory, readJSON, readJSONL, readText, remove, likec4, loadLines, writeText, type Atlas } from "./io.ts";
 import type { Reflexion } from "./reflexion.ts";
-import type { Claim, Evidence } from "./check.ts";
 import type { Change } from "./diff.ts";
 import { linker, type Modules, type WalkthroughSpec } from "./facts.ts";
 import type { RulesResult } from "./rules.ts";
-import { citationGroups, loadDiagrams, markdownLines, loadPages, type parseDiagram } from "./content.ts";
+import { VERDICTS, citationGroups, loadDiagrams, markdownLines, loadPages, type Claim, type Evidence, type parseDiagram } from "./content.ts";
 import { invariantsPage } from "./rules.ts";
 import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
@@ -121,8 +120,9 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
   const rankOf = (g: string) => { const i = GROUPS.indexOf(g.split(":")[0].trim()); return (i < 0 ? GROUPS.length : i) + (g.includes(":") ? 0.5 : 0); };
   const groups = [...new Set(nav.map((n) => n.group))].sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
 
+  const upOf = (rel: string) => "../".repeat(rel.split("/").length - 1);
   const shell = (rel: string, current: string, title: string, body: string, ev: CitedMap = {}) => {
-    const up = rel.split("/").length > 1 ? "../".repeat(rel.split("/").length - 1) : "";
+    const up = upOf(rel);
     const navHtml = groups.map((g) => `<div class="group">${esc(g)}</div>` + nav.filter((n) => n.group === g).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title)).map((n) => `<a href="${up}${n.href}"${n.href === current ? ' aria-current="page"' : ""}>${esc(n.title)}</a>`).join("")).join("");
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} · ${esc(atlas.config.name)} atlas</title><link rel="stylesheet" href="${up}assets/kit.css"><link rel="stylesheet" href="${up}assets/site.css"></head>
@@ -143,21 +143,20 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
     if (claimText && ev[k].claims.length < 3 && !ev[k].claims.includes(claimText)) ev[k].claims.push(claimText);
     return k;
   };
-  const citeHtml = (ev: CitedMap, m: (string | null | undefined)[], claim?: Pick<Claim, "claim"> & Partial<Claim>, cls = "") => {
+  const citeHtml = (ev: CitedMap, m: (string | null | undefined)[], claim?: Pick<Claim, "claim"> & Partial<Claim>) => {
     if (m[4]) return `<a class="commit" href="${esc(link.commit(m[4]))}" target="_blank" rel="noopener">${m[4].slice(0, 8)}</a>`;
     const p = m[1]!.trim(), a = +m[2]!, b = +(m[3] ?? m[2]!);
     const text = (claim?.claim ?? "").replace(/`|\*\*/g, "").replace(/\[\[([^\]]+)\]\]/g, (_, x: string) => bySlug.get(x)?.title ?? x);
     const short = text.length > 280 ? text.slice(0, 260).replace(/\s+\S*$/, "") + " …" : text;
     const k = evidencePayload(ev, p, a, b, short);
-    const e = claim && claim.evidence?.find?.((x) => x.path === p && "start" in x && x.start === a && x.end === b);
+    const e = claim && claim.evidence?.find((x) => x.path === p && "start" in x && x.start === a && x.end === b);
     if (e && "sha256" in e && e.sha256) ev[k].sha = e.sha256;
-    return `<a class="cite${cls}" tabindex="0" href="${esc(ev[k].gh)}" data-k="${esc(k)}">${esc(path.posix.basename(p))}#L${a}${b !== a ? `-L${b}` : ""}</a>`;
+    return `<a class="cite" tabindex="0" href="${esc(ev[k].gh)}" data-k="${esc(k)}">${esc(path.posix.basename(p))}#L${a}${b !== a ? `-L${b}` : ""}</a>`;
   };
   const badge = (c: Claim | null | undefined) => (c?.audit ? `<span class="badge ${esc(c.audit.verdict)}" title="${esc(`${c.audit.verdict}${c.audit.fixed ? " (fixed)" : ""} — ${c.audit.note ?? ""} (${c.audit.by})`)}">${esc(c.audit.verdict)}${c.audit.fixed ? " · fixed" : ""}</span>` : "");
 
-  const up0 = (rel: string) => (rel.split("/").length > 1 ? "../".repeat(rel.split("/").length - 1) : "");
   const embed = (kind: string, arg: string, caption: string, rel: string, ev: CitedMap) => {
-    const up = up0(rel);
+    const up = upOf(rel);
     if (kind === "view" && diagrams.has(arg)) return diagramFigure(diagrams.get(arg)!, caption, ev);
     if (kind === "view") return `<iframe class="view" src="${up}views/${esc(arg)}.html" title="${esc(caption || arg)}" loading="lazy"></iframe>${caption ? `<p class="ui-caption">${esc(caption)}</p>` : ""}`;
     if (kind === "walkthrough") { const w = walkthroughs.find((w) => w.id === arg); return `<div class="cards"><a class="card" href="${up}walkthroughs/${esc(arg)}.html"><span class="t">${esc(caption || w?.spec.label || arg)}</span><span class="s">${esc(w?.spec.title ?? "missing walkthrough")}</span></a></div>`; }
@@ -211,7 +210,7 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
         line = outLine + line.slice(pos);
       }
       return line
-        .replace(/\[\[([a-z0-9][a-z0-9/-]*)\]\]/g, (_, s: string) => `[${(bySlug.get(s)?.title ?? s).replace(/[[\]]/g, "")}](${up0(rel)}${s}.html)`)
+        .replace(/\[\[([a-z0-9][a-z0-9/-]*)\]\]/g, (_, s: string) => `[${(bySlug.get(s)?.title ?? s).replace(/[[\]]/g, "")}](${upOf(rel)}${s}.html)`)
         .replace(/\b(UNVERIFIED|INFERRED):/g, '<span class="marker">$1</span>');
     }).join("\n");
     return { html: marked.parse(body) as string, ev };
@@ -222,7 +221,7 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
     const { html, ev } = renderMarkdown(p.body, rel, p.slug);
     const own = claims.filter((c) => c.page === p.slug);
     const audited = own.filter((c) => c.audit);
-    const meta = `<div class="pagemeta"><span>${own.length} claims</span>${audited.length ? `<span>${audited.length} audited: ${["confirmed", "partial", "wrong", "unsupported"].map((v) => `${audited.filter((c) => c.audit!.verdict === v).length} ${v}`).join(", ")}</span><span data-mount="badges"></span>` : ""}${refresh ? `<span>${refresh.stale.filter((s: Claim) => s.page === p.slug).length} stale at ${refresh.to.slice(0, 8)}</span>` : ""}<span>commit ${short}</span></div>`;
+    const meta = `<div class="pagemeta"><span>${own.length} claims</span>${audited.length ? `<span>${audited.length} audited: ${VERDICTS.map((v) => `${audited.filter((c) => c.audit!.verdict === v).length} ${v}`).join(", ")}</span><span data-mount="badges"></span>` : ""}${refresh ? `<span>${refresh.stale.filter((s: Claim) => s.page === p.slug).length} stale at ${refresh.to.slice(0, 8)}</span>` : ""}<span>commit ${short}</span></div>`;
     write(rel, shell(rel, rel, p.title, `<article class="prose">${own.length ? meta : ""}${html}</article>`, ev));
   }
 
@@ -302,7 +301,7 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
       return `<tr><td><a href="${pageHref}">${esc(c.id)}</a></td><td>${esc(c.claim.slice(0, 300))}${c.audit?.note ? `<div class="ui-caption">${esc(c.audit.note)}</div>` : ""}</td><td>${cites}</td><td>${badge(c)}${stale ? ' <span class="marker">stale</span>' : ""}</td></tr>`;
     }).join("");
     const body = `<article class="prose" style="max-width:none"><h1>All claims and verdicts</h1>
-<div class="stats"><div class="stat"><div class="v">${claims.length}</div><div class="l">grounded claims</div></div>${["confirmed", "partial", "wrong", "unsupported"].map((v) => `<div class="stat"><div class="v">${verdicts[v] ?? 0}</div><div class="l">audited ${v}</div></div>`).join("")}${refresh ? `<div class="stat"><div class="v">${refresh.stale.length}</div><div class="l">stale at ${refresh.to.slice(0, 8)}</div></div>` : ""}</div>
+<div class="stats"><div class="stat"><div class="v">${claims.length}</div><div class="l">grounded claims</div></div>${VERDICTS.map((v) => `<div class="stat"><div class="v">${verdicts[v] ?? 0}</div><div class="l">audited ${v}</div></div>`).join("")}${refresh ? `<div class="stat"><div class="v">${refresh.stale.length}</div><div class="l">stale at ${refresh.to.slice(0, 8)}</div></div>` : ""}</div>
 <div class="filter" data-mount="filter" data-table="claims-table" data-placeholder="Filter claims"></div>
 <table class="claims-table" id="claims-table"><thead><tr><th>Claim</th><th>Text</th><th>Evidence</th><th>Verdict</th></tr></thead><tbody>${rows}</tbody></table></article>`;
     write("claims.html", shell("claims.html", "claims.html", "All claims", body, ev));

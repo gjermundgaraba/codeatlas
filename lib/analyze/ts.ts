@@ -20,7 +20,7 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
   const fileSet = new Set(Object.keys(files));
 
   const base: ts.CompilerOptions = { allowJs: true, noEmit: true, noLib: true, types: [], skipLibCheck: true, jsx: ts.JsxEmit.Preserve, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, target: ts.ScriptTarget.ESNext, allowImportingTsExtensions: true };
-  const tsconfigs = tracked.filter((f) => /(^|\/)[tj]sconfig[^/]*\.json$/.test(f) && !/node_modules/.test(f)).filter((f) => /(^|\/)[tj]sconfig\.json$/.test(f));
+  const tsconfigs = tracked.filter((f) => /(^|\/)[tj]sconfig\.json$/.test(f));
   const configOpts: Record<string, ts.CompilerOptions> = {};
   for (const c of tsconfigs) {
     const read = ts.readConfigFile(abs(c), ts.sys.readFile);
@@ -186,6 +186,6 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
       visit(stmt, declOfNode.get(stmt) ?? null);
     }
   }
-  const ctx = { ts, checker, sources, decls, declOfNode, topOf, symbolTarget, lineOf, rel, fileSet, resolve };
+  const ctx = { ts, checker, sources, decls, declOfNode, symbolTarget, lineOf, rel, fileSet, resolve };
   return { ctx, decls, refs: [...refs.values()], parseErrors: jsFiles.filter((f) => files[f].parseError).length, tsconfigs: tsconfigs.length };
 }

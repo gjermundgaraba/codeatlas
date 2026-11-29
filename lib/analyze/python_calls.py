@@ -55,7 +55,6 @@ for m, f in modmap.items():
 SYSTEM_STDLIB = {"subprocess", "socket", "http", "urllib", "sqlite3", "smtplib", "ftplib", "imaplib", "poplib", "ssl", "asyncio", "multiprocessing", "webbrowser", "shutil"}
 STDLIB = set(getattr(sys, "stdlib_module_names", ()))
 SQL = re.compile(r"\b(INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|SELECT|WITH|REPLACE\s+INTO)\b", re.I)
-HANDLER = re.compile(r"^(catch\w*|on_?error|except\w*)$")
 
 
 def sql_of(q):

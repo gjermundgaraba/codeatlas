@@ -128,7 +128,7 @@ export const Matrix = ({ data, ix, cite }: ExploreFacts) => {
       });
 
       const inCycles = m.cycles.reduce((s, c) => s + c.length, 0);
-      const up = m.cells.filter((c) => c.up && !c.cycle).sort((a, b) => b.value - a.value || b.type - a.type);
+      const up = m.upward;
       const stats = h.p.class("dsm-stats").children(
         h.span.children(`${n} ${LEVELS[level].label.toLowerCase()} · ${m.cells.length} dependencies · `, h.b(String(up.length)), " upward · ", h.b(String(m.cycles.length)), ` cycle${m.cycles.length === 1 ? "" : "s"}${inCycles ? ` covering ${inCycles} rows` : ""}`),
         up.length ? h.span.class("dsm-list").children("Upward: ", ...up.slice(0, 12).map((c) =>

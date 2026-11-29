@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import { exists, readJSONL, readText, revReader, writeJSON, writeText, type Atlas } from "./io.ts";
 import { AtlasError, hash16 } from "./util.ts";
-import type { Claim, Evidence } from "./check.ts";
+import type { Claim, Evidence } from "./content.ts";
 
 type Cited = Extract<Evidence, { start: number }>;
 type Move = Cited & { newStart: number; newEnd: number };

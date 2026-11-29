@@ -9,7 +9,8 @@ import * as Option from "effect/Option";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 import { AtlasError, ROOT } from "../lib/util.ts";
 import { loadFacts, exists, listFiles, loadAtlas, makeDirectory, readJSON, readText, run, writeJSON, writeText, type Atlas } from "../lib/io.ts";
-import { analyzeGraph } from "../lib/analyze/graph.ts";
+import { analyzeGraph, gitSignals } from "../lib/analyze/graph.ts";
+import { REFLEXION_CLASSES } from "../lib/facts.ts";
 import { writeSummary } from "../lib/analyze/summary.ts";
 import { generateModel } from "../lib/analyze/model.ts";
 import { check, type CheckResult } from "../lib/check.ts";
@@ -55,7 +56,7 @@ const analyze = Command.make("analyze", {}, () => withAtlas((atlas) => Effect.ge
     const t0 = Date.now();
     const g = yield* analyzeGraph(atlas);
     console.log(`graph: ${g.files} files, ${g.edges} import edges, ${g.modules} modules; adapters ${JSON.stringify(g.adapters)}`);
-    const py = yield* run("python3", ["-I", path.join(ROOT, "lib/analyze/git_signals.py"), atlas.target, atlas.facts(), String(atlas.config.gitMonths ?? 12)]);
+    const py = yield* gitSignals(atlas.config, atlas.target, atlas.facts());
     console.log(py.code === 0 ? `git: ${py.stdout.trim()}` : `git: FAILED ${py.stderr.slice(-400)}`);
     const c = yield* Effect.option(run("uv", ["run", "-q", "--with", "igraph", "--with", "leidenalg", "--with", "scikit-learn", "python", "-I", path.join(ROOT, "lib/analyze/cluster.py"), atlas.facts()]));
     if (Option.isNone(c)) console.log("clusters: skipped (uv not found)");
@@ -144,7 +145,7 @@ const rules = Command.make("rules", { try: opt(Flag.String("try")), json: bool("
     const facts = yield* loadFacts(atlas);
     const r = runRules(ruleFacts(facts), facts.head, only ? "" : yield* readText(file), { only });
     if (c.json) { process.stdout.write(JSON.stringify(r.rules, null, 2) + "\n"); return; }
-    for (const p of r.problems.filter((p) => p.startsWith("rules.md:") && !/^rules\.md:\d+: [a-z0-9-]+: exception/.test(p))) console.log(p);
+    for (const p of r.parseProblems) console.log(p);
     for (const x of r.rules) {
       console.log(`\n${x.id}: ${x.status!.toUpperCase()}  (${x.checked} edges examined; ${x.violations.length} violations, ${x.exceptions.length} known exceptions)`);
       for (const e of x.errors) console.log(`  error: ${e}`);
@@ -159,7 +160,7 @@ const rules = Command.make("rules", { try: opt(Flag.String("try")), json: bool("
     if (r.problems.length) process.exitCode = 1;
 }))).pipe(described("evaluates content/rules.md (or one draft rule with --try \"<rule>\") and lists every violation"));
 
-const reflexion = Command.make("reflexion", { level: opt(Flag.String("level")), class: opt(Flag.String("class")), evidence: Flag.Int("evidence").pipe(Flag.withDefault(5)), json: bool("json") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+const reflexion = Command.make("reflexion", { level: opt(Flag.Literals("level", ["container", "component"])), class: opt(Flag.Literals("class", REFLEXION_CLASSES)), evidence: Flag.Int("evidence").pipe(Flag.withDefault(5)), json: bool("json") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const r = yield* writeReflexion(atlas, yield* exportModel(atlas), yield* loadFacts(atlas));
     process.stdout.write((c.json ? JSON.stringify(r, null, 2) : reflexionText(r, { level: c.level, cls: c.class, evidence: c.evidence })) + "\n");
 }))).pipe(described("declared model vs actual dependencies: convergences, divergences, absences (--level container|component, --class divergence)"));
@@ -192,22 +193,19 @@ const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argu
 }))).pipe(described("what a change (<base>..<head>) does to the architecture, with no agent: touched components, new and removed dependencies, blast radius, new cycles, rules and divergences, missing co-change partners -> facts/changes/<id>.json and build/changes/<id>.html"));
 
 function report(r: CheckResult, warnings: boolean) {
-  const pages = Object.entries(r.stats);
-  console.log(`check @ ${r.head.slice(0, 8)}: ${r.claims} claims across ${pages.length} pages/walkthroughs${r.model ? `; model ${r.model.items} items ${JSON.stringify(r.model.sources)}` : ""}`);
+  console.log(`check @ ${r.head.slice(0, 8)}: ${r.claims} claims across ${r.sources} pages/walkthroughs${r.model ? `; model ${r.model.items} items ${JSON.stringify(r.model.sources)}` : ""}`);
   const v = Object.entries(r.verdicts).filter(([, n]) => n);
   if (v.length) console.log(`audits: ${v.map(([k, n]) => `${n} ${k}`).join(", ")}`);
-  const u = pages.reduce((a, [, s]) => a + s.unverified, 0);
-  if (u) console.log(`UNVERIFIED markers: ${u}`);
+  if (r.unverified) console.log(`UNVERIFIED markers: ${r.unverified}`);
   if (r.rules) console.log(`rules: ${r.rules.rules} (${r.rules.holds} hold, ${r.rules.excepted} hold with ${r.rules.exceptions} known exceptions, ${r.rules.violated} violated${r.rules.invalid ? `, ${r.rules.invalid} invalid` : ""}); details in build/rules.json and \`atlas rules\``);
-  const rx = (r.warnings ?? []).filter((w) => w.startsWith("reflexion "));
-  const other = (r.warnings ?? []).filter((w) => !w.startsWith("reflexion "));
+  const rx = r.reflexionWarnings;
   if (rx.length && !warnings) {
     const n: Record<string, number> = {};
-    for (const w of rx) { const k = w.match(/^reflexion (\S+ \(\S+\))/)?.[1] ?? "other"; n[k] = (n[k] ?? 0) + 1; }
+    for (const w of rx) { const k = `${w.class} (${w.level})`; n[k] = (n[k] ?? 0) + 1; }
     console.log(`reflexion: ${Object.entries(n).map(([k, c]) => `${c} ${k}`).join(", ")}; \`atlas reflexion\` or --warnings lists them`);
   }
-  for (const w of warnings ? r.warnings : other.slice(0, 12)) console.log("warning: " + w);
-  if (!warnings && other.length > 12) console.log(`  … ${other.length - 12} more warnings (--warnings lists them)`);
+  for (const w of warnings ? [...rx.map((x) => x.text), ...r.warnings] : r.warnings.slice(0, 12)) console.log("warning: " + w);
+  if (!warnings && r.warnings.length > 12) console.log(`  … ${r.warnings.length - 12} more warnings (--warnings lists them)`);
   console.log(r.problems.length ? `${r.problems.length} problems:` : "no problems");
   for (const p of r.problems.slice(0, 60)) console.log("  " + p);
   if (r.problems.length > 60) console.log(`  … ${r.problems.length - 60} more`);

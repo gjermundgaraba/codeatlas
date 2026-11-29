@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import { exists, loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
 import { AtlasError, fail } from "./util.ts";
 import type { Calls, Cond, Entry, Files, Scope, Site, Units } from "./facts.ts";
+import { providers as providersOf } from "./facts.ts";
 
 interface Reader { e: Entry; at: string }
 interface Stop { kind: string; site: Site; system?: string; note?: string; tables?: { writes: string[]; reads: string[] }; table?: string; readers?: Reader[] }
@@ -65,7 +66,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   for (const s of sites) if (s.via === "external" && s.bind) for (const h of bound.get(s.bind) ?? []) addCaller(h, s);
   const enclosing = (id: string) => { const out: string[] = []; for (let p = scopes[id]; p; p = scopes[p.parent!]) out.push(p.id); return out; };
   const entryScope = new Map<string, Entry[]>();
-  for (const e of calls.entries) for (const id of [e.unit]) (entryScope.get(id) ?? entryScope.set(id, []).get(id)!).push(e);
+  for (const e of calls.entries) (entryScope.get(e.unit) ?? entryScope.set(e.unit, []).get(e.unit)!).push(e);
   const entriesReaching = (id: string) => {
     const seen = new Set([id]), q = [id], found: Entry[] = [];
     while (q.length && seen.size < 3000) {
@@ -123,7 +124,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
         if (im.length) { for (const t of im) follow(t, s, { kind: "service", service: s.service!, member: s.member!, layer: layerAbove(t), alternatives: im.length > 1 ? im : undefined }); }
         else {
           const svc = services.get(s.service!);
-          const providers = [...(svc?.providedBy ?? []), ...(svc?.providedInline ?? [])];
+          const providers = svc ? providersOf(svc) : [];
           node.stops.push({ kind: "unresolved", site: s, note: `\`${s.text}\` calls ${shortId(s.service!)}.${s.member}; ${providers.length ? `it is provided by ${providers.map(shortId).join(", ")}, but no member named ${s.member} was found there (built dynamically, or by a library)` : "no layer in the repository provides it"}` });
         }
       } else if (s.via === "sql") node.stops.push({ kind: "store", system: s.system, tables: { writes: s.writes!, reads: s.reads! }, site: s });
@@ -333,7 +334,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
       note: "Derived from facts/calls.json. Fill in every empty label, text and out, the title, sub, background, intuition, omits and quiz; explain each step with a boundary. Keep path, lines and expect unless the code says otherwise; drop the flow fields when done if you like.",
     },
   };
-  return { id, walkthrough: wt, tree: segments, boundaries, omitted, text: render(segments, start, boundaries, omitted, all, steps, opts.tree) };
+  return { id, walkthrough: wt, boundaries, text: render(segments, start, boundaries, omitted, all, steps, opts.tree) };
   };
   return { files: [...new Set(all.map((r) => r.n.file))], skeleton };
 }
@@ -443,7 +444,7 @@ function render(segments: TraceNode[], start: Start, boundaries: { step: string;
   if (tree) segments.forEach((r, i) => { if (i) out.push(r.via!.kind === "then" ? `  ⇣ then: ${r.via!.named}` : `  ⇣ queue: ${r.via!.entry!.kind} ${r.via!.entry!.label} (${r.via!.entry!.file}:${r.via!.entry!.line}) reads table ${r.via!.table}`); walk(r, "  "); });
   else {
     for (const r of all) {
-      const j = r.json!, n = r.n;
+      const j = r.json!;
       out.push(`  ${r.branch ? "  ↳" : `${steps.indexOf(j) + 1}.`.padEnd(3)} ${j.id.padEnd(24)} ${j.path}:${j.lines.map(([a, b]) => (a === b ? a : `${a}-${b}`)).join(",")}  ${j.flow.via}${j.flow.when ? `; ${j.flow.when}` : ""}`);
       for (const s of j.flow.stops.filter((x) => !/^(queue|callback|dynamic|unresolved)/.test(x)).slice(0, 4)) out.push(`        ■ ${s}`);
       if (j.boundary) out.push(`        ⚑ ${j.boundary.kind}: ${j.boundary.note}`);

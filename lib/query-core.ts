@@ -1,5 +1,6 @@
 
-import type { Decl, Def, Entry, FileEdge, FileRecord, Graph, Layer, Service, Units } from "./facts.ts";
+import type { Decl, Def, FileEdge, FileRecord, Graph, Layer, Service, Units } from "./facts.ts";
+import { providers } from "./facts.ts";
 
 export type IndexFile = Pick<FileRecord, "module" | "test" | "loc"> & { defs: Pick<Def, "name" | "start">[] };
 export interface IndexFacts {
@@ -12,14 +13,14 @@ export interface IndexFacts {
 }
 export interface Node {
   id: string; label: string; file?: string; line?: number; end?: number; kind?: string; test?: boolean; module?: string;
-  layer?: Layer; service?: Service; entry?: Entry;
+  layer?: Layer; service?: Service;
 }
 export type EdgeKind = "ref" | "type" | "member" | "composes" | "provides" | "provided-by" | "yields" | "runs";
 export interface Edge { from: string; to: string; kind: EdgeKind; file?: string | undefined; line?: number | undefined; count?: number | undefined; names?: string[] }
 export type Index = ReturnType<typeof buildIndex>;
 export type QueryOpts = { types?: unknown; tests?: unknown; depth?: unknown; limit?: unknown };
 export type Params = Record<string, string | undefined>;
-export interface Part { node?: string; plain?: boolean; at?: boolean | number; hide?: boolean; pad?: number; thing?: string; label?: string; text?: string; code?: string; ev?: { file: string; line?: number | undefined } | null; paren?: boolean; html?: boolean }
+export interface Part { node?: string; plain?: boolean; at?: boolean | number; hide?: boolean; thing?: string; label?: string; text?: string; code?: string; ev?: { file: string; line?: number | undefined } | null; paren?: boolean }
 export interface Row { parts: (string | Part)[]; depth?: number; detail?: Row[] }
 export type Answer = { q: string; title: string; summary: string; rows: Row[]; json: unknown; empty: boolean; error?: undefined; choices?: undefined } | { q: string; error: string; choices: string[] };
 type Resolved = { ids: string[]; label?: string; group?: string; key?: string; file?: string; module?: string; filesIn?: Set<string>; ambiguous?: undefined } | { ambiguous: string[]; ids?: undefined };
@@ -68,12 +69,12 @@ export function buildIndex({ graph, units = null, files = {}, fileEdges = [], co
     for (const s of units.services) {
       const n = node(s.id, {});
       n.service = s;
-      for (const p of [...s.providedBy, ...(s.providedInline ?? [])]) edge(s.id, p, "provided-by", { file: nodes.get(p)?.file, line: nodes.get(p)?.line });
+      for (const p of providers(s)) edge(s.id, p, "provided-by", { file: nodes.get(p)?.file, line: nodes.get(p)?.line });
     }
     for (const u of units.uses) edge(u.from, u.to, "yields", { file: u.file, line: u.line, count: u.count });
     for (const e of units.entries) {
       const id = `entry:${e.kind}:${e.file}:${e.line}`;
-      node(id, { label: `${e.kind} ${e.label}`, file: e.file, line: e.line, kind: "Entry", entry: e });
+      node(id, { label: `${e.kind} ${e.label}`, file: e.file, line: e.line, kind: "Entry" });
       edge(id, e.unit, "runs", { file: e.file, line: e.line });
     }
   }
@@ -138,7 +139,7 @@ function unitOwners(ix: Index) {
   const own = new Map<string, string>();
   for (const s of ix.units?.services ?? []) {
     own.set(s.id, s.id);
-    for (const p of [...s.providedBy, ...(s.providedInline ?? [])]) if (!own.has(p)) own.set(p, s.id);
+    for (const p of providers(s)) if (!own.has(p)) own.set(p, s.id);
   }
   for (const n of ix.nodes.values()) {
     if (n.kind === "External") own.set(n.id, n.id);
@@ -295,7 +296,7 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
 
   if (q === "entries") {
     const es = ix.units?.entries ?? [];
-    for (const e of es) Object.assign(row({ code: e.kind.padEnd(10) }, " ", { text: e.label.slice(0, 70).padEnd(70) }, " ", { ev: { file: e.file, line: e.line } }, ...(e.unit && ix.nodes.has(e.unit) ? [{ text: " runs ", hide: true, html: true }, { node: e.unit, plain: true, hide: true }] : [])), { depth: 1 });
+    for (const e of es) Object.assign(row({ code: e.kind.padEnd(10) }, " ", { text: e.label.slice(0, 70).padEnd(70) }, " ", { ev: { file: e.file, line: e.line } }, ...(e.unit && ix.nodes.has(e.unit) ? [{ text: " runs ", hide: true }, { node: e.unit, plain: true, hide: true }] : [])), { depth: 1 });
     return res("Where does the program start?", es.length ? "" : "No entry points found (only the Effect adapter reports them so far); see facts/inventory.json entryCandidates.", es, !es.length);
   }
 
@@ -424,7 +425,7 @@ export function matrix(ix: Index, { level = "module", tests = false }: { level?:
     level, label: L.label, tests,
     rows: order.map((g, i) => ({ key: g, label: label(g), thing: `${level}:${g}`, cycle: cycleOf.get(i) ?? null, kind: level === "unit" ? ix.nodes.get(g)?.kind ?? "Service" : level })),
     cells: list, cycles,
-    upward: list.filter((c) => c.up && !c.cycle).length,
+    upward: list.filter((c) => c.up && !c.cycle).sort((a, b) => b.value - a.value || b.type - a.type),
   };
 }
 
@@ -452,7 +453,7 @@ export function matrixText(m: Matrix) {
   m.rows.forEach((r, i) => L.push(`  ${String(i + 1).padStart(3)} ${r.label}${r.cycle != null ? `  [cycle ${r.cycle + 1}]` : ""}`));
   L.push(`${m.cycles.length} cycles over value references:`);
   m.cycles.forEach((c, k) => L.push(`  cycle ${k + 1}: ${c.map((i) => m.rows[i].label).join(" ⇄ ")}`));
-  const up = m.cells.filter((c) => c.up && !c.cycle).sort((a, b) => b.value - a.value || b.type - a.type);
+  const up = m.upward;
   L.push(`${up.length} upward dependencies (above the diagonal, outside cycles; they break the layering):`);
   for (const c of up) L.push(`  ${m.rows[c.i].label} → ${m.rows[c.j].label}: ${c.value} value, ${c.type} type-only   (atlas query why ${m.rows[c.i].thing} ${m.rows[c.j].thing})`);
   return L.join("\n");
@@ -464,7 +465,7 @@ export function answerText(ix: Index, a: Answer) {
     if (typeof p === "string") return p;
     if (p.hide) return "";
     if (p.code != null) return p.code;
-    if (p.node) { const s = p.plain ? ix.nodes.get(p.node)?.label ?? p.node : show(ix, p.node); const t = p.at ? `${ix.nodes.get(p.node)?.label} (${ix.nodes.get(p.node)?.file}:${typeof p.at === "number" ? p.at : ix.nodes.get(p.node)?.line})` : s; return p.pad ? t.slice(0, p.pad).padEnd(p.pad) : t; }
+    if (p.node) { const s = p.plain ? ix.nodes.get(p.node)?.label ?? p.node : show(ix, p.node); return p.at ? `${ix.nodes.get(p.node)?.label} (${ix.nodes.get(p.node)?.file}:${typeof p.at === "number" ? p.at : ix.nodes.get(p.node)?.line})` : s; }
     if (p.thing) return p.label ?? "";
     if (p.text) return p.text;
     if (p.ev) { const t = p.ev.line ? `${p.ev.file}:${p.ev.line}` : `import in ${p.ev.file}`; return p.at ? `   (at ${t})` : p.paren ? `(${t})` : t; }
@@ -476,7 +477,8 @@ export function answerText(ix: Index, a: Answer) {
 }
 
 export interface Question { q: string; thing: string; to: string; focus: string; types: boolean; tests: boolean; depth: string; limit: string }
-const QUESTION_KEYS = ["q", "thing", "to", "focus", "types", "tests", "depth", "limit"];
+const TEXT_KEYS = ["thing", "to", "focus", "depth", "limit"] as const, FLAG_KEYS = ["types", "tests"] as const;
+const QUESTION_KEYS: readonly string[] = ["q", ...TEXT_KEYS, ...FLAG_KEYS];
 export function readQuestion(u: URLSearchParams): Question {
   const text = (k: string) => u.get(k) ?? "";
   const flag = (k: string) => u.has(k) && u.get(k) !== "0" && u.get(k) !== "false";
@@ -485,8 +487,8 @@ export function readQuestion(u: URLSearchParams): Question {
 export const unknownKeys = (u: URLSearchParams) => [...u.keys()].filter((k) => !QUESTION_KEYS.includes(k));
 export function exploreHref(s: Partial<Question> & { q: string }) {
   const u = new URLSearchParams({ q: s.q });
-  for (const k of ["thing", "to", "focus", "depth", "limit"] as const) if (s[k]) u.set(k, s[k]);
-  for (const k of ["types", "tests"] as const) if (s[k]) u.set(k, "1");
+  for (const k of TEXT_KEYS) if (s[k]) u.set(k, s[k]);
+  for (const k of FLAG_KEYS) if (s[k]) u.set(k, "1");
   return `explore.html?${u}`;
 }
 export const askQuestion = (ix: Index, s: Question) =>
@@ -499,16 +501,16 @@ export function cliLine(s: Question) {
 }
 
 export function catalog(ix: Index) {
-  const out: { q: string; label: string; kind: string; sub: string | undefined; test?: boolean; service?: boolean; uses?: number }[] = [];
+  const out: { q: string; label: string; kind: string; sub: string | undefined; test?: boolean; uses?: number; files?: number }[] = [];
   const mods: Record<string, { files: number; test: boolean }> = {};
-  for (const [f, r] of Object.entries(ix.files)) { (mods[r.module] ??= { files: 0, test: true }).files++; if (!r.test) mods[r.module].test = false; }
-  for (const [m, x] of Object.entries(mods)) out.push({ q: `module:${m}`, label: m, kind: "module", sub: `${x.files} files`, test: x.test });
+  for (const r of Object.values(ix.files)) { (mods[r.module] ??= { files: 0, test: true }).files++; if (!r.test) mods[r.module].test = false; }
+  for (const [m, x] of Object.entries(mods)) out.push({ q: `module:${m}`, label: m, kind: "module", sub: `${x.files} files`, test: x.test, files: x.files });
   if (ix.components) { const cs: Record<string, number> = {}; for (const c of Object.values(ix.components)) cs[c] = (cs[c] ?? 0) + 1; for (const [c, n] of Object.entries(cs)) out.push({ q: `component:${c}`, label: c, kind: "component", sub: `${n} files` }); }
   for (const [f, r] of Object.entries(ix.files)) out.push({ q: `file:${f}`, label: f, kind: "file", sub: r.module, test: !!r.test });
   for (const n of ix.nodes.values()) {
     if (n.kind === "Entry" || n.kind === "File") continue;
     if (n.label === "(top-level)") continue;
-    out.push({ q: n.id, label: n.label ?? n.id, kind: n.service ? "service" : n.kind === "Layer" ? "layer" : n.kind === "External" ? "external" : String(n.kind).toLowerCase(), sub: n.kind === "External" ? n.module : `${n.file}:${n.line}`, test: !!n.test, service: !!n.service || n.kind === "External", uses: (ix.inn.get(n.id) ?? []).length });
+    out.push({ q: n.id, label: n.label, kind: n.service ? "service" : n.kind === "Layer" ? "layer" : n.kind === "External" ? "external" : String(n.kind).toLowerCase(), sub: n.kind === "External" ? n.module : `${n.file}:${n.line}`, test: !!n.test, uses: (ix.inn.get(n.id) ?? []).length });
   }
   return out;
 }
