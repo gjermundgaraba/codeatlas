@@ -2,7 +2,7 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import { exists, listFiles, readJSON, readText, writeJSON, writeText, type Atlas } from "../io.ts";
 import { GRAPH_BUDGET, type AtlasConfig, type ComponentRule, type Container } from "../util.ts";
-import type { FileEdge, Files, Modules } from "../facts.ts";
+import type { Calls, FileEdge, Files, Modules } from "../facts.ts";
 import { unitsModel, unitsSpec } from "./units-model.ts";
 
 type ModelConfig = NonNullable<AtlasConfig["model"]>;
@@ -64,7 +64,7 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   }
   if (!(yield* exists(views))) yield* writeText(views, STARTER_VIEWS);
   const units = cfg.componentsFrom === "units"
-    ? unitsModel(atlas.config, { units: yield* readJSON(atlas.facts("units.json"), null), graph: yield* readJSON(atlas.facts("graph.json"), { decls: {}, refs: [] }), owner, comp, files, q, ident })
+    ? unitsModel(atlas.config, { units: yield* readJSON(atlas.facts("units.json"), null), entries: ((yield* readJSON(atlas.facts("calls.json"), null)) as Calls | null)?.entries ?? [], graph: yield* readJSON(atlas.facts("graph.json"), { decls: {}, refs: [] }), owner, comp, files, q, ident })
     : null;
   const unitsOn = units?.children ? units : null;
   const L = [

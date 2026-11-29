@@ -181,10 +181,12 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
   for (const u of uses.values()) (usedBy[u.to] ??= []).push(u.from);
   const arr = (s: Iterable<string>) => [...s].sort();
   return {
-    services: Object.values(services).map((s) => ({ ...s, providedBy: providedBy[s.id] ?? [], providedInline: arr(inlineProvidersByService[s.id] ?? []), usedBy: [...new Set(usedBy[s.id] ?? [])].sort() })),
-    layers: Object.values(layers).map((L) => ({ ...L, provides: arr(L.provides), requires: arr(L.requires), composes: arr(L.composes), kinds: arr(L.kinds) })),
-    externals: Object.values(externals).map((e) => ({ ...e, requiredBy: arr(e.requiredBy) })),
+    units: {
+      services: Object.values(services).map((s) => ({ ...s, providedBy: providedBy[s.id] ?? [], providedInline: arr(inlineProvidersByService[s.id] ?? []), usedBy: [...new Set(usedBy[s.id] ?? [])].sort() })),
+      layers: Object.values(layers).map((L) => ({ ...L, provides: arr(L.provides), requires: arr(L.requires), composes: arr(L.composes), kinds: arr(L.kinds) })),
+      externals: Object.values(externals).map((e) => ({ ...e, requiredBy: arr(e.requiredBy) })),
+      uses: [...uses.values()],
+    },
     entries: entries.filter((e, i) => entries.findIndex((x) => x.file === e.file && x.line === e.line) === i),
-    uses: [...uses.values()],
   };
 }

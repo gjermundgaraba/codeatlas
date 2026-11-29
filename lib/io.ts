@@ -5,7 +5,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Schema from "effect/Schema";
 import { AtlasConfig, AtlasError, ROOT } from "./util.ts";
-import type { FileEdge, Files, Graph, Units } from "./facts.ts";
+import type { Calls, FileEdge, Files, Graph, Units } from "./facts.ts";
 
 export type Io<A> = Effect.Effect<A, AtlasError, FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner>;
 export type Atlas = Effect.Success<ReturnType<typeof loadAtlas>>;
@@ -121,6 +121,7 @@ export const loadFacts = (atlas: Atlas) =>
       files: (yield* readJSON(atlas.facts("files.json"), {})) as Files,
       graph: (yield* readJSON(atlas.facts("graph.json"), { decls: {}, refs: [] })) as Graph,
       units: (yield* readJSON(atlas.facts("units.json"), null)) as Units | null,
+      entries: ((yield* readJSON(atlas.facts("calls.json"), null)) as Calls | null)?.entries ?? [],
       fileEdges: (yield* readJSON(atlas.facts("edges.json"), [])) as FileEdge[],
       owner,
       components: Object.keys(custom).length ? custom : null,

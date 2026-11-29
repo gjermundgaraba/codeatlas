@@ -1,11 +1,12 @@
 
-import type { Decl, Def, FileEdge, FileRecord, Graph, Layer, Service, Units } from "./facts.ts";
+import type { Decl, Def, Entry, FileEdge, FileRecord, Graph, Layer, Service, Units } from "./facts.ts";
 import { providers } from "./facts.ts";
 
 export type IndexFile = Pick<FileRecord, "module" | "test" | "loc"> & { defs: Pick<Def, "name" | "start">[] };
 export interface IndexFacts {
   graph: { decls: Record<string, Omit<Decl, "exported">>; refs: Graph["refs"] } | null;
   units?: Units | null;
+  entries?: Entry[];
   files?: Record<string, IndexFile>;
   fileEdges?: FileEdge[];
   components?: Record<string, string> | null;
@@ -32,7 +33,7 @@ export const QUESTIONS: { q: string; ask: string; args: QuestionArg[]; opts: str
   { q: "who-provides", ask: "Who provides {thing}?", args: ["thing"], opts: ["tests"], help: "The layers that provide a service and the composition chain up to an entry point.", needs: "service" },
   { q: "path", ask: "How does {thing} reach {to}?", args: ["thing", "to"], opts: ["types", "tests"], help: "The shortest chain of references, yields and compositions." },
   { q: "why", ask: "Why does {thing} depend on {to}?", args: ["thing", "to"], opts: ["tests"], help: "Every direct edge from one to the other." },
-  { q: "entries", ask: "Where does the program start?", args: [], opts: [], help: "Main functions, routes, workers and background processes." },
+  { q: "entries", ask: "Where does the program start?", args: [], opts: [], help: "Main functions, routes, handlers a library serves for a contract, workers and background processes." },
   { q: "cycles", ask: "Which modules and files import each other in a cycle?", args: [], opts: ["types"], help: "Strongly connected components of the runtime import graph." },
   { q: "map", ask: "Which files matter for {focus}?", args: ["focus"], opts: ["limit"], help: "The repo map re-ranked toward files that match the words." },
 ];
@@ -40,7 +41,7 @@ export const QUESTION = Object.fromEntries(QUESTIONS.map((x) => [x.q, x]));
 
 const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
-export function buildIndex({ graph, units = null, files = {}, fileEdges = [], components = null, moduleOrder = [] }: IndexFacts) {
+export function buildIndex({ graph, units = null, entries = [], files = {}, fileEdges = [], components = null, moduleOrder = [] }: IndexFacts) {
   graph ??= { decls: {}, refs: [] };
   const nodes = new Map<string, Node>();
   const out = new Map<string, Edge[]>(), inn = new Map<string, Edge[]>();
@@ -72,14 +73,14 @@ export function buildIndex({ graph, units = null, files = {}, fileEdges = [], co
       for (const p of providers(s)) edge(s.id, p, "provided-by", { file: nodes.get(p)?.file, line: nodes.get(p)?.line });
     }
     for (const u of units.uses) edge(u.from, u.to, "yields", { file: u.file, line: u.line, count: u.count });
-    for (const e of units.entries) {
-      const id = `entry:${e.kind}:${e.file}:${e.line}`;
-      node(id, { label: `${e.kind} ${e.label}`, file: e.file, line: e.line, kind: "Entry" });
-      edge(id, e.unit, "runs", { file: e.file, line: e.line });
-    }
+  }
+  for (const e of entries) {
+    const id = `entry:${e.kind}:${e.file}:${e.line}`;
+    node(id, { label: `${e.kind} ${e.label}`, file: e.file, line: e.line, kind: "Entry" });
+    edge(id, e.unit, "runs", { file: e.file, line: e.line });
   }
   const modIndex = new Map(moduleOrder.map((m, i) => [m, i]));
-  return { graph, units, files, fileEdges, components, moduleOrder, modIndex, nodes, out, inn, covered, unitOwners: undefined as Map<string, string> | undefined };
+  return { graph, units, entries, files, fileEdges, components, moduleOrder, modIndex, nodes, out, inn, covered, unitOwners: undefined as Map<string, string> | undefined };
 }
 
 const GROUP_RE = /^(module|file|component|unit):(.+)$/;
@@ -295,9 +296,9 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
   }
 
   if (q === "entries") {
-    const es = ix.units?.entries ?? [];
+    const es = ix.entries;
     for (const e of es) Object.assign(row({ code: e.kind.padEnd(10) }, " ", { text: e.label.slice(0, 70).padEnd(70) }, " ", { ev: { file: e.file, line: e.line } }, ...(e.unit && ix.nodes.has(e.unit) ? [{ text: " runs ", hide: true }, { node: e.unit, plain: true, hide: true }] : [])), { depth: 1 });
-    return res("Where does the program start?", es.length ? "" : "No entry points found (only the Effect adapter reports them so far); see facts/inventory.json entryCandidates.", es, !es.length);
+    return res("Where does the program start?", es.length ? "" : "No entry points found; see facts/inventory.json entryCandidates.", es, !es.length);
   }
 
   if (q === "map") {
@@ -516,11 +517,11 @@ export function catalog(ix: Index) {
 }
 
 export type Packed = ReturnType<typeof packFacts>;
-export function packFacts({ graph, units, files, fileEdges, components, moduleOrder }: Required<IndexFacts>) {
+export function packFacts({ graph, units, entries, files, fileEdges, components, moduleOrder }: Required<IndexFacts>) {
   const fl = Object.keys(files), fi = new Map(fl.map((f, i) => [f, i]));
   const ids = Object.keys(graph?.decls ?? {}), di = new Map(ids.map((d, i) => [d, i]));
   return {
-    v: 1, moduleOrder, units,
+    v: 1, moduleOrder, units, entries,
     files: fl.map((f): [string, string, number, number, [string, number][]] => { const r = files[f]; return [f, r.module, r.test ? 1 : 0, r.loc, (r.defs ?? []).map((d): [string, number] => [d.name, d.start])]; }),
     decls: ids.map((id): [number, string, string, number, number] => { const d = graph!.decls[id]; return [fi.get(d.file)!, d.name, d.kind, d.start, d.end]; }),
     refs: (graph?.refs ?? []).map((r): [number, number, number, number, number] => [di.get(r.from)!, di.get(r.to)!, r.kind === "type" ? 1 : 0, r.count ?? 1, r.line]),
@@ -536,5 +537,5 @@ export function unpackFacts(p: Packed): IndexFacts {
   const refs = p.refs.map(([a, b, t, count, line]) => ({ from: ids[a], to: ids[b], kind: t ? "type" as const : "value" as const, count, line }));
   const fileEdges = p.edges.map(([a, b, t, weight, names]) => ({ from: fl[a], to: fl[b], typeOnly: !!t || undefined, weight, names }));
   const components = p.components ? Object.fromEntries(fl.map((f, i) => [f, p.components![i]]).filter((x): x is [string, string] => !!x[1])) : null;
-  return { graph: { decls, refs }, units: p.units, files, fileEdges, components, moduleOrder: p.moduleOrder };
+  return { graph: { decls, refs }, units: p.units, entries: p.entries, files, fileEdges, components, moduleOrder: p.moduleOrder };
 }

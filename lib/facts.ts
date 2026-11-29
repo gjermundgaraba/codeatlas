@@ -40,7 +40,7 @@ export interface External { name: string; module: string; requiredBy: string[] }
 export interface Entry { kind: string; label: string; file: string; line: number; unit: string; method?: string; path?: string; end?: number }
 export interface Use { from: string; to: string; count: number; file: string; line: number }
 /** facts/units.json */
-export interface Units { framework: string; services: Service[]; layers: Layer[]; externals: External[]; entries: Entry[]; uses: Use[] }
+export interface Units { framework: string; services: Service[]; layers: Layer[]; externals: External[]; uses: Use[] }
 
 export interface Cond { kind: string; test?: string; line: number }
 export interface Scope { id: string; file: string; name: string; start: number; end: number; kind: string; parent?: string; fn?: true; inline?: boolean; callable?: boolean; implements?: string }
