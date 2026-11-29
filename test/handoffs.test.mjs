@@ -250,6 +250,7 @@ test("handlers a library serves for a contract are entries, and atlas flow --to 
 import * as Action from "some-actions";
 import { WebClient } from "some-chat";
 import { modifyFields } from "some-store";
+import { makeLogger, withLogger } from "some-log";
 
 export class Chat extends Context.Service<Chat, {
   readonly call: <A>(run: (web: WebClient) => Promise<A>) => Effect.Effect<A>;
@@ -267,6 +268,11 @@ export const ping = Action.implement(Ping, () => Effect.succeed("pong"));
 
 const select = (model: { id: string }) => model;
 export const next = (model: { id: string }) => modifyFields(select(model), { id: () => "next" });
+
+const logger = makeLogger();
+export function main() {
+  return withLogger(logger, () => "started");
+}
 `);
   f.git("add", ".");
   f.git("commit", "-qm", "chat");

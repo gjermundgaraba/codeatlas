@@ -82,7 +82,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
       if (d && ctx.fileSet.has(rel(d.getSourceFile().fileName))) members.push(...(ts.isInterfaceDeclaration(d) ? d.members : ts.isTypeLiteralNode(d.type) ? d.type.members : []));
     }
   }
-  const serviceOfMember = new Map<ts.Node, string>([...serviceMembers].flatMap(([id, ms]) => ms.map((m): [ts.Node, string] => [m, id])));
 
   const madeBy = new Map<ts.Node, string>();
   for (const [f, sf] of sources) {
@@ -115,11 +114,11 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
   type Owner = { kind: "service" | "contract"; id: string };
   const service = (id: string | null): Owner | null => (id ? { kind: "service", id } : null);
   const outer = (n: ts.Node) => { let p: any = n.parent; while (p && (ts.isParenthesizedExpression(p) || ts.isSatisfiesExpression(p) || ts.isAsExpression(p))) p = p.parent; return p; };
+  const libraryImport = (s: ts.Symbol | undefined) => { const imp = importOf(s); return imp?.external && !FRAMEWORK.test(imp.spec) ? imp.spec : null; };
   const libraryCall = (n: ts.Node | undefined): n is ts.CallExpression | ts.NewExpression => {
     if (!n || !(ts.isCallExpression(n) || ts.isNewExpression(n))) return false;
     const r = rootOf(n.expression);
-    const imp = r && ts.isIdentifier(r) ? importOf(sym(r)) : null;
-    return !!imp?.external && !FRAMEWORK.test(imp.spec);
+    return !!(r && ts.isIdentifier(r) && libraryImport(sym(r)));
   };
   const contractOf = (call: ts.CallExpression | ts.NewExpression): Owner | null => {
     if (!libraryCall(call)) return null;
@@ -196,24 +195,17 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     const s = sym(n);
     const svc = symbolTarget(s);
     if (svc && services.has(svc)) return { kind: "service", service: svc };
-    const imp = importOf(left && ts.isIdentifier(left) ? sym(left) : s);
-    if (imp?.external && !FRAMEWORK.test(imp.spec) && CLIENT_TYPE.test(n.text)) return { kind: "client", client: imp.spec, key: `${imp.spec}:${n.text}` };
+    const spec = libraryImport(left && ts.isIdentifier(left) ? sym(left) : s);
+    if (spec && CLIENT_TYPE.test(n.text)) return { kind: "client", client: spec, key: `${spec}:${n.text}` };
     return null;
-  };
-  const receiverService = (r: ts.Node) => {
-    const d = ts.isIdentifier(r) ? sym(r)?.valueDeclaration : undefined;
-    if (!d || !(ts.isVariableDeclaration(d) || ts.isParameter(d))) return null;
-    const y = unwrap(d.initializer);
-    const b = y && ts.isYieldExpression(y) && y.asteriskToken && y.expression ? serviceOf(y.expression) : d.type ? typeBinding(d.type) : null;
-    const svc = typeof b === "string" ? b : b?.kind === "service" ? b.service : null;
-    return svc && services.has(svc) ? svc : null;
   };
   const parameterType = (call: ts.CallExpression, i: number) => {
     const callee = unwrap(call.expression);
     let s = sym(ts.isPropertyAccessExpression(callee) ? callee.name : callee);
     if (s && s.flags & ts.SymbolFlags.Alias) { try { s = checker.getAliasedSymbol(s); } catch { return undefined; } }
-    const svc = !s?.declarations?.length && ts.isPropertyAccessExpression(callee) ? receiverService(unwrap(callee.expression)) : null;
-    const d = svc ? serviceMembers.get(svc)!.find((m) => nameOf(m.name) === callee.name.text) : s?.declarations?.[0];
+    const r = !s?.declarations?.length && ts.isPropertyAccessExpression(callee) ? unwrap(callee.expression) : null;
+    const b = r && ts.isIdentifier(r) ? bindingOf(r) : null;
+    const d = b?.kind === "service" ? serviceMembers.get(b.service)?.find((m) => nameOf(m.name) === callee.name.text) : s?.declarations?.[0];
     return parametersOf(d)?.[i]?.type;
   };
   const paramIface = (obj: ts.Expression): string | null => {
@@ -366,11 +358,12 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     if (!d || !(ts.isPropertySignature(d) || ts.isMethodSignature(d))) return null;
     const f = rel(d.getSourceFile().fileName);
     if (!ctx.fileSet.has(f)) return null;
-    const svc = serviceOfMember.get(d);
-    if (svc) return { service: svc };
+    for (const [service, ms] of serviceMembers) if (ms.includes(d)) return { service };
     let p: any = d.parent;
     while (p && !ts.isInterfaceDeclaration(p) && !ts.isTypeAliasDeclaration(p) && !ts.isClassDeclaration(p) && !ts.isSourceFile(p)) p = p.parent;
     if (!p || ts.isSourceFile(p)) return null;
+    const owner = declOfNode.get(p);
+    if (owner && services.has(owner)) return { service: owner };
     return { iface: p.name?.text ?? "?", key: p.name ? `${f}#${p.name.text}` : null, file: f, line: lineOf(d.getSourceFile(), d.getStart()) };
   };
   const scopeTarget = (id: ts.Node): string | null => {
@@ -425,7 +418,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
       if (ts.isImportDeclaration(n) || ts.isExportDeclaration(n) || ts.isTypeNode(n) || ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n)) return;
       const owner = scope ?? topLevel;
       if (ts.isCallExpression(n) || ts.isNewExpression(n)) {
-        const contract = scope ? contractOf(n)?.id : null;
+        const contract = ts.isVariableDeclaration(scopeNode) && unwrap(scopeNode.initializer) === n ? contractOf(n)?.id : null;
         if (contract && Object.keys(ifaceImpls[contract] ?? {}).every((m) => m === FUNCTION_PARAMETER_MEMBER) && (n.arguments ?? []).some((a: ts.Node) => containsFn(a)))
           ((ifaceImpls[contract] ??= {})[FUNCTION_PARAMETER_MEMBER] ??= []).push(scope!);
         const callee = unwrap(n.expression);

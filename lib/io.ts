@@ -111,6 +111,7 @@ export const loadAtlas = (dir = ".") =>
     };
   });
 
+export const readEntries = (atlas: Atlas) => Effect.map(readJSON(atlas.facts("calls.json"), null), (c) => (c as Calls | null)?.entries ?? []);
 export type Facts = Effect.Success<ReturnType<typeof loadFacts>>;
 export const loadFacts = (atlas: Atlas) =>
   Effect.gen(function* () {
@@ -121,7 +122,7 @@ export const loadFacts = (atlas: Atlas) =>
       files: (yield* readJSON(atlas.facts("files.json"), {})) as Files,
       graph: (yield* readJSON(atlas.facts("graph.json"), { decls: {}, refs: [] })) as Graph,
       units: (yield* readJSON(atlas.facts("units.json"), null)) as Units | null,
-      entries: ((yield* readJSON(atlas.facts("calls.json"), null)) as Calls | null)?.entries ?? [],
+      entries: yield* readEntries(atlas),
       fileEdges: (yield* readJSON(atlas.facts("edges.json"), [])) as FileEdge[],
       owner,
       components: Object.keys(custom).length ? custom : null,
