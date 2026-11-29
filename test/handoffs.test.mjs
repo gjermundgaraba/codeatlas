@@ -182,15 +182,16 @@ test("atlas flow --to tries each queue reader on its own, whichever order the re
   f.write("facts/calls.json", analyzed);
 });
 
-test("atlas flow follows a handler a worker factory is given and every queue after it, without steering flags", () => {
+test("atlas flow follows the handler nearest the flow that a worker factory is given, and every queue after it, without steering flags", () => {
   f.writeRepo("packages/jobs/src/jobs.ts", `import { Effect, Layer } from "effect";
 import { sql } from "some-db";
+import { createWorker } from "some-queue";
 
 export function submitJob(body: string) {
   return sql\`INSERT INTO jobs (body) VALUES (\${body})\`;
 }
 
-const pollTable = (handle: (row: string) => Effect.Effect<void>) =>
+export const pollTable = (handle: (row: string) => Effect.Effect<void>) =>
   Layer.effectDiscard(Effect.gen(function* () {
     const rows = yield* sql\`SELECT body FROM jobs\`;
     for (const row of rows) yield* handle(row);
@@ -200,21 +201,29 @@ function handleJob(row: string) {
   return sql\`INSERT INTO results (body) VALUES (\${row})\`;
 }
 
-function ignoreJob(row: string) {
-  return Effect.log(row);
-}
-
 export const jobWorker = pollTable(handleJob);
-export const idleWorker = pollTable(ignoreJob);
 
 function notify(body: string) {
   return Effect.log(body);
+}
+
+export function startWorker(connection: string) {
+  return createWorker("jobs", { process: (job: string) => notify(job) }, connection);
 }
 
 export const resultWorker = Layer.effectDiscard(Effect.gen(function* () {
   const rows = yield* sql\`SELECT body FROM results\`;
   for (const row of rows) yield* notify(row);
 }));
+`);
+  f.writeRepo("packages/archive/src/idle.ts", `import { Effect } from "effect";
+import { pollTable } from "../../jobs/src/jobs.js";
+
+function ignoreJob(row: string) {
+  return Effect.log(row);
+}
+
+export const idleWorker = pollTable(ignoreJob);
 `);
   f.git("add", ".");
   f.git("commit", "-qm", "jobs");
@@ -223,6 +232,8 @@ export const resultWorker = Layer.effectDiscard(Effect.gen(function* () {
   assert.equal(r.code, 0, r.out);
   const scopes = JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]);
   assert.deepEqual(scopes, ["submitJob", "pollTable", "handleJob", "resultWorker", "notify"]);
+  const callback = f.atlas("flow", "startWorker", "--json");
+  assert.deepEqual(JSON.parse(callback.out).steps.map((s) => s.flow.scope.split("#")[1]), ["startWorker", "notify"]);
 });
 
 test("the component views analyze writes stay within the view budget for a densely coupled container", () => {
