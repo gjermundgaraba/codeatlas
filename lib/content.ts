@@ -10,17 +10,24 @@
 //   content/agent-files/**          Drafted agent context files (AGENTS.md, nested files, skills) mirroring
 //                                   their target paths; the site diffs them against the target repo.
 //   content/evals/<name>.json       Eval tables: {title, columns, rows, notes}.
-import fs from "node:fs";
 import path from "node:path";
-import { CITE_RE, overBudget, type Atlas } from "./util.ts";
+import * as Effect from "effect/Effect";
+import { listFiles, readText, type Atlas } from "./io.ts";
+import { CITE_RE, overBudget } from "./util.ts";
 
 const KINDS = ["overview", "guide", "wiki", "flow", "decision", "eval", "agents", "note"];
 
 export type PageMeta = Record<string, any>;
-export function parsePage(atlas: Atlas, file: string) {
-  const rel = path.relative(atlas.content("pages"), file).replace(/\\/g, "/");
-  const slug = rel.replace(/\.md$/, "");
-  const raw = fs.readFileSync(file, "utf8");
+export type Page = ReturnType<typeof parsePage>;
+export const loadPages = (atlas: Atlas) =>
+  Effect.flatMap(listFiles(atlas.content("pages"), ".md"), (files) =>
+    Effect.forEach(files, (f) => Effect.map(readText(f), (raw) => parsePage(path.relative(atlas.content("pages"), f), raw))));
+export const loadDiagrams = (atlas: Atlas) =>
+  Effect.flatMap(listFiles(atlas.content("views"), ".json"), (files) =>
+    Effect.forEach(files, (f) => Effect.map(readText(f), (raw) => parseDiagram(path.basename(f, ".json"), raw))));
+
+export function parsePage(rel: string, raw: string) {
+  const slug = rel.replace(/\\/g, "/").replace(/\.md$/, "");
   const meta: PageMeta = {};
   let body = raw, bodyOffset = 0;
   const fm = raw.match(/^---\n([\s\S]*?)\n---\n/);
@@ -40,7 +47,7 @@ export function parsePage(atlas: Atlas, file: string) {
   }
   const h1 = body.match(/^#\s+(.+)$/m)?.[1];
   const kind: string = KINDS.includes(meta.kind) ? meta.kind : slug.startsWith("wiki/") ? "wiki" : "guide";
-  return { file, slug, meta, body, bodyOffset, kind, title: meta.title ?? h1 ?? slug, group: meta.group ?? defaultGroup(kind), order: meta.order ?? 100 };
+  return { slug, meta, body, bodyOffset, kind, title: meta.title ?? h1 ?? slug, group: meta.group ?? defaultGroup(kind), order: meta.order ?? 100 };
 }
 
 /** Splits one Markdown line into claims: each claim is the text before a run of citations that are
@@ -71,11 +78,10 @@ function defaultGroup(kind: string): string | undefined {
  *  Every edge needs a label and evidence; `atlas check` verifies each evidence range like a citation.
  *  Sequence edges are messages in order; flow nodes are laid out in layers along the edges. */
 export interface DiagramRef { where: string; path: string; start: number; end: number; text: string }
-export function parseDiagram(file: string): { name: string; spec?: any; errors: string[]; refs: DiagramRef[] } {
-  const name = path.basename(file, ".json");
+export function parseDiagram(name: string, raw: string): { name: string; spec?: any; errors: string[]; refs: DiagramRef[] } {
   const errors: string[] = [];
   let d;
-  try { d = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { return { name, errors: [`invalid JSON ${(e as Error).message}`], refs: [] }; }
+  try { d = JSON.parse(raw); } catch (e) { return { name, errors: [`invalid JSON ${(e as Error).message}`], refs: [] }; }
   const nodes: any[] = Array.isArray(d.nodes) ? d.nodes : [], edges: any[] = Array.isArray(d.edges) ? d.edges : [];
   if (!d.title) errors.push("needs a title: the one sentence the diagram proves");
   if (!["flow", "sequence"].includes(d.kind ?? "flow")) errors.push(`kind must be flow or sequence, not ${d.kind}`);

@@ -14,17 +14,20 @@
 //   UNVERIFIED: / INFERRED:         rendered as markers
 // content/rules.md becomes the Invariants page, with each rule's verdict from build/rules.json.
 // Audit verdicts from content/audits/*.jsonl appear as badges after the claim they judge.
-import { spawnSync } from "node:child_process";
-import fs from "node:fs";
 import path from "node:path";
+import * as Console from "effect/Console";
+import * as Effect from "effect/Effect";
 import { marked } from "marked";
 import { diffLines } from "diff";
-import { CITE_RE, ROOT, esc, linker, listFiles, readJSON, readJSONL, revReader, type Atlas, type CitedMap } from "./util.ts";
+import { ROOT, esc, linker, type CitedMap } from "./util.ts";
+import { copyFile, exists, listFiles, makeDirectory, readDirectory, readJSON, readJSONL, readText, remove, renderWith, revReader, run, writeText, type Atlas } from "./io.ts";
+import type { Reflexion } from "./reflexion.ts";
 import type { Claim, Evidence } from "./check.ts";
 import type { Change } from "./diff.ts";
 import type { Modules } from "./facts.ts";
 import type { RulesResult } from "./rules.ts";
-import { citationGroups, parseDiagram, parsePage } from "./content.ts";
+import { citationGroups, loadDiagrams, loadPages, type Page, type parseDiagram } from "./content.ts";
+import { loadFacts } from "./query.ts";
 import { invariantsPage } from "./rules.ts";
 import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
@@ -45,52 +48,73 @@ interface ChartFacts { hot: any[]; coup: any[]; clusters: any; modules: Modules;
 interface ModelView { id: string; title: string; description: string; width: number | undefined; dynamic: boolean }
 interface NavItem { group: string; href: string; title: string; order: number }
 
-export function buildSite(atlas: Atlas, { model = true } = {}) {
-  const out = atlas.build("site");
-  fs.rmSync(out, { recursive: true, force: true });
-  fs.mkdirSync(path.join(out, "assets"), { recursive: true });
-  for (const f of fs.readdirSync(path.join(ROOT, "site/assets"))) fs.copyFileSync(path.join(ROOT, "site/assets", f), path.join(out, "assets", f));
-  fs.writeFileSync(path.join(out, "assets", "site.js"), siteScript());
+const LIKEC4_ENV = { OPENAI_API_KEY: undefined, ANTHROPIC_API_KEY: undefined };
 
-  const head = fs.readFileSync(atlas.facts("head.txt"), "utf8").trim();
+export const buildSite = (atlas: Atlas, { model = true } = {}) =>
+  Effect.gen(function* () {
+    const out = atlas.build("site");
+    yield* remove(out);
+    yield* makeDirectory(path.join(out, "assets"));
+    for (const f of yield* readDirectory(path.join(ROOT, "site/assets"))) yield* copyFile(path.join(ROOT, "site/assets", f), path.join(out, "assets", f));
+    yield* writeText(path.join(out, "assets", "site.js"), siteScript());
+
+    const head = (yield* readText(atlas.facts("head.txt"))).trim();
+    const read = revReader(atlas.git, head);
+    const texts = (dir: string, ext?: string) => Effect.flatMap(listFiles(dir, ext), (files) => Effect.forEach(files, (f) => Effect.map(readText(f), (text) => ({ rel: path.relative(dir, f).replace(/\\/g, "/"), text }))));
+    const mdir = atlas.content("model");
+    const hasModel = model && (yield* listFiles(mdir, ".c4")).length > 0;
+    const likec4 = (args: string[], failure: string) =>
+      hasModel ? Effect.gen(function* () {
+        const r = yield* run(path.join(ROOT, "node_modules/.bin/likec4"), args, { env: LIKEC4_ENV });
+        if (r.code !== 0) yield* Console.error(`atlas: ${failure}\n` + (r.stderr || r.stdout).slice(-800));
+        return r.code === 0;
+      }) : Effect.succeed(false);
+    const changes = ((yield* Effect.forEach(yield* listFiles(atlas.facts("changes"), ".json"), (f) => readJSON(f))) as Change[]).sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
+    const input: SiteInput = {
+      head,
+      explore: exploreSite(atlas, yield* loadFacts(atlas), head),
+      claims: yield* readJSONL(atlas.build("claims.jsonl")),
+      refresh: yield* readJSON(atlas.build("refresh.json"), null),
+      pages: yield* loadPages(atlas),
+      walkthroughs: (yield* texts(atlas.content("walkthroughs"), ".json")).map((w) => ({ id: path.posix.basename(w.rel, ".json"), spec: JSON.parse(w.text) })),
+      views: yield* texts(atlas.content("views"), ".html"),
+      diagrams: new Map((yield* loadDiagrams(atlas)).filter((d) => d.spec).map((d) => [d.name, d])),
+      evals: Object.fromEntries((yield* texts(atlas.content("evals"), ".json")).map((e) => [path.posix.basename(e.rel, ".json"), JSON.parse(e.text)])),
+      agentFiles: new Map((yield* texts(atlas.content("agent-files"))).map((a) => [a.rel, a.text])),
+      facts: { hot: yield* readJSON(atlas.facts("hotspots.json"), []), coup: yield* readJSON(atlas.facts("coupling.json"), []), clusters: yield* readJSON(atlas.facts("clusters.json"), null), modules: yield* readJSON(atlas.facts("modules.json"), {}), gs: yield* readJSON(atlas.facts("git-summary.json"), null) },
+      likec4Model: yield* readJSON(atlas.build("likec4-model.json"), null),
+      viewerOk: yield* likec4(["build", mdir, "-o", path.join(out, "model"), "--base", "./", "--use-hash-history", "--title", `${atlas.config.name} architecture`], "likec4 build failed; the model page will list views without the viewer"),
+      inlineOk: yield* likec4(["gen", "webcomponent", mdir, "-o", path.join(out, "assets", "likec4-views.js")], "likec4 gen webcomponent failed; model views render as links"),
+      rules: yield* readJSON(atlas.build("rules.json"), null),
+      changes: yield* Effect.forEach(changes, (c) => Effect.map(changePage(atlas, c), (page) => ({ ...c, page }))),
+      reflexion: yield* readJSON(atlas.build("reflexion.json"), null),
+      summary: (yield* exists(atlas.facts("SUMMARY.md"))) ? yield* readText(atlas.facts("SUMMARY.md")) : "",
+    };
+    const site = yield* renderWith(read, (lines) => renderSite(atlas, input, lines));
+    yield* Effect.forEach(site.files, ([rel, html]) => writeText(path.join(out, rel), html), { concurrency: 16, discard: true });
+    yield* input.explore.write(site.shell, read, out);
+    return { out, ...site.counts };
+  });
+
+interface SiteInput {
+  head: string; explore: ReturnType<typeof exploreSite>; claims: Claim[]; refresh: any; pages: Page[]; walkthroughs: { id: string; spec: WtSpec }[];
+  views: { rel: string; text: string }[]; diagrams: Map<string, ReturnType<typeof parseDiagram>>; evals: Record<string, EvalSpec>; agentFiles: Map<string, string>;
+  facts: ChartFacts; likec4Model: any; viewerOk: boolean; inlineOk: boolean; rules: RulesResult | null; changes: (Change & { page: { body: string; ev: CitedMap } })[];
+  reflexion: Reflexion | null; summary: string;
+}
+
+function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkthroughs, views, diagrams, evals, agentFiles: drafts, facts, likec4Model: lm, viewerOk, inlineOk, rules, changes, reflexion, summary }: SiteInput, lines: (p: string) => string[] | null) {
   const short = head.slice(0, 8);
   const link = linker(atlas.config, head);
-  const lines = revReader(atlas.git, head);
-  const explore = exploreSite(atlas, { lines });
-  const claims: Claim[] = readJSONL(atlas.build("claims.jsonl"));
   const claimById = new Map(claims.map((c) => [c.id, c]));
-  const refresh = readJSON(atlas.build("refresh.json"), null);
-  const pages = listFiles(atlas.content("pages"), ".md").map((f) => parsePage(atlas, f));
   const bySlug = new Map(pages.map((p) => [p.slug, p]));
-  const walkthroughs = listFiles(atlas.content("walkthroughs"), ".json").map((f) => ({ id: path.basename(f, ".json"), spec: JSON.parse(fs.readFileSync(f, "utf8")) as WtSpec }));
-  const views = listFiles(atlas.content("views"), ".html");
-  const diagrams = new Map(listFiles(atlas.content("views"), ".json").map((f) => parseDiagram(f)).filter((d) => d.spec).map((d) => [d.name, d]));
-  const evals: Record<string, EvalSpec> = Object.fromEntries(listFiles(atlas.content("evals"), ".json").map((f) => [path.basename(f, ".json"), JSON.parse(fs.readFileSync(f, "utf8"))]));
-  const agentFiles = listFiles(atlas.content("agent-files")).map((f) => path.relative(atlas.content("agent-files"), f).replace(/\\/g, "/"));
-  const facts: ChartFacts = { hot: readJSON(atlas.facts("hotspots.json"), []), coup: readJSON(atlas.facts("coupling.json"), []), clusters: readJSON(atlas.facts("clusters.json"), null), modules: readJSON(atlas.facts("modules.json"), {}), gs: readJSON(atlas.facts("git-summary.json"), null) };
+  const agentFiles = [...drafts.keys()];
   const verdicts = claims.reduce((a: Record<string, number>, c) => (c.audit ? ((a[c.audit.verdict] = (a[c.audit.verdict] ?? 0) + 1), a) : a), {});
 
   // --- Model viewer --------------------------------------------------------------------------
   let modelViews: ModelView[] = [];
-  const mdir = atlas.content("model");
-  const lm = readJSON(atlas.build("likec4-model.json"), null);
   if (lm?.views) modelViews = Object.values(lm.views as Record<string, any>).map((v) => ({ id: v.id, title: v.title ?? v.id, description: v.description?.txt ?? v.description ?? "", width: v.bounds?.width, dynamic: v._type === "dynamic" }));
-  let viewerOk = false;
-  if (model && fs.existsSync(mdir) && listFiles(mdir, ".c4").length) {
-    const env = { ...process.env }; delete env.OPENAI_API_KEY; delete env.ANTHROPIC_API_KEY;
-    const r = spawnSync(path.join(ROOT, "node_modules/.bin/likec4"), ["build", mdir, "-o", path.join(out, "model"), "--base", "./", "--use-hash-history", "--title", `${atlas.config.name} architecture`], { encoding: "utf8", env });
-    viewerOk = r.status === 0;
-    if (!viewerOk) console.error("atlas: likec4 build failed; the model page will list views without the viewer\n" + (r.stderr || r.stdout).slice(-800));
-  }
   const viewerHref = (id: string) => (viewerOk ? `model/index.html#/view/${encodeURIComponent(id)}/` : "#");
-  // Inline views: one script that defines <likec4-view view-id="…">, with every layout computed at build time.
-  let inlineOk = false;
-  if (model && fs.existsSync(mdir) && listFiles(mdir, ".c4").length) {
-    const env = { ...process.env }; delete env.OPENAI_API_KEY; delete env.ANTHROPIC_API_KEY;
-    const r = spawnSync(path.join(ROOT, "node_modules/.bin/likec4"), ["gen", "webcomponent", mdir, "-o", path.join(out, "assets", "likec4-views.js")], { encoding: "utf8", env });
-    inlineOk = r.status === 0;
-    if (!inlineOk) console.error("atlas: likec4 gen webcomponent failed; model views render as links\n" + (r.stderr || r.stdout).slice(-800));
-  }
   const modelFigure = (id: string, caption: string, up: string) => {
     const v = modelViews.find((v) => v.id === id);
     const open = viewerOk ? ` <a href="${up}${viewerHref(id)}">Open in the viewer</a>` : "";
@@ -106,12 +130,10 @@ export function buildSite(atlas: Atlas, { model = true } = {}) {
   for (const w of walkthroughs) add("Flows", `walkthroughs/${w.id}.html`, w.spec.navTitle ?? w.spec.label ?? w.id, w.spec.order ?? 100);
   if (modelViews.length || viewerOk) add("Architecture", "architecture.html", "Architecture model", 10);
   add("Architecture", "facts.html", "Structure and history", 20);
-  const rules: RulesResult | null = readJSON(atlas.build("rules.json"), null);
   if (rules) add("Architecture", "invariants.html", "Invariants", 30);
   for (const n of explore.nav) add(...n);
-  const changes = listFiles(atlas.facts("changes"), ".json").map((f): Change => readJSON(f)).sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
   for (const c of changes) add("Changes", `changes/${c.id}.html`, c.subject.slice(0, 60), 50);
-  const hasReflexion = fs.existsSync(atlas.build("reflexion.json"));
+  const hasReflexion = !!reflexion;
   if (hasReflexion) add("Architecture", "reflexion.html", "Declared vs actual", 15);
   if (agentFiles.length) add("For agents", "agent-files.html", "Agent context files", 50);
   if (Object.keys(evals).length) add("Evaluation", "evals.html", "Evaluations", 50);
@@ -131,7 +153,8 @@ export function buildSite(atlas: Atlas, { model = true } = {}) {
 <main>${body}</main></div>
 <script type="application/json" id="ev">${JSON.stringify(ev).replace(/</g, "\\u003c")}</script><script src="${up}assets/kit.js"></script><script src="${up}assets/site.js"></script>${body.includes("<likec4-view") ? `<script src="${up}assets/likec4-views.js"></script>` : ""}</body></html>`;
   };
-  const write = (rel: string, html: string) => { const f = path.join(out, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, html); };
+  const files: [string, string][] = [];
+  const write = (rel: string, html: string) => void files.push([rel, html]);
 
   // --- Citations -----------------------------------------------------------------------------
   const evidencePayload = (ev: CitedMap, p: string, a: number, b: number, claimText: string) => {
@@ -166,7 +189,7 @@ export function buildSite(atlas: Atlas, { model = true } = {}) {
     if (kind === "chart") return chart(arg, facts, caption);
     if (kind === "eval") return evalTable(evals[arg], arg);
     if (kind === "agentfile") return agentDiff(arg);
-    if (kind === "query") return explore.embed(arg, caption, up, (p, a, b) => { const k = evidencePayload(ev, p, a, b, ""); return [k, ev[k]]; });
+    if (kind === "query") return explore.embed(arg, caption, up, (p, a, b) => { const k = evidencePayload(ev, p, a, b, ""); return [k, ev[k]]; }, lines);
     return `<p class="marker">unknown embed ${esc(kind)}:${esc(arg)}</p>`;
   };
   const diagramFigure = (dg: ReturnType<typeof parseDiagram>, caption: string, ev: CitedMap) => {
@@ -176,7 +199,8 @@ export function buildSite(atlas: Atlas, { model = true } = {}) {
     return `<figure class="diagram"><p class="dg-title">${esc(d.title)}</p><script type="application/json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script><figcaption class="ui-caption">${esc(String(caption || d.caption || "").replace(/([^.])$/, "$1."))}${caption || d.caption ? " " : ""}Select an arrow or box for the code behind it.</figcaption></figure>`;
   };
   const agentDiff = (rel: string) => {
-    const draft = fs.readFileSync(atlas.content("agent-files", rel), "utf8");
+    const draft = drafts.get(rel);
+    if (draft == null) return `<p class="marker">missing agent file ${esc(rel)}</p>`;
     const orig = lines(rel)?.join("\n");
     if (orig == null) return `<div class="diff"><table><thead><tr><td colspan="2">${esc(rel)} — new file, ${draft.split("\n").length} lines, ${(Buffer.byteLength(draft) / 1024).toFixed(1)} KB</td></tr></thead><tbody>${draft.split("\n").map((l, i) => `<tr class="add"><td class="n">${i + 1}</td><td class="r">${esc(l)}</td></tr>`).join("")}</tbody></table></div>`;
     const parts = diffLines(orig, draft);
@@ -255,10 +279,9 @@ export function buildSite(atlas: Atlas, { model = true } = {}) {
   }
 
   // --- Views ---------------------------------------------------------------------------------
-  for (const f of views) {
-    const html = fs.readFileSync(f, "utf8");
+  for (const { rel: name, text: html } of views) {
     const full = /<html[\s>]/i.test(html) ? html : `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="../assets/kit.css"><style>body{padding:2px 2px 8px;background:transparent}</style></head><body>${html}<script src="../assets/kit.js"></script></body></html>`;
-    write(`views/${path.basename(f)}`, full);
+    write(`views/${path.posix.basename(name)}`, full);
   }
 
   // --- Architecture --------------------------------------------------------------------------
@@ -277,11 +300,10 @@ ${inferred.length ? `<h2>Inferred items (no direct evidence)</h2><ul>${inferred.
 
   // --- Facts ---------------------------------------------------------------------------------
   {
-    const sum = fs.existsSync(atlas.facts("SUMMARY.md")) ? marked.parse(fs.readFileSync(atlas.facts("SUMMARY.md"), "utf8").replace(/^# .*\n/, "")) as string : "";
+    const sum = summary ? marked.parse(summary.replace(/^# .*\n/, "")) as string : "";
     const body = `<article class="prose"><h1>Structure and history</h1><p>Computed by <code>atlas analyze</code> from the import graph and git history; no model wrote any of it.${hasReflexion ? ` <a href="reflexion.html">Declared vs actual</a> checks the architecture model against these dependencies.` : ""}</p>
 <h2>Change hotspots</h2>${chart("hotspots", facts)}<h2>Files that change together</h2>${chart("coupling", facts)}<h2>Import clusters vs modules</h2>${chart("clusters", facts)}<h2>Module sizes</h2>${chart("modules", facts)}<h2>Ask the graph</h2>${explore.factsLinks}<h2>Summary</h2>${sum}</article>`;
     write("facts.html", shell("facts.html", "facts.html", "Structure and history", body));
-    explore.write(shell, write, out);
   }
 
   if (rules) {
@@ -289,11 +311,11 @@ ${inferred.length ? `<h2>Inferred items (no direct evidence)</h2><ul>${inferred.
     write("invariants.html", shell("invariants.html", "invariants.html", "Invariants", body, ev));
   }
 
-  if (hasReflexion) reflexionPage(atlas, { shell, write, evidencePayload });
+  if (reflexion) { const { body, ev } = reflexionPage(reflexion, evidencePayload); write("reflexion.html", shell("reflexion.html", "reflexion.html", "Reflexion", body, ev)); }
 
   // --- Code changes (atlas diff) ------------------------------------------------------------------
   for (const c of changes) {
-    const { body, ev } = changePage(atlas, c);
+    const { body, ev } = c.page;
     const rel = `changes/${c.id}.html`;
     write(rel, shell(rel, rel, c.subject, `<style>${CHANGE_CSS}</style>${body}`, ev));
   }
@@ -354,7 +376,7 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
     const body = `<article class="prose" style="max-width:none">${home ? "" : `<h1>${esc(atlas.config.name)} atlas</h1>`}${intro ? `<div style="max-width:76ch">${intro}</div>` : ""}${pictures}<h2>Explore</h2><div class="cards">${sections.join("")}</div>${trust}</article>`;
     write("index.html", shell("index.html", "index.html", "Home", body, ev));
   }
-  return { out, pages: pages.length, walkthroughs: walkthroughs.length, views: views.length, viewer: viewerOk, claims: claims.length };
+  return { files, shell, counts: { pages: pages.length, walkthroughs: walkthroughs.length, views: views.length, viewer: viewerOk, claims: claims.length } };
 }
 
 interface Bar { label: string; value: number; ctx?: boolean }

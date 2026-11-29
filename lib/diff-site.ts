@@ -1,6 +1,7 @@
-import fs from "node:fs";
 import path from "node:path";
-import { CITE_RE, GRAPH_BUDGET, ROOT, esc, linker, readJSON, revReader, type Atlas, type CitedMap } from "./util.ts";
+import * as Effect from "effect/Effect";
+import { CITE_RE, GRAPH_BUDGET, ROOT, esc, linker, type CitedMap } from "./util.ts";
+import { readJSON, readText, renderWith, revReader, type Atlas } from "./io.ts";
 import type { Change } from "./diff.ts";
 import { siteScript } from "./site-script.ts";
 
@@ -9,14 +10,22 @@ interface Story { intent?: string; callouts?: { text: string }[]; chapters?: { t
 
 const MAX_HUNK_LINES = 240;
 
-export function changePage(atlas: Atlas, r: Change) {
+export const changePage = (atlas: Atlas, r: Change) =>
+  Effect.gen(function* () {
+    const at = { base: revReader(atlas.git, r.base), head: revReader(atlas.git, r.head) };
+    const story: Story | null = yield* readJSON(atlas.content("changes", `${r.id}.json`), null);
+    const hunks = new Map(yield* Effect.forEach(r.files.filter((f) => !f.binary), (f) =>
+      atlas.git("diff", "-M", "--no-color", "-U2", r.base, r.head, "--", ...(f.from ? [f.from, f.path] : [f.path])).pipe(Effect.orElseSucceed(() => ""), Effect.map((t) => [f.path, t] as const))));
+    return yield* renderWith((k) => at[k.slice(0, 4) as Rev](k.slice(5)), (lines) => renderChange(atlas, r, story, hunks, lines));
+  });
+
+function renderChange(atlas: Atlas, r: Change, story: Story | null, hunks: Map<string, string>, lines: (key: string) => string[] | null) {
   const ev: CitedMap = {};
-  const at = { base: revReader(atlas.git, r.base), head: revReader(atlas.git, r.head) };
   const links = { base: linker(atlas.config, r.base), head: linker(atlas.config, r.head) };
   const evKey = (rev: Rev, p: string, a: number, b = a) => {
     const k = `${rev}:${p}#L${a}-L${b}`;
     if (!ev[k]) {
-      const L = (at[rev](p) ?? []).slice(a - 1, b);
+      const L = (lines(`${rev}:${p}`) ?? []).slice(a - 1, b);
       ev[k] = { path: `${p} (${rev === "base" ? r.base.slice(0, 7) : r.head.slice(0, 7)})`, start: a, end: b, lines: L, cut: 0, gh: links[rev].file(p, a, b), claims: [], sha: "" };
     }
     return k;
@@ -24,7 +33,6 @@ export function changePage(atlas: Atlas, r: Change) {
   const cite = (rev: Rev, p: string, a: number, b = a) => `<a class="cite" tabindex="0" href="${esc(ev[evKey(rev, p, a, b)].gh)}" data-k="${esc(evKey(rev, p, a, b))}">${esc(path.posix.basename(p))}:${a}</a>`;
   // A component's own name, with its container when several touched components share the name (api.src, store.src).
   const names = [...r.components.map((c) => c.id), ...r.neighbors];
-  const story: Story | null = readJSON(atlas.content("changes", `${r.id}.json`), null);
   const prose = (t: string | undefined) => esc(t ?? "").replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(CITE_RE, (_, p: string, a: string, b: string | undefined, c: string | undefined) => (c ? `<code>${c.slice(0, 8)}</code>` : cite("head", p.trim(), +a, +(b ?? a))));
   const short = (c: string) => { const last = c.split(".").slice(-1)[0]; return names.filter((x) => x.split(".").slice(-1)[0] === last).length > 1 ? c : last; };
@@ -73,9 +81,7 @@ ${r.blast.entries.length ? `<ul class="entries">${r.blast.entries.slice(0, 15).m
   const declsBy = new Map<string, (typeof r.decls)[number][]>();
   for (const d of r.decls) { const f = d.at === "base" ? (r.files.find((x) => (x.from ?? x.path) === d.file)?.path ?? d.file) : d.file; if (!declsBy.has(f)) declsBy.set(f, []); declsBy.get(f)!.push(d); }
   const hunkHtml = (f: (typeof r.files)[number]) => {
-    let text = "";
-    try { text = atlas.git("diff", "-M", "--no-color", "-U2", r.base, r.head, "--", ...(f.from ? [f.from, f.path] : [f.path])); } catch {}
-    const L = text.split("\n").filter((l) => !/^(diff --git|index |--- |\+\+\+ |similarity|rename )/.test(l));
+    const L = (hunks.get(f.path) ?? "").split("\n").filter((l) => !/^(diff --git|index |--- |\+\+\+ |similarity|rename )/.test(l));
     const cut = Math.max(0, L.length - MAX_HUNK_LINES);
     return `<pre class="hunk">${L.slice(0, MAX_HUNK_LINES).map((l) => `<span class="${l[0] === "+" ? "add" : l[0] === "-" ? "del" : l.startsWith("@@") ? "at" : ""}">${esc(l) || " "}</span>`).join("\n")}${cut ? `\n<span class="at">… ${cut} more lines</span>` : ""}</pre>`;
   };
@@ -102,12 +108,14 @@ export const CHANGE_CSS = `.change .intent { font-size: 15px; max-width: 76ch; }
 .change pre.hunk .add { color: var(--success); } .change pre.hunk .del { color: var(--destructive); } .change pre.hunk .at { color: var(--muted-foreground); }`;
 
 /** One self-contained HTML file: the site's styles and scripts inlined, so it opens anywhere. */
-export function standalonePage(atlas: Atlas, r: Change) {
-  const { body, ev } = changePage(atlas, r);
+export const standalonePage = (atlas: Atlas, r: Change) =>
+  Effect.gen(function* () {
+  const { body, ev } = yield* changePage(atlas, r);
   const inline = (text: string) => text.replace(/<\/script/gi, "<\\/script");
-  const asset = (f: string) => inline(fs.readFileSync(path.join(ROOT, "site/assets", f), "utf8"));
+  const assets = Object.fromEntries(yield* Effect.forEach(["kit.css", "site.css", "kit.js"], (f) => Effect.map(readText(path.join(ROOT, "site/assets", f)), (t) => [f, inline(t)] as const)));
+  const asset = (f: string) => assets[f];
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(r.subject)} · ${esc(atlas.config.name)}</title>
 <style>${asset("kit.css")}\n${asset("site.css")}\n${CHANGE_CSS}\nmain.solo { max-width: 1000px; margin: 0 auto; padding: 24px 20px 48px; }</style></head>
 <body><main class="solo">${body}</main>
 <script type="application/json" id="ev">${JSON.stringify(ev).replace(/</g, "\\u003c")}</script><script>${asset("kit.js")}</script><script>${inline(siteScript())}</script></body></html>`;
-}
+  });

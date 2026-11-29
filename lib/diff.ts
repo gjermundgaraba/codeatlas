@@ -13,64 +13,59 @@
 //   risks       new import cycles between components, architecture rules (content/rules.md) newly broken,
 //               new reflexion divergences (when the model is exported), changed files whose usual co-change
 //               partners did not change, and atlas claims whose cited lines the change edits
-import { execFileSync, spawnSync } from "node:child_process";
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { ROOT, gitIn, readJSON, readJSONL, writeJSON, type Atlas } from "./util.ts";
+import * as Effect from "effect/Effect";
+import { exec, exists, gitIn, listFiles, makeDirectory, makeTempDirectory, readJSON, readJSONL, readText, run, writeJSON, type Atlas } from "./io.ts";
+import { ROOT } from "./util.ts";
 import type { Claim } from "./check.ts";
 import type { FileEdge, Files, Graph, Units } from "./facts.ts";
 import { analyzeGraph } from "./analyze/graph.ts";
 import { fileOwners, ident } from "./analyze/model.ts";
 import { layerOrder, scc } from "./query-core.ts";
-import { runRules, type EvidenceRow } from "./rules.ts";
+import { loadRuleFacts, runRules, type EvidenceRow } from "./rules.ts";
 import { reflexion } from "./reflexion.ts";
 
 export const COUPLING_MIN = 50;
 const LIMIT = 40;
 
-type Snapshot = ReturnType<typeof snapshot>;
+type Snapshot = Effect.Success<ReturnType<typeof snapshot>>;
 type Range = [number, number];
 interface ChangedFile { path: string; from: string | undefined; added: number; removed: number; binary: boolean; hunks: { old: Range; new: Range }[] }
 interface CompChange { id: string; files: number; added: number; removed: number; change: string }
-export type Change = ReturnType<typeof compare>;
+export type Change = Effect.Success<ReturnType<typeof compare>>;
 
-export function diff(atlas: Atlas, range: string, { id }: { id?: string } = {}) {
+export const diff = (atlas: Atlas, range: string, { id }: { id?: string } = {}) => Effect.scoped(Effect.gen(function* () {
   const [baseArg, headArg] = range.includes("..") ? range.split(/\.\.\.?/) : [range, "HEAD"];
-  const base = atlas.git("rev-parse", "--verify", `${baseArg || "HEAD"}^{commit}`).trim();
-  const head = atlas.git("rev-parse", "--verify", `${headArg || "HEAD"}^{commit}`).trim();
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-diff-"));
-  try {
-    const at = (rev: string, name: string) => snapshot(atlas, rev, path.join(tmp, name));
-    const B = at(base, "base"), H = at(head, "head");
-    return compare(atlas, B, H, { base, head, id: id ?? `${base.slice(0, 7)}-${head.slice(0, 7)}` });
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
-}
+  const base = (yield* atlas.git("rev-parse", "--verify", `${baseArg || "HEAD"}^{commit}`)).trim();
+  const head = (yield* atlas.git("rev-parse", "--verify", `${headArg || "HEAD"}^{commit}`)).trim();
+  const tmp = yield* makeTempDirectory("atlas-diff-");
+  const B = yield* snapshot(atlas, base, path.join(tmp, "base")), H = yield* snapshot(atlas, head, path.join(tmp, "head"));
+  return yield* compare(atlas, B, H, { base, head, id: id ?? `${base.slice(0, 7)}-${head.slice(0, 7)}` });
+}));
 
 /** Facts for one revision: a shared clone checked out at rev, analysed into its own facts dir. */
-function snapshot(atlas: Atlas, rev: string, dir: string) {
+const snapshot = (atlas: Atlas, rev: string, dir: string) => Effect.gen(function* () {
   const repo = path.join(dir, "repo"), facts = path.join(dir, "facts");
-  execFileSync("git", ["clone", "-q", "--shared", "--no-checkout", atlas.target, repo], { stdio: "ignore" });
-  execFileSync("git", ["-C", repo, "checkout", "-q", "--detach", rev], { stdio: "ignore" });
-  fs.mkdirSync(facts, { recursive: true });
+  yield* exec("git", ["clone", "-q", "--shared", "--no-checkout", atlas.target, repo]);
+  yield* exec("git", ["-C", repo, "checkout", "-q", "--detach", rev]);
+  yield* makeDirectory(facts);
   const a: Atlas = { ...atlas, target: repo, git: gitIn(repo), facts: (...p: string[]) => path.join(facts, ...p), build: (...p: string[]) => path.join(dir, "build", ...p) };
-  analyzeGraph(a);
-  const files: Files = readJSON(a.facts("files.json"));
+  yield* analyzeGraph(a);
+  const files: Files = yield* readJSON(a.facts("files.json"));
   const owner = fileOwners(atlas.config.model ?? {}, files).owner;
   // Code outside every configured container (often a package the change adds) gets a component named after
   // its package and module, the way \`atlas analyze\` names default containers.
   for (const [f, r] of Object.entries(files)) owner[f] ??= `${ident(r.package === "." ? "root" : r.package.split("/").pop()!)}.${ident(r.module.split("/").pop()!) || "root"}`;
-  writeJSON(a.facts("model-map.json"), owner);
-  return { a, rev, files, owner, graph: readJSON(a.facts("graph.json")) as Graph, edges: readJSON(a.facts("edges.json")) as FileEdge[], units: readJSON(a.facts("units.json"), null) as Units | null };
-}
+  yield* writeJSON(a.facts("model-map.json"), owner);
+  const graph: Graph = yield* readJSON(a.facts("graph.json")), edges: FileEdge[] = yield* readJSON(a.facts("edges.json")), units: Units | null = yield* readJSON(a.facts("units.json"), null);
+  return { a, rev, files, owner, graph, edges, units, rules: yield* loadRuleFacts(a) };
+});
 
-function compare(atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { base: string; head: string; id: string }) {
-  const git = atlas.git;
+const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { base: string; head: string; id: string }) => Effect.gen(function* () {
+  const git = (...args: string[]) => atlas.git(...args);
   // --- Files and hunks ------------------------------------------------------------------------------
   const files: ChangedFile[] = [];
-  for (const line of git("diff", "--numstat", "-M", base, head).split("\n").filter(Boolean)) {
+  for (const line of (yield* git("diff", "--numstat", "-M", base, head)).split("\n").filter(Boolean)) {
     const [add, del, ...rest] = line.split("\t");
     const p = rest.join("\t");
     const m = p.match(/^(.*)\{(.*) => (.*)\}(.*)$/) ?? p.match(/^()(.*) => (.*)()$/);
@@ -79,7 +74,7 @@ function compare(atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   }
   const byPath = new Map(files.map((f) => [f.path, f]));
   let cur: ChangedFile | undefined;
-  for (const line of git("diff", "-U0", "-M", "--no-color", base, head).split("\n")) {
+  for (const line of (yield* git("diff", "-U0", "-M", "--no-color", base, head)).split("\n")) {
     const f = line.match(/^\+\+\+ b\/(.*)$/);
     if (f) { cur = byPath.get(f[1]); continue; }
     if (line.startsWith("+++ /dev/null")) { cur = undefined; continue; }
@@ -164,35 +159,38 @@ function compare(atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
 
   let rulesBroken: { rule: string; statement: string; what: string; evidence: EvidenceRow[] }[] | { error: string } | null = null;
   const rulesFile = atlas.content("rules.md");
-  if (fs.existsSync(rulesFile)) {
-    const text = fs.readFileSync(rulesFile, "utf8");
-    const keys = (S: Snapshot) => new Map(runRules(S.a, text).rules.flatMap((r) => r.violations.map((v) => [`${r.id}\t${v.cycle ? v.cycle.join(" -> ") : `${v.from} -> ${v.to}`}`, { rule: r.id, statement: r.statement, ...v }])));
+  if (yield* exists(rulesFile)) {
+    const text = yield* readText(rulesFile);
+    const keys = (S: Snapshot) => new Map(runRules(S.rules, S.rev, text).rules.flatMap((r) => r.violations.map((v) => [`${r.id}\t${v.cycle ? v.cycle.join(" -> ") : `${v.from} -> ${v.to}`}`, { rule: r.id, statement: r.statement, ...v }])));
     try { const kb = keys(B); rulesBroken = [...keys(H)].filter(([k]) => !kb.has(k)).map(([, v]) => ({ rule: v.rule, statement: v.statement, what: v.cycle ? `cycle ${v.cycle.join(" -> ")}` : `${v.from} -> ${v.to}`, evidence: (v.evidence ?? []).slice(0, 3) })); } catch (e) { rulesBroken = { error: (e as Error).message }; }
   }
 
   let divergences: { level: string; from: string; to: string; evidence: { file: string; line: number; detail: string }[] }[] | { error: string } | null = null;
-  const model = readJSON(atlas.build("likec4-model.json"), null);
+  const model = yield* readJSON(atlas.build("likec4-model.json"), null);
   if (model) {
-    const rows = (S: Snapshot) => { const r = reflexion(S.a, model); return new Map([...r.levels.container!, ...r.levels.component!].filter((x) => x.class === "divergence" && !x.weak).map((x) => [`${x.level}\t${x.from}\t${x.to}`, x])); };
+    const generated = yield* Effect.forEach(yield* listFiles(atlas.content("model"), ".generated.c4"), readText);
+    const rows = (S: Snapshot) => { const r = reflexion(atlas.config, model, { head: S.rev, files: S.files, owner: S.owner, graph: S.graph, units: S.units, generated }); return new Map([...r.levels.container!, ...r.levels.component!].filter((x) => x.class === "divergence" && !x.weak).map((x) => [`${x.level}\t${x.from}\t${x.to}`, x])); };
     try { const rb = rows(B); divergences = [...rows(H)].filter(([k]) => !rb.has(k)).map(([, x]) => ({ level: x.level, from: x.from, to: x.to, evidence: x.items.slice(0, 3).map((i) => ({ file: i.file, line: i.line, detail: i.detail })) })); } catch (e) { divergences = { error: (e as Error).message }; }
   }
 
   // Co-change: history up to head. Use the atlas's coupling facts when they are at head, else compute them.
-  let coupling: { entity: string; coupled: string; degree: number; shared: number; imports?: boolean }[] | null = atlas.config && fs.existsSync(atlas.facts("coupling.json")) && fs.existsSync(atlas.facts("head.txt")) && fs.readFileSync(atlas.facts("head.txt"), "utf8").trim() === head ? readJSON(atlas.facts("coupling.json")) : null;
-  if (!coupling) {
-    const py = spawnSync("python3", ["-I", path.join(ROOT, "lib/analyze/git_signals.py"), H.a.target, H.a.facts(), String(atlas.config.gitMonths ?? 12)], { encoding: "utf8" });
-    coupling = py.status === 0 ? readJSON(H.a.facts("coupling.json"), []) : [];
+  const atHead = (yield* exists(atlas.facts("coupling.json"))) && (yield* readText(atlas.facts("head.txt")).pipe(Effect.orElseSucceed(() => ""))).trim() === head;
+  let coupling: { entity: string; coupled: string; degree: number; shared: number; imports?: boolean }[];
+  if (atHead) coupling = yield* readJSON(atlas.facts("coupling.json"));
+  else {
+    const py = yield* run("python3", ["-I", path.join(ROOT, "lib/analyze/git_signals.py"), H.a.target, H.a.facts(), String(atlas.config.gitMonths ?? 12)]);
+    coupling = py.code === 0 ? yield* readJSON(H.a.facts("coupling.json"), []) : [];
   }
   const changed = new Set(files.map((f) => f.path));
   const missingPartners: { changed: string; partner: string; degree: number; shared: number; imports: boolean }[] = [];
-  for (const c of coupling!) {
+  for (const c of coupling) {
     if (c.degree < COUPLING_MIN) continue;
     for (const [a, b] of [[c.entity, c.coupled], [c.coupled, c.entity]]) if (changed.has(a) && !changed.has(b) && H.files[b] !== undefined) missingPartners.push({ changed: a, partner: b, degree: c.degree, shared: c.shared, imports: !!c.imports });
   }
 
   // Atlas claims whose cited lines this change edits (needs a checked atlas at base).
   let claims: { id: string; page: string; claim: string }[] | null = null;
-  const all: Claim[] = readJSONL(atlas.build("claims.jsonl"));
+  const all: Claim[] = yield* readJSONL(atlas.build("claims.jsonl"));
   if (all.length && all[0].head === base) {
     const oldHunks = new Map(files.map((f) => [oldPath(f), f.hunks.map((h) => h.old)]));
     claims = all.filter((c) => (c.evidence ?? []).some((e) => "start" in e && oldHunks.get(e.path)?.some((h) => overlaps(e.start, e.end, h) || (h[1] < h[0] && h[0] >= e.start && h[0] <= e.end)))).map((c) => ({ id: c.id, page: c.page, claim: c.claim.slice(0, 200) }));
@@ -207,16 +205,16 @@ function compare(atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   if (other.length) filesByComp.push({ component: "(not code)", files: other });
 
   const result = {
-    id, base, head, subject: git("log", "-1", "--format=%s", head).trim(), date: git("log", "-1", "--format=%cI", head).trim(), commits: +git("rev-list", "--count", `${base}..${head}`).trim(),
+    id, base, head, subject: (yield* git("log", "-1", "--format=%s", head)).trim(), date: (yield* git("log", "-1", "--format=%cI", head)).trim(), commits: +(yield* git("rev-list", "--count", `${base}..${head}`)).trim(),
     files, decls, components: [...comps.values()], neighbors: [...neighbors].sort(), edgesAdded, edgesRemoved,
     context: [...eH].filter(([k]) => eB.has(k) && k.split(" -> ").some((c) => comps.has(c))).map(([k, l]) => ({ from: k.split(" -> ")[0], to: k.split(" -> ")[1], ...edgeEv(H, l) })),
     blast: { files: reachedFiles.filter((f) => !byPath.has(f)).length, components: blastComps, entries: entries.slice(0, LIMIT) },
     risks: { newCycles, rulesBroken, divergences, missingPartners: missingPartners.sort((a, b) => b.degree - a.degree).slice(0, LIMIT), staleClaims: claims },
     review: filesByComp,
   };
-  writeJSON(atlas.facts("changes", `${id}.json`), result);
+  yield* writeJSON(atlas.facts("changes", `${id}.json`), result);
   return result;
-}
+});
 
 export function diffText(r: Change) {
   const L: string[] = [];

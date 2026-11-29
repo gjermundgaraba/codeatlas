@@ -21,10 +21,10 @@
 //   ifaceImpls  in-repo interface or type (`path#Name`) -> member -> object-literal members written against it, and
 //               `param:<function>#<index>` -> member -> members of the object literals callers pass at that position
 //   entries  units.json entries with the end line of their call
-import { spawnSync } from "node:child_process";
-import fs from "node:fs";
 import path from "node:path";
+import * as Effect from "effect/Effect";
 import type ts from "typescript";
+import { readText, remove, run, writeText } from "../io.ts";
 import { ROOT } from "../util.ts";
 import type { Calls, Cond, Scope, Site, Units } from "../facts.ts";
 import type { TsContext } from "./ts.ts";
@@ -468,18 +468,18 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
 
 // Python call sites (python_calls.py, stdlib ast) in the same schema, merged into `calls` when there are both;
 // [project.scripts] targets in pyproject.toml become entry points.
-export function pythonCalls(calls: Calls | null, { target, listing, files, manifests }: { target: string; listing: string; files: string[]; manifests: string[] }): Calls | null {
+export const pythonCalls = (calls: Calls | null, { target, listing, files, manifests }: { target: string; listing: string; files: string[]; manifests: string[] }) => Effect.gen(function* () {
   const scripts: Record<string, string> = {};
   for (const m of manifests.filter((m) => m.endsWith("pyproject.toml"))) {
-    const toml = fs.readFileSync(path.join(target, m), "utf8");
+    const toml = yield* readText(path.join(target, m));
     const block = toml.match(/^\[project\.scripts\]\s*\n([\s\S]*?)(?=^\[|(?![\s\S]))/m)?.[1] ?? "";
     for (const x of block.matchAll(/^\s*["']?([\w.-]+)["']?\s*=\s*["']([\w.]+:[\w.]+)["']/gm)) scripts[x[1]] = x[2];
   }
-  fs.writeFileSync(listing, files.join("\n"));
-  const r = spawnSync("python3", ["-I", path.join(ROOT, "lib/analyze/python_calls.py"), target, listing, JSON.stringify(scripts)], { encoding: "utf8", maxBuffer: 1 << 30 });
-  fs.rmSync(listing, { force: true });
-  if (r.status !== 0) return calls;
+  yield* writeText(listing, files.join("\n"));
+  const r = yield* run("python3", ["-I", path.join(ROOT, "lib/analyze/python_calls.py"), target, listing, JSON.stringify(scripts)]);
+  yield* remove(listing);
+  if (r.code !== 0) return calls;
   const pc: Calls = JSON.parse(r.stdout);
   if (!calls) return pc;
   return { ...calls, scopes: { ...calls.scopes, ...pc.scopes }, sites: [...calls.sites, ...pc.sites], ifaceImpls: { ...calls.ifaceImpls, ...pc.ifaceImpls }, entries: [...calls.entries, ...pc.entries] };
-}
+});
