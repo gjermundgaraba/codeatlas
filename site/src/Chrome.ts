@@ -19,13 +19,12 @@ const setTheme = (doc: Document, t: Theme) => {
   if (t) doc.documentElement.dataset.theme = t; else delete doc.documentElement.dataset.theme;
 };
 
-/** Puts the chosen theme on the page and its views; a choice after the first is also saved. */
 const ApplyTheme = Mount.make("ApplyTheme", { args: { theme: Theme } }, (node: HTMLElement, _args, changes) => {
-  let chosen = false;
+  let appliedInitialTheme = false;
   return Stream.runForEach(changes, ({ theme }) => Effect.sync(() => {
     const doc = node.ownerDocument;
     setTheme(doc, theme);
-    if (!chosen) { chosen = true; return; }
+    if (!appliedInitialTheme) { appliedInitialTheme = true; return; }
     try { localStorage.setItem(THEME_KEY, theme); } catch {}
     for (const f of doc.querySelectorAll<HTMLIFrameElement>("iframe.view")) {
       try { if (f.contentDocument) setTheme(f.contentDocument, theme); } catch {}
@@ -63,7 +62,6 @@ const ToggleClass = Mount.make(
 
 const MenuMessage = UiSchema.TaggedEnum({ ClickedMenu: {} });
 
-/** The narrow-screen button that slides the side nav in and out. */
 export const MenuToggle = Html.component({ name: "MenuToggle", model: Schema.Struct({ open: Schema.Boolean }), message: MenuMessage }).make({
   init: () => ({ open: false }),
   update: { ClickedMenu: ($) => $.evolve({ open: !$.model.open }) },
@@ -76,7 +74,6 @@ export const MenuToggle = Html.component({ name: "MenuToggle", model: Schema.Str
 
 const BadgesMessage = UiSchema.TaggedEnum({ ToggledBadges: { on: Schema.Boolean } });
 
-/** Shows or hides the verifier's verdict badges on a page. */
 export const BadgeToggle = Html.component({ name: "BadgeToggle", model: Schema.Struct({ on: Schema.Boolean }), message: BadgesMessage }).make({
   init: () => ({ on: true }),
   update: { ToggledBadges: ($, { on }) => $.evolve({ on }) },
@@ -97,7 +94,6 @@ const FilterRows = Mount.make("FilterRows", { args: { table: Schema.String, quer
 
 const FilterMessage = UiSchema.TaggedEnum({ TypedFilter: { query: Schema.String } });
 
-/** A search box that hides the rows of a static table that don't contain its text. */
 export const TableFilter = Html.component({
   name: "TableFilter",
   props: Schema.Struct({ table: Schema.String, placeholder: Schema.String }),

@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { Script } from "node:vm";
 import { after, before, test } from "node:test";
 import { makeFixture } from "./fixture.mjs";
 
@@ -52,6 +53,10 @@ test("pages draw diagrams and model views inline instead of linking them", () =>
   assert.equal(b.code, 0, b.out);
   const html = f.read("build/site/orders.html");
   assert.match(html, /<figure class="diagram">/);
+  assert.match(html, /<script src="assets\/site\.js"><\/script>/);
+  const script = f.read("build/site/assets/site.js");
+  assert.ok(script.trim(), "the client bundle is not empty");
+  assert.doesNotThrow(() => new Script(script), "the client bundle parses as a classic script");
   assert.match(html, /<likec4-view view-id="containers"/);
   assert.match(html, /assets\/likec4-views\.js/);
   assert.doesNotMatch(html, /class="card"/);

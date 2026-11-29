@@ -13,7 +13,6 @@ export const Cited = Schema.Struct({
 });
 export type Cited = typeof Cited.Type;
 
-/** The cited lines behind every `a.cite[data-k]` chip on the page: the page's `#ev` island, plus what Explore adds for the answers it computes. */
 export const evidence: Record<string, Cited> = {};
 
 export const readIsland = <A>(schema: Schema.Decoder<A>, el: Element | null): A | undefined =>

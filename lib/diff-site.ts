@@ -1,7 +1,3 @@
-// The page for one `atlas diff` result (facts/changes/<id>.json): the architecture delta drawn as a
-// diagram (drawn by the site script), the blast radius, the risks, and the files in review order with
-// their hunks. `changePage` returns the body and its citation payload; the site wraps it in its shell,
-// and `standalonePage` inlines the assets into one file for CI artifacts and PR links.
 import fs from "node:fs";
 import path from "node:path";
 import { CITE_RE, GRAPH_BUDGET, ROOT, esc, linker, readJSON, revReader, type Atlas, type CitedMap } from "./util.ts";

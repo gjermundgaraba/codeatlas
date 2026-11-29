@@ -40,7 +40,6 @@ const MeasureWidth = Mount.makeStream("MeasureWidth", {}, (node: SVGSVGElement) 
 
 const Message = UiSchema.TaggedEnum({ MeasuredWidth: { width: Schema.Number } });
 
-/** A checked diagram: `flow` draws boxes in layers, left to right (top to bottom when narrow); `sequence` draws one lane per node with numbered messages. */
 export const Diagram = Html.component({
   name: "Diagram",
   props: DiagramSpec,
@@ -125,16 +124,15 @@ function flow<M>(h: Html.H<M>, d: DiagramSpec, w: number): Drawn<M> {
     height = y - 48;
   }
   const paths: View.Input<M>[] = [], labels: View.Input<M>[] = [];
-  let lanes = 0;
+  let belowBoxLanes = 0;
   for (const e of d.edges) {
     const a = pos.get(e.from)!, b = pos.get(e.to)!;
     let path: string, lx: number, ly: number;
     if (wide) {
       const ay = a.y + NH / 2, by = b.y + NH / 2, ax = a.x + a.w, bx = b.x - 2;
       if (b.col !== a.col + 1) {
-        // Skipping a column or running backward, the edge goes around below every box so it never crosses one.
-        const lane = lanes++, yy = height + 16 + 14 * lane, g1 = ax + 12 + 6 * lane, g2 = b.x - 12 - 6 * lane;
-        path = `M${ax},${ay}H${g1}V${yy}H${g2}V${by}H${bx}`; lx = (g1 + g2) / 2; ly = yy - 4;
+        const lane = belowBoxLanes++, belowBoxes = height + 16 + 14 * lane, g1 = ax + 12 + 6 * lane, g2 = b.x - 12 - 6 * lane;
+        path = `M${ax},${ay}H${g1}V${belowBoxes}H${g2}V${by}H${bx}`; lx = (g1 + g2) / 2; ly = belowBoxes - 4;
       } else if (b.x > a.x) {
         const mx = (ax + bx) / 2;
         path = `M${ax},${ay}H${mx}V${by}H${bx}`; lx = mx; ly = Math.min(ay, by) - 6;
@@ -154,7 +152,7 @@ function flow<M>(h: Html.H<M>, d: DiagramSpec, w: number): Drawn<M> {
     }
   }
   const boxes = d.nodes.map((n) => { const p = pos.get(n.id)!; return box(h, p.x, p.y, p.w, NH, n); });
-  return { svg: [markers(h), ...paths, ...boxes, ...labels], height: height + (wide ? 24 + 14 * lanes : 4) };
+  return { svg: [markers(h), ...paths, ...boxes, ...labels], height: height + (wide ? 24 + 14 * belowBoxLanes : 4) };
 }
 
 function sequence<M>(h: Html.H<M>, d: DiagramSpec, w: number): Drawn<M> {

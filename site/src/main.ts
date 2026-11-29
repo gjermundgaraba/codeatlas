@@ -8,13 +8,11 @@ import { Diagram, DiagramSpec } from "./Diagram.ts";
 import { Cited, evidence, readIsland } from "./evidence.ts";
 
 Object.assign(evidence, readIsland(Schema.Record(Schema.String, Cited), document.getElementById("ev")));
-// Explore and the matrix are still plain scripts: they add the evidence for the answers they compute here.
 Object.assign(window, { atlasEV: evidence });
 
 const each = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
 const popoverHost = document.body.appendChild(document.createElement("div"));
 
-/** Views in iframes report their height, so each frame fits its content. */
 const fitFrames = Effect.acquireRelease(
   Effect.sync(() => {
     const fit = (m: MessageEvent) => {

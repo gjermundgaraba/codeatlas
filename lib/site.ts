@@ -169,8 +169,6 @@ export function buildSite(atlas: Atlas, { model = true } = {}) {
     if (kind === "query") return explore.embed(arg, caption, up, (p, a, b) => { const k = evidencePayload(ev, p, a, b, ""); return [k, ev[k]]; });
     return `<p class="marker">unknown embed ${esc(kind)}:${esc(arg)}</p>`;
   };
-  // A checked diagram: the spec goes into the page and the site script draws it; every node and edge
-  // with evidence opens the cited lines in the popover, like a citation.
   const diagramFigure = (dg: ReturnType<typeof parseDiagram>, caption: string, ev: CitedMap) => {
     const d = dg.spec;
     const k = (x: { evidence?: string; label?: string }) => { const m = String(x.evidence ?? "").match(/^(.+?)#L(\d+)(?:-L(\d+))?$/); return m ? evidencePayload(ev, m[1], +m[2], +(m[3] ?? m[2]), x.label ?? "") : undefined; };

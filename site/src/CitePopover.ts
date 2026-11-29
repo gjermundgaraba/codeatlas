@@ -11,7 +11,6 @@ const HOVER_DELAY = 150, LEAVE_DELAY = 250;
 
 type Watched = { readonly _tag: "Hovered" | "Pressed"; readonly k: string } | { readonly _tag: "Left" };
 
-/** Hover, press and leave on the page's static `.cite` chips. The chip it reports gets `.active`, the popup's anchor. */
 const WatchCitations = Mount.makeStream(
   "WatchCitations",
   { args: { open: Schema.NullOr(Schema.String), pinned: Schema.Boolean } },
@@ -21,13 +20,13 @@ const WatchCitations = Mount.makeStream(
       let pinned = args.pinned, timer: ReturnType<typeof setTimeout> | undefined;
       const chipOf = (t: EventTarget | null) => (t instanceof Element ? t.closest<HTMLElement | SVGElement>(".cite") : null);
       const known = (a: HTMLElement | SVGElement | null): a is HTMLElement | SVGElement => !!a && !!evidence[a.dataset.k ?? ""];
-      const mark = (a: Element | null) => {
+      const markAnchor = (a: Element | null) => {
         for (const x of doc.querySelectorAll(".cite.active")) if (x !== a) x.classList.remove("active");
         a?.classList.add("active");
       };
       const later = (ms: number, f: () => void) => { clearTimeout(timer); timer = setTimeout(f, ms); };
       const emit = (w: Watched) => Queue.offerUnsafe(queue, w);
-      const press = (a: HTMLElement | SVGElement) => { mark(a); emit({ _tag: "Pressed", k: a.dataset.k! }); };
+      const press = (a: HTMLElement | SVGElement) => { markAnchor(a); emit({ _tag: "Pressed", k: a.dataset.k! }); };
       const on = <K extends keyof DocumentEventMap>(type: K, f: (e: DocumentEventMap[K]) => void) =>
         Effect.acquireRelease(
           Effect.sync(() => doc.addEventListener(type, f)),
@@ -45,7 +44,7 @@ const WatchCitations = Mount.makeStream(
       yield* on("pointerover", (e) => {
         if (e.pointerType && e.pointerType !== "mouse") return;
         const a = chipOf(e.target);
-        if (known(a) && !pinned) later(HOVER_DELAY, () => { mark(a); emit({ _tag: "Hovered", k: a.dataset.k! }); });
+        if (known(a) && !pinned) later(HOVER_DELAY, () => { markAnchor(a); emit({ _tag: "Hovered", k: a.dataset.k! }); });
       });
       yield* on("pointerout", (e) => {
         if (chipOf(e.target) && !pinned) later(LEAVE_DELAY, () => { if (!pinned && !doc.querySelector("#pop:hover")) emit({ _tag: "Left" }); });
@@ -59,7 +58,7 @@ const WatchCitations = Mount.makeStream(
       });
       yield* Stream.runForEach(changes, (next) => Effect.sync(() => {
         pinned = next.pinned;
-        if (next.open === null) mark(null);
+        if (next.open === null) markAnchor(null);
       })).pipe(Effect.forkScoped);
     })),
 );
