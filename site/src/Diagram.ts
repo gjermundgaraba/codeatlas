@@ -50,13 +50,13 @@ export const Diagram = Html.component({
   update: { MeasuredWidth: ($, { width }) => $.evolve({ width }) },
   view: (h, model) => {
     const d = h.props;
-    const drawn = model.width ? (d.kind === "sequence" ? sequence : flow)(h, d, model.width) : undefined;
+    const drawn = model.width ? (d.kind === "sequence" ? sequence(h, d) : flow(h, d, model.width)) : undefined;
     return h.svg
       .attrs({
         width: "100%",
         role: "img",
         "aria-label": d.title ?? "",
-        ...(drawn ? { viewBox: `0 0 ${drawn.width} ${drawn.height}` } : {}),
+        ...(drawn ? { viewBox: `0 0 ${drawn.width} ${drawn.height}`, style: `max-width:${drawn.width}px` } : {}),
       })
       .onMount(MeasureWidth().pipe(Mount.map((width) => Message.MeasuredWidth({ width }))))
       .children(...(drawn?.svg ?? []));
@@ -76,8 +76,8 @@ const NAME_PX = 7, SMALL_PX = 6.2;
 const textWidth = (s: string, px: number) => s.length * px;
 
 const fit = (t: string | undefined, w: number, px: number) => {
-  const s = t ?? "";
-  return textWidth(s, px) > w - 20 ? s.slice(0, Math.max(1, Math.floor((w - 20) / px) - 1)) + "…" : s;
+  const s = t ?? "", n = Math.floor((w - 20) / px);
+  return s.length > n ? s.slice(0, Math.max(1, n - 1)) + "…" : s;
 };
 
 const box = <M>(h: Html.H<M>, x: number, y: number, w: number, hh: number, n: DiagramNode) =>
@@ -158,17 +158,15 @@ function flow<M>(h: Html.H<M>, d: DiagramSpec, w: number): Drawn<M> {
   return { svg: [markers(h), ...paths, ...boxes, ...labels], width: w, height: height + (wide ? 24 + 14 * belowBoxLanes : 4) };
 }
 
-function sequence<M>(h: Html.H<M>, d: DiagramSpec, w: number): Drawn<M> {
+function sequence<M>(h: Html.H<M>, d: DiagramSpec): Drawn<M> {
   const NH = 44, row = 36, top = NH + 24;
-  const need = d.nodes.map((n) => textWidth(n.label, NAME_PX) + 28);
-  const spare = Math.max(0, w - need.reduce((a, b) => a + b, 0)) / d.nodes.length;
   const lane = new Map<string, { x: number; w: number }>();
   let width = 0;
-  d.nodes.forEach((n, i) => {
-    const colW = need[i] + spare;
-    lane.set(n.id, { x: width + colW / 2, w: Math.max(need[i], Math.min(150, colW)) - 8 });
+  for (const n of d.nodes) {
+    const colW = textWidth(n.label, NAME_PX) + 28;
+    lane.set(n.id, { x: width + colW / 2, w: colW - 8 });
     width += colW;
-  });
+  }
   const lanes = d.nodes.flatMap((n) => {
     const { x, w: nw } = lane.get(n.id)!;
     return [box(h, x - nw / 2, 0, nw, NH, n), h.line.attrs({ x1: String(x), x2: String(x), y1: String(NH), y2: String(top + d.edges.length * row), stroke: "var(--border)" })];
