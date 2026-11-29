@@ -15,6 +15,10 @@
 //                            the site's explore.html, matrix.html and ![cap](query:…) embeds ask the same questions
 //   atlas reflexion          declared model vs actual dependencies: convergences, divergences, absences
 //                            [--level container|component] [--class divergence] [--evidence N] [--json]
+//   atlas diff [<base>..<head>]  what a change does to the architecture, with no agent: touched components,
+//                            new and removed dependencies, blast radius, new cycles, rules and divergences,
+//                            missing co-change partners -> facts/changes/<id>.json and build/changes/<id>.html
+//                            [--id ID] [--json]
 //   atlas flow <entry> [--to <thing>] [--via a,b] [--then e2,e3] [--max 12] [--tree] [--json] [--out file] [--force]
 //                            walkthrough skeleton from the call graph -> work/flows/<id>.json
 //
@@ -33,6 +37,8 @@ import { query } from "../lib/query.mjs";
 import { runRules } from "../lib/rules.mjs";
 import { exportModel, reflexionText, writeReflexion } from "../lib/reflexion.mjs";
 import { flow, writeFlow } from "../lib/flow.mjs";
+import { diff, diffText } from "../lib/diff.mjs";
+import { standalonePage } from "../lib/diff-site.mjs";
 
 const { pos, opts } = parseArgs(process.argv.slice(2));
 const cmd = pos.shift();
@@ -173,6 +179,18 @@ const commands = {
       console.log(r.text);
       console.log(`\nskeleton: ${path.relative(process.cwd(), writeFlow(atlas, r, opts))} (${r.walkthrough.steps.length} steps, ${r.boundaries.length} boundaries); write its text, then copy it to content/walkthroughs/${r.id}.json`);
     } catch (e) { die(e.message); }
+  },
+
+  diff() {
+    const atlas = loadAtlas();
+    let r;
+    try { r = diff(atlas, pos[0] ?? "HEAD~1..HEAD", { id: opts.id }); } catch (e) { die(e.message); }
+    const page = atlas.build("changes", `${r.id}.html`);
+    fs.mkdirSync(path.dirname(page), { recursive: true });
+    fs.writeFileSync(page, standalonePage(atlas, r));
+    if (opts.json) { process.stdout.write(JSON.stringify(r, null, 1) + "\n"); return; }
+    console.log(diffText(r));
+    console.log(`page: ${path.relative(process.cwd(), page)} (one file; \`atlas build\` also adds it to the site)`);
   },
 
   brief() {

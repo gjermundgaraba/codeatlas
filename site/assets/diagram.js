@@ -26,20 +26,23 @@
 		if (wide) {
 			const NW = Math.min(170, (w - GAP * (cols.length - 1)) / cols.length), step = cols.length > 1 ? (w - NW) / (cols.length - 1) : 0
 			const rows = Math.max(...cols.map((c) => c.length))
-			cols.forEach((c, i) => c.forEach((n, j) => (pos[n.id] = { x: i * step, y: j * (NH + gapY) + ((rows - c.length) * (NH + gapY)) / 2, w: NW })))
+			cols.forEach((c, i) => c.forEach((n, j) => (pos[n.id] = { col: i, x: i * step, y: j * (NH + gapY) + ((rows - c.length) * (NH + gapY)) / 2, w: NW })))
 			height = rows * (NH + gapY) - gapY
 		} else {
 			let y = 0
 			cols.forEach((c) => { const NW = (w - 12 * (c.length - 1)) / c.length; c.forEach((n, j) => (pos[n.id] = { x: j * (NW + 12), y, w: NW })); y += NH + 48 })
 			height = y - 48
 		}
-		let s = marker, labels = ''
+		let s = marker, labels = '', lanes = 0
+		const bottom = height
 		for (const e of d.edges) {
 			const a = pos[e.from], b = pos[e.to]
 			let path, lx, ly
 			if (wide) {
 				const ay = a.y + NH / 2, by = b.y + NH / 2, ax = a.x + a.w, bx = b.x - 2
-				if (b.x > a.x) { const mx = (ax + bx) / 2; path = `M${ax},${ay}H${mx}V${by}H${bx}`; lx = mx; ly = Math.min(ay, by) - 6 }
+				// An edge that skips a column, or runs backward, goes around below every box so it never crosses one.
+				if (b.col !== a.col + 1) { const lane = lanes++, yy = bottom + 16 + 14 * lane, g1 = ax + 12 + 6 * lane, g2 = b.x - 12 - 6 * lane; path = `M${ax},${ay}H${g1}V${yy}H${g2}V${by}H${bx}`; lx = (g1 + g2) / 2; ly = yy - 4 }
+				else if (b.x > a.x) { const mx = (ax + bx) / 2; path = `M${ax},${ay}H${mx}V${by}H${bx}`; lx = mx; ly = Math.min(ay, by) - 6 }
 				else { const yy = Math.max(a.y, b.y) + NH + 14; path = `M${a.x + a.w / 2},${a.y + NH}V${yy}H${b.x + b.w / 2}V${b.y + NH + 2}`; lx = (a.x + b.x + b.w) / 2; ly = yy - 4 }
 			} else {
 				const ax = a.x + a.w / 2, bx = b.x + b.w / 2
@@ -51,7 +54,7 @@
 			if (e.label) labels += cite(e.k, `<text x="${lx}" y="${ly}" class="dg-e" text-anchor="${wide ? 'middle' : !wide && b.y <= a.y ? 'end' : 'start'}">${esc(e.label)}</text>`)
 		}
 		for (const n of d.nodes) s += box(pos[n.id].x, pos[n.id].y, pos[n.id].w, NH, n)
-		return { svg: s + labels, height: height + (wide ? 24 : 4) }
+		return { svg: s + labels, height: height + (wide ? 24 + 14 * lanes : 4) }
 	}
 
 	function sequence(d, w) {

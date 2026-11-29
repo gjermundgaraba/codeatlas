@@ -1,7 +1,7 @@
-# Example GitHub Actions workflow for a repository that keeps its atlas next to the code, with
-# codeatlas vendored at tools/codeatlas and the atlas at docs/atlas (atlas.json "target": "../..").
-# On every pull request it checks the atlas still verifies at the pinned commit, and reports how
-# many claims the pull request makes stale. Rebuilding the content stays an agent's job.
+# Example GitHub Actions workflow for a repository that keeps codeatlas vendored at tools/codeatlas.
+# On every pull request it draws the change (`atlas diff`, no agent and no prior atlas needed) and uploads
+# the page as an artifact. When the repository also keeps a checked atlas at docs/atlas (atlas.json
+# "target": "../.."), it checks that atlas still verifies and lists the claims the pull request edits.
 name: atlas
 on: pull_request
 jobs:
@@ -15,11 +15,17 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --prefix tools/codeatlas
+      - name: Draw the change
+        run: |
+          node tools/codeatlas/bin/atlas.mjs init . --out "$RUNNER_TEMP/atlas"
+          cd "$RUNNER_TEMP/atlas"
+          node "$GITHUB_WORKSPACE/tools/codeatlas/bin/atlas.mjs" diff "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}" --id pr-${{ github.event.number }} | tee diff.txt
+          { echo '```'; cat diff.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atlas-change
+          path: ${{ runner.temp }}/atlas/build/changes/
       - name: Check the atlas at its pinned commit
+        if: hashFiles('docs/atlas/atlas.json') != ''
         working-directory: docs/atlas
         run: node ../../tools/codeatlas/bin/atlas.mjs check
-      - name: Claims made stale by this pull request
-        working-directory: docs/atlas
-        run: |
-          node ../../tools/codeatlas/bin/atlas.mjs refresh HEAD | tee refresh.txt
-          echo '```' >> "$GITHUB_STEP_SUMMARY"; cat refresh.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"

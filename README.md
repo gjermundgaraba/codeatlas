@@ -13,6 +13,7 @@ It combines six experiments run on one real TypeScript monorepo; `skills/codebas
 - **The CLI answers structural questions** (`atlas query path|who-provides|uses|blast|why|cycles|entries|map|matrix`), for agents (`--json`) and people. The site asks the same questions in the browser with the same code (`lib/query-core.mjs`): an Explore page, a dependency matrix ordered by layers (upward dependencies and cycles stand out), and `query:` embeds that pin one answer in a page.
 - **The CLI checks the model against the code** (`atlas reflexion`): a reflexion model that sorts every arrow between components and containers into convergence, divergence or absence, with the `file:line` evidence behind it, shown on the site's "Declared vs actual" page and as `atlas check` warnings.
 - **The CLI derives flow skeletons** (`atlas flow <entry> [--to <thing>]`): call sites from the TypeScript compiler (Effect services resolved to their layers) or Python's ast become a walkthrough with checked code ranges, marking queues, callbacks and runtime dispatch it cannot cross; an agent writes only the text.
+- **The CLI describes code changes** (`atlas diff <base>..<head>`), with no agent and no analysis run first: it analyses both commits in temporary clones and draws the architecture delta (the components the change touches, their neighbors, and the dependencies it adds or removes, each arrow opening its import line), the blast radius up to entry points, and the risks: new cycles, newly broken rules, new dependencies the model does not declare, files changed without their usual co-change partners, and atlas claims whose lines it edits. Files come in review order, the components others depend on first, with their hunks. It writes `build/changes/<id>.html` as one self-contained file, and `atlas build` adds the page to the site.
 - **The CLI tracks drift** (`atlas refresh`): which claims still hold, only moved, or went stale after new commits.
 
 ## Quick start
@@ -44,7 +45,8 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 - `lib/site.mjs`, `site/assets/`: the static site, including the walkthrough player and the embedded LikeC4 viewer.
 - `skills/codebase-atlas/`: the skill (`SKILL.md`) and the stage briefs (`briefs/*.md`). `.agents/skills/codebase-atlas` links to it so agents working in this directory find it.
 - `templates/walkthrough.example.json`: the walkthrough schema by example.
-- `examples/atlas-ci.yml`: a CI job that keeps an atlas honest as the target changes.
+- `lib/diff.mjs`, `lib/diff-site.mjs`: `atlas diff` and its page.
+- `examples/atlas-ci.yml`: a CI job that publishes the change page for each pull request and keeps an atlas honest as the target changes.
 
 ## Content conventions
 
