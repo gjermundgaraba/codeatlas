@@ -34,23 +34,23 @@ The CLI does everything that can be computed; agents do only what needs judgment
 
 ## Pipeline
 
-Run the stages in this order. Each stage's brief (`atlas brief <stage>`) is complete enough to hand to a subagent as its whole prompt; run independent work in parallel subagents where the stage says so, and run `atlas check` after each stage before starting the next.
+The atlas is for people, and people read pictures faster than prose: every stage produces diagrams first and text only to caption them. Run the stages in this order. Each stage's brief (`atlas brief <stage>`) is complete enough to hand to a subagent as its whole prompt; run independent work in parallel subagents where the stage says so, and run `atlas check` after each stage before starting the next.
 
 1. **Setup**: `atlas init`, then `atlas analyze`. Read `facts/SUMMARY.md` and `facts/repo-map.md` yourself before briefing anyone.
-2. **Calibrate** (`brief calibrate`, you or one subagent): writes `work/plan.md` with the reader, the questions the atlas must answer, the page plan (wiki slugs per module group and their dependency order), the 2–3 flows to walk through, and the container/component rules. Copy the rules into `atlas.json` under `model`, then run `atlas analyze` again so the generated components follow them.
-3. **Model** (`brief model`, one subagent): hand-owned `content/model/system.c4`, `deployment.c4` and `views.c4` on top of the generated components. Every element and relation needs `metadata { source '…' evidence '…' }`.
-   **Rules** (`brief rules`, one subagent, in parallel with the model): 8–15 architecture invariants in `content/rules.md`, proposed from the repository's guidance and linter configs, kept only if the graph confirms them or their violations are recorded as known exceptions.
-   Then **Reflexion** (`brief reflexion`, one subagent): reads `atlas reflexion`, declares the intended relations the docs state in a hand-owned `.c4` file, binds external elements, and sorts each divergence and absence into drift or a model gap.
-4. **Wiki** (`brief mapper`, one subagent per page or small group of pages): run them in waves following the dependency order from the plan, so later pages link to earlier ones instead of re-explaining. Pages go in `content/pages/wiki/`.
-5. **Guide** (`brief guide`, one subagent, after the wiki): `content/pages/guide.md`, the short matklad-style ARCHITECTURE.md, plus at least 3 diagrams: checked `content/views/<name>.json` flow and sequence diagrams (every edge cites its line) or inline LikeC4 views.
-6. **Walkthroughs** (`brief walkthrough`, one subagent per flow, in parallel with the guide): `content/walkthroughs/<id>.json`, each started from `atlas flow` output where call facts exist.
-7. **Agent files** (`brief agent-files`, one subagent): minimal `AGENTS.md` drafts under `content/agent-files/`, and optionally their small eval (`brief eval-agent-files`).
-8. **Verify** (`brief verifier`, one or more subagents with a sample of claims each, never the writers): audits into `content/audits/<name>.jsonl`. Fix each claim audited wrong, then mark the row `"fixed": true`; a fixed row whose claim text changed no longer needs to match a claim.
-   Optionally, measure whether the wiki helps an agent find the files a change touches (`brief eval-localization`).
-9. **Build and show**: `atlas build`, serve `build/site/`, inspect home, one wiki page with a citation popover, one walkthrough, the model viewer and the facts page in a browser.
-10. **Refresh** when the target moves: `atlas refresh --relink`, then send each stale claim's page to a mapper with the stale list, and re-audit what changed.
+2. **Calibrate** (`brief calibrate`, you or one subagent): writes `work/plan.md` with the reader, the questions the atlas must answer, the 2–3 flows to walk through, and the container/component rules. Copy the rules into `atlas.json` under `model`, then run `atlas analyze` again so the generated components follow them. Skip the wiki page plan unless the wiki stage below was asked for.
+3. **Architecture**, three subagents in parallel: **Model** (`brief model`): hand-owned `content/model/system.c4`, `deployment.c4` and `views.c4` on top of the generated components, including one LikeC4 `dynamic` view per planned flow; every element and relation needs `metadata { source '…' evidence '…' }`. **Rules** (`brief rules`): 8–15 architecture invariants in `content/rules.md`, kept only if the graph confirms them or their violations are recorded as known exceptions. Then **Reflexion** (`brief reflexion`, after the model): declares the intended relations the docs state and sorts each divergence and absence into drift or a model gap.
+4. **Flows and guide**, in parallel: **Walkthroughs** (`brief walkthrough`, one subagent per flow): `content/walkthroughs/<id>.json`, each started from `atlas flow` output where call facts exist. **Guide** (`brief guide`, one subagent): `content/pages/guide.md`, short enough to read in ten minutes and built around at least 3 diagrams: checked `content/views/<name>.json` flow and sequence diagrams (every edge cites its line) or inline LikeC4 views. `atlas check` enforces the diagram minimum and fails a `model:` embed that names no view.
+5. **Verify** (`brief verifier`, one subagent, never a writer): a sample of about 50 claims from the guide, the walkthroughs and the diagram edges, audited into `content/audits/<name>.jsonl`. Fix each claim audited wrong, then mark the row `"fixed": true`; a fixed row whose claim text changed no longer needs to match a claim.
+6. **Build and show**: `atlas build`, serve `build/site/`, and look at the home page (the containers and flow views drawn inline), the guide with a citation popover, and one walkthrough in a browser.
 
-Stages 3–7 may be skipped or reordered for a smaller request; the site renders whatever exists. For a first look in under half an hour, run `brief quick` instead of stages 2–8, and say in the result that it is unverified.
+Only when asked:
+
+- **Wiki** (`brief mapper`, one subagent per page or small group, in waves following the dependency order the plan gives): `content/pages/wiki/`. A grounded wiki is good orientation but takes most of a full run's time and is read, not seen; the experiments below found it did not help an agent find the files a change touches.
+- **Agent files** (`brief agent-files`) and the evals (`brief eval-agent-files`, `brief eval-localization`).
+- **Code changes**: `atlas diff <base>..<head>` needs no stage at all. Run it whenever someone asks what a change or pull request does.
+- **Refresh** when the target moves: `atlas refresh --relink`, then send each stale claim's page back to its writer with the stale list, and re-audit what changed.
+
+For a first look in under half an hour, run `brief quick` instead of stages 2–5, and say in the result that it is unverified.
 
 ## What the experiments behind this pipeline showed
 

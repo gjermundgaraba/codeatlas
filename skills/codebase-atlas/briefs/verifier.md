@@ -6,7 +6,7 @@ Work read-only on the target and on `content/pages`. Write only your audit file.
 
 ## Sample
 
-Your claims are given at the end of this brief, or take them from `{{ATLAS}}/build/claims.jsonl` (run `node <codeatlas>/bin/atlas.mjs check` first if it is missing): a random sample of 40–60 rows across all pages, plus every claim in the guide and every model relation between containers. Each row has `id`, `key`, `page`, `claim` and `evidence` (paths and line ranges).
+Your claims are given at the end of this brief, or take them from `{{ATLAS}}/build/claims.jsonl` (run `node <codeatlas>/bin/atlas.mjs check` first if it is missing): about 50 rows: every claim in the guide and every model relation between containers, then a random sample of walkthrough steps and diagram edges to make up the rest. Each row has `id`, `key`, `page`, `claim` and `evidence` (paths and line ranges).
 
 ## For each claim
 

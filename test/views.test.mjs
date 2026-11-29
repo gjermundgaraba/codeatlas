@@ -65,3 +65,19 @@ test("a model view over the size budget fails check", () => {
   assert.match(f.atlas("check").out, /model view crowd: 2[0-9] elements and 0 relations; keep a view to 20 elements/);
   fs.rmSync(path.join(f.dir, "content/model/crowd.c4"));
 });
+
+test("the guide needs at least three diagrams, and a model: embed must name a view", () => {
+  f.write("content/views/guide-order.json", diagram([{ from: "api", to: "store", label: "calls", evidence: "packages/api/src/server.ts#L5" }]));
+  const guide = "content/pages/guide.md";
+  const intro = "# Guide\n\nThe API hands each order to the store and returns its id. ⟦packages/api/src/server.ts#L3-L6⟧\n\n![Order flow](view:guide-order)\n";
+  f.write(guide, `${intro}\n![System context](model:context)\n\n![Containers](model:containers)\n`);
+  const ok = f.atlas("check");
+  assert.equal(ok.code, 0, ok.out);
+
+  f.write(guide, `${intro}\n![Lost](model:nosuch)\n`);
+  const r = f.atlas("check");
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /guide: 2 diagrams; embed at least 3/);
+  assert.match(r.out, /guide: model:nosuch is not a view in content\/model/);
+  fs.rmSync(path.join(f.dir, guide));
+});

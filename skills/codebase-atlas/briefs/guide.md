@@ -1,12 +1,12 @@
 # Guide brief: the architecture guide
 
-You are writing `{{ATLAS}}/content/pages/guide.md`, the one page a reader opens first to understand the repository at {{TARGET}}. The reader is {{READER}}. Follow the style of matklad's ARCHITECTURE.md: a short bird's-eye view, then a codemap that says where things live, then the cross-cutting rules. The reader should get the shape of the system from the diagrams before reading any paragraph: the guide embeds at least 3 diagrams (`view:` or `model:`), and every section that explains how something moves gets one. It names files and symbols so the reader can search for them, and it stays short enough to read in 15 minutes (1,500–3,000 words), because it should change rarely.
+You are writing `{{ATLAS}}/content/pages/guide.md`, the one page a reader opens first to understand the repository at {{TARGET}}. The reader is {{READER}}. Follow the style of matklad's ARCHITECTURE.md: a short bird's-eye view, then a codemap that says where things live, then the cross-cutting rules. The reader should get the shape of the system from the diagrams before reading any paragraph: the guide embeds at least 3 diagrams (`view:` or `model:`), and every section that explains how something moves gets one. It names files and symbols so the reader can search for them, and it stays short enough to read in 10 minutes, because it should change rarely.
 
 Work read-only on the target. Write only `guide.md` and the diagrams you embed, as `{{ATLAS}}/content/views/<name>.json`.
 
 ## Inputs
 
-`{{ATLAS}}/work/plan.md` (reader questions, flows, views), `{{ATLAS}}/facts/SUMMARY.md`, the wiki pages in `{{ATLAS}}/content/pages/wiki/`, and the model views in `{{ATLAS}}/content/model/views.c4`. Use the wiki to find where things are, then open the code yourself: every claim you write is checked again.
+`{{ATLAS}}/work/plan.md` (reader questions, flows, views), `{{ATLAS}}/facts/SUMMARY.md`, the wiki pages in `{{ATLAS}}/content/pages/wiki/` when they exist, and the model views in `{{ATLAS}}/content/model/views.c4`. Use `atlas query` and the wiki, if there is one, to find where things are, then open the code yourself: every claim you write is checked again.
 
 ## Page shape
 
@@ -23,7 +23,7 @@ summary: <one line for the home page card>
 
 1. One paragraph: what the system is, in plain words.
 2. `## Bird's-eye view`: how a request or event moves through the system, in 2–4 paragraphs, with one embedded containers view and one checked flow diagram of the main request or event path.
-3. `## Codemap`: one bullet per top-level area, bold path first, saying what it owns and naming its key symbols. Link the area's wiki page with `[[wiki/<slug>]]`.
+3. `## Codemap`: one bullet per top-level area, bold path first, saying what it owns and naming its key symbols. Link the area's wiki page with `[[wiki/<slug>]]` when one exists.
 4. `## Flows`: one short subsection per planned flow, each embedding a checked `sequence` diagram (or the flow's LikeC4 dynamic view) and linking its walkthrough.
 5. `## Cross-cutting concerns`: invariants, error handling, persistence, testing, deployment: the rules a change must respect.
 6. `## Glossary`: the domain words a newcomer will meet, one line each.
@@ -53,4 +53,4 @@ A diagram is a JSON file `content/views/<name>.json` that the site draws inline 
 
 ## Done when
 
-`node <codeatlas>/bin/atlas.mjs build` from {{ATLAS}} prints no problems, the guide embeds at least 3 diagrams, and you have opened the built `guide.html` and checked that every diagram draws and its arrows open the cited lines. Your final message lists the reader questions from the plan that the guide answers and those it leaves to the wiki.
+`node <codeatlas>/bin/atlas.mjs build` from {{ATLAS}} prints no problems, the guide embeds at least 3 diagrams, and you have opened the built `guide.html` and checked that every diagram draws and its arrows open the cited lines. Your final message lists the reader questions from the plan that the guide answers and those it leaves to the walkthroughs or the model views.
