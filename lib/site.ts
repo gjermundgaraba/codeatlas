@@ -17,7 +17,6 @@ import { CHANGE_CSS, changePage } from "./diff-site.ts";
 import { siteScript } from "./site-script.ts";
 
 const MAX_LINES = 160;
-const MIN_VIEW_SCALE = 0.5;
 
 type Span = [number, number];
 interface WtSource { id: string; label: string; sub?: string; path: string; lines: Span[]; text: string; out?: string; boundary?: { kind: string; note: string } }
@@ -98,7 +97,7 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
     const v = modelViews.find((v) => v.id === id);
     const open = viewerOk ? ` <a href="${up}${viewerHref(id)}">Open in the viewer</a>` : "";
     if (!inlineOk) return `<div class="cards"><a class="card" href="${up}${viewerHref(id)}"><span class="t">${esc(caption || v?.title || id)}</span><span class="s">${esc(v?.description || "Open in the interactive model viewer")}</span></a></div>`;
-    return `<figure class="model-view"${v?.width ? ` style="max-width:${Math.ceil(v.width)}px"` : ""}><div class="scroll"><likec4-view view-id="${esc(id)}" browser="true"${v?.width ? ` style="min-width:${Math.ceil(v.width * MIN_VIEW_SCALE)}px"` : ""}></likec4-view></div><figcaption class="ui-caption">${esc(caption || v?.title || id)}.${open}</figcaption></figure>`;
+    return `<figure class="model-view"${v?.width ? ` style="max-width:${Math.ceil(v.width)}px"` : ""}><likec4-view view-id="${esc(id)}" browser="true"></likec4-view><figcaption class="ui-caption">${esc(caption || v?.title || id)}.${open}</figcaption></figure>`;
   };
 
   const nav: NavItem[] = [];
