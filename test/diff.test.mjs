@@ -64,3 +64,11 @@ test("a narration's citations resolve at the change's head, and a chapter naming
   const d = f.atlas("diff", "HEAD~1..HEAD", "--id", "audit");
   assert.equal(d.code, 0, d.out);
 });
+
+test("reviews a change whose component imports one the change leaves alone", () => {
+  fs.writeFileSync(path.join(f.repo, "packages/api/src/server.ts"), 'import { saveOrder } from "../../store/src/orders.js";\n\nexport function handleRequest(body: string) {\n  return saveOrder(JSON.parse(body));\n}\n');
+  f.git("commit", "-qam", "Inline the parsed order");
+  const d = f.atlas("diff", "HEAD~1..HEAD", "--id", "api", "--json");
+  assert.equal(d.code, 0, d.out);
+  assert.deepEqual(JSON.parse(d.out).review.map((g) => g.component), ["api.src"]);
+});
