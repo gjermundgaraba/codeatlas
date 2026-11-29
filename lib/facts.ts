@@ -26,7 +26,7 @@ export interface FileRecord {
 /** facts/files.json */
 export type Files = Record<string, FileRecord>;
 /** facts/edges.json */
-export interface FileEdge { from: string; to: string; weight: number; names: string[]; typeOnly?: true }
+export interface FileEdge { from: string; to: string; weight: number; names: string[]; typeOnly?: true | undefined }
 
 export interface Decl extends Def { file: string }
 export interface Ref { from: string; to: string; kind: "type" | "value"; count: number; line: number }

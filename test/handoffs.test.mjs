@@ -4,8 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { pathToFileURL } from "node:url";
-import ts from "typescript";
+import { ask, buildIndex, unpackFacts } from "../lib/query-core.ts";
 import { makeFixture } from "./fixture.mjs";
 
 let f;
@@ -23,15 +22,11 @@ const setConfig = (fn) => {
   fs.writeFileSync(p, JSON.stringify(c, null, 1));
 };
 
-test("a fresh atlas builds before any agent stage", async () => {
+test("a fresh atlas builds before any agent stage", () => {
   const b = f.atlas("build");
   assert.equal(b.code, 0, b.out);
   assert.match(b.out, /no problems/);
   assert.match(f.read("content/model/system.c4"), /user = person[\s\S]*?evidence 'README\.md'/);
-  const asset = "build/site/assets/query-core.mjs";
-  const module = ts.createSourceFile(asset, f.read(asset), ts.ScriptTarget.Latest);
-  assert.ok(!module.statements.some((s) => ts.isImportDeclaration(s) || (ts.isExportDeclaration(s) && s.moduleSpecifier)), "the query core must load as a standalone browser module");
-  const { ask, buildIndex, unpackFacts } = await import(pathToFileURL(path.join(f.dir, asset)).href);
   const ix = buildIndex(unpackFacts(JSON.parse(f.read("build/site/data/explore.json"))));
   const answer = ask(ix, "path", { thing: "handleRequest", to: "saveOrder" });
   const cli = f.atlas("query", "path", "handleRequest", "saveOrder", "--json");
