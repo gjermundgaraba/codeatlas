@@ -7,10 +7,9 @@ import { makeFixture } from "./fixture.mjs";
 let f, r, out;
 before(() => {
   f = makeFixture();
-  const w = (p, t) => { fs.mkdirSync(path.dirname(path.join(f.repo, p)), { recursive: true }); fs.writeFileSync(path.join(f.repo, p), t); };
-  w("packages/audit/package.json", JSON.stringify({ name: "@shop/audit" }));
-  w("packages/audit/src/log.ts", "export function record(event: string) {\n  console.log(event);\n}\n");
-  w("packages/store/src/orders.ts", 'import { db } from "./db.js";\nimport { record } from "../../audit/src/log.js";\n\nexport function saveOrder(order: { id: string }) {\n  db.push(order);\n  record("saved " + order.id);\n  return order.id;\n}\n\nexport function countOrders() {\n  return db.length;\n}\n');
+  f.writeRepo("packages/audit/package.json", JSON.stringify({ name: "@shop/audit" }));
+  f.writeRepo("packages/audit/src/log.ts", "export function record(event: string) {\n  console.log(event);\n}\n");
+  f.writeRepo("packages/store/src/orders.ts", 'import { db } from "./db.js";\nimport { record } from "../../audit/src/log.js";\n\nexport function saveOrder(order: { id: string }) {\n  db.push(order);\n  record("saved " + order.id);\n  return order.id;\n}\n\nexport function countOrders() {\n  return db.length;\n}\n');
   fs.rmSync(path.join(f.repo, "packages/api/src/health.ts"));
   f.git("add", "-A");
   f.git("commit", "-qm", "Audit every saved order");
