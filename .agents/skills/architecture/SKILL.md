@@ -25,13 +25,13 @@ Put **judgement, guidance, and multi-step phases** in the `codebase-atlas` skill
 
 Build core modules around general, composable primitives rather than baking narrow use-case rules, fallbacks, or hardcoded conventions into lower layers, such as one target repository's layout or framework.
 
-- **One capability per module:** Reject god modules and grab-bag dependency objects that bundle unrelated concerns together. When a module or function pulls in many unrelated dependencies, split its responsibilities or move the wiring to the composition root, the command that composes them.
+- **One capability per module:** Reject god modules and grab-bag dependency objects that bundle unrelated concerns together. When a module or function pulls in many unrelated dependencies, split its responsibilities or move the wiring to the command that composes them.
 - **No special handling for unlikely corner cases:** When a clean, simple design has a harmless outcome on a rare input or edge case, accept that outcome. Do not add branches, extra state, fallbacks, comments, or tests to guard against it unless the failure breaches a hard boundary (a check that lets an unverified atlas pass, lost or corrupted atlas content, or a rule in `AGENTS.md`).
 - **Delete instead of wrapping:** Keep no compatibility shims, dead hooks left "for later", or fallback branches "just in case". Every wrapper around a third-party library must earn its indirection over calling it directly.
 
 ## Structural standards
 
-- **Explicit state models:** Prefer discriminated/tagged unions over empty-string sentinels, ambiguous nullable combinations, or parallel booleans that must stay in sync.
-- **Separate typed storage for distinct domain entities:** An atlas's storage is its files. Give each kind of atlas file (each facts file, walkthroughs, views, changes, audits, `atlas.json`) its own typed shape so its invariants are explicit, and share pure helper functions rather than folding unrelated kinds into one generic shape. Content agents write is still judged by `atlas check`, whose problems are the contract.
-- **One owner and one cache per fact:** Compute a fact or rule in one place and derive the rest from it, as `citationGroups` in `lib/content.mjs` serves both `check` and the site. Avoid a second copy in another module, file or in-memory map that can drift, and read a fact once per command instead of keeping layers that each cache it.
+- **Explicit state models:** Prefer tagged unions (an object with a `kind`) over empty-string sentinels, ambiguous nullable combinations, or parallel booleans that must stay in sync.
+- **Separate types for distinct kinds of atlas file:** Give each kind of atlas file its own type and share pure helper functions, rather than folding unrelated kinds into one generic shape. Content agents write is judged by `atlas check`; do not add a second validator for it.
+- **One owner and one cache per fact:** Compute a fact or rule in one place and derive the rest from it, as `citationGroups` in `lib/content.mjs` serves both `check` and the site. Avoid a second copy in another module or file that can drift, and keep one cache per lookup (such as `git show` at a revision) instead of layers that each keep their own.
 - **One execution model to the boundary:** Keep domain logic in one execution model all the way to true foreign boundaries (the TypeScript compiler API, marked, the likec4 CLI, the DOM). Avoid Effect-to-Promise-to-Effect round-trips within our own code, which lose typed errors and obscure control flow.
