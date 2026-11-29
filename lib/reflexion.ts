@@ -43,8 +43,9 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
 
   const keyOf = (f: string) => (owner[f] && !files[f]?.test ? `system.${owner[f]}` : null);
   const code = new Set(Object.values(owner).flatMap((k) => [`system.${k}`, `system.${k.split(".")[0]}`]));
-  const binds = (cfg.bind ?? []).map((b) => ({ element: b.element, imports: (b.imports ?? []).map((r) => new RegExp(r)), services: (b.services ?? []).map((r) => new RegExp(r)) }));
-  const bound = new Set(binds.map((b) => b.element));
+  const binds = (cfg.bind ?? []).map((b) => ({ element: b.element, imports: b.imports.map((r) => new RegExp(r)) }));
+  const serviceElement = new Map(Object.entries(config.model?.externals ?? {}).flatMap(([name, x]) => (x && x.element ? [[name, x.element]] : [])));
+  const bound = new Set([...binds.map((b) => b.element), ...serviceElement.values()]);
   const lift = (k: string) => (code.has(k) ? k.split(".").slice(0, 2).join(".") : k);
   const covers = (anc: string, k: string) => k === anc || k.startsWith(anc + ".");
   const checkable = (e: string) => bound.has(e) || [...code].some((k) => covers(e, k));
@@ -76,7 +77,7 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
       const a = keyOf(u.file);
       if (u.to.startsWith("external:")) {
         const name = u.to.slice(9);
-        for (const b of binds) if (b.services.some((re) => re.test(name))) add(a, b.element, { kind: "external-service", file: u.file, line: u.line, detail: `yields ${name}` });
+        add(a, serviceElement.get(name) ?? null, { kind: "external-service", file: u.file, line: u.line, detail: `yields ${name}` });
         continue;
       }
       for (const p of providers.get(u.to) ?? []) {
@@ -99,7 +100,7 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     if (d.from !== from || d.to !== to) d.declaredAs = `${from} -> ${to}`;
     if (d.from === d.to) { unchecked.push({ ...d, from, to, reason: `both ends are inside ${d.from}` }); continue; }
     const bad = [d.from, d.to].filter((e) => !checkable(e));
-    if (bad.length) unchecked.push({ ...d, from, to, reason: `${bad.join(" and ")} ${bad.length > 1 ? "are" : "is"} neither mapped to code nor bound in reflexion.bind` });
+    if (bad.length) unchecked.push({ ...d, from, to, reason: `${bad.join(" and ")} ${bad.length > 1 ? "are" : "is"} neither mapped to code nor bound in reflexion.bind or model.externals` });
     else declared.push(d);
   }
 

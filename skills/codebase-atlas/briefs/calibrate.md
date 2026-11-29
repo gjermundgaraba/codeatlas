@@ -32,10 +32,10 @@ Write the containers and components as rules, then run `node <codeatlas>/bin/atl
 
 `paths` entries are regular expressions matched against repo-relative paths; the first matching component wins, so put narrow rules before broad ones.
 
-If `facts/units.json` exists (a framework adapter, such as Effect, found services, layers and entry points), also decide whether components should come from those units. Add `"componentsFrom": "units"` to `model` when the code declares its parts as services: each service then becomes a component with the layers that provide it and the helpers only they use, nested inside the folder component it lives in, and its edges come from what each provider requires instead of from imports. Keep the folder rules either way; they become the grouping level, and code without units keeps its import edges. Map each external platform service the units require (`units.json` `externals`) onto a hand-owned element, or drop context services that are not systems:
+If `facts/units.json` exists (a framework adapter, such as Effect, found services, layers and entry points), also decide whether components should come from those units. Add `"componentsFrom": "units"` to `model` when the code declares its parts as services: each service then becomes a component with the layers that provide it and the helpers only they use, nested inside the folder component it lives in, and its edges come from what each provider requires instead of from imports. Keep the folder rules either way; they become the grouping level, and code without units keeps its import edges. Map each external platform service the units require (`units.json` `externals`) onto a hand-owned element (`element`), name the external element it generates (`title`), or drop context services that are not systems (`false`), with `externals` in `model`:
 
 ```json
-"units": { "externals": { "SqlClient.SqlClient": { "element": "system.appDb" }, "Metrics.Registry": false } }
+"model": { "componentsFrom": "units", "externals": { "SqlClient.SqlClient": { "element": "system.appDb" }, "Metrics.Registry": false } }
 ```
 
 Say in the plan which mode you chose and why.

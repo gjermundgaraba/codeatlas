@@ -7,11 +7,14 @@ You are reviewing how the architecture model of the repository at {{TARGET}} mat
 `atlas reflexion` compares the declared architecture with the dependencies the code has (a reflexion model, Murphy and Notkin):
 
 - Declared: the hand-owned relations in `content/model/*.c4`. `components.generated.c4` is written from the import graph by `atlas analyze`, so its relations are what the code has, not declarations.
-- Mapping: files belong to containers and components by `atlas.json` `model.containers` and `model.components`. An element outside the code, such as an external system or a store, can be bound to the external packages the code imports or the external Effect services it yields, in `atlas.json`:
+- Mapping: files belong to containers and components by `atlas.json` `model.containers` and `model.components`. An element outside the code, such as an external system or a store, can be bound to the external packages the code imports, or to the external Effect services it yields (`units.json` `externals`), in `atlas.json`:
 
   ```json
-  "reflexion": { "bind": [{ "element": "paymentsApi", "imports": ["^stripe$"] }, { "element": "system.ordersDb", "services": ["^SqlClient\\."] }] }
+  "reflexion": { "bind": [{ "element": "paymentsApi", "imports": ["^stripe$"] }] },
+  "model": { "externals": { "SqlClient.SqlClient": { "element": "system.ordersDb" } } }
   ```
+
+  `model.externals` is the same map the generated model draws its edges to these services from, so set each service once there.
 
 - Actual: file imports, declaration references and, for Effect code, services: code that yields a service depends on the layer that provides it, even when no import connects them.
 
