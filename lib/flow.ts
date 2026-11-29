@@ -98,8 +98,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
 
   let visited = new Set<string>();
   let budget = 0;
-  const dir = (f: string) => path.posix.dirname(f);
-  const nearness = (file: string) => { let n = 0; for (const v of visited) if (dir(scopeOf(v)?.file ?? "") === dir(file)) n++; return n; };
+  const nearness = (file: string) => { let n = 0; for (const v of visited) if (path.posix.dirname(scopeOf(v)?.file ?? "") === path.posix.dirname(file)) n++; return n; };
   const nearest = (ids: string[], from: TraceNode) => {
     const passed = (id: string) => { for (let p: TraceNode | undefined = from; p; p = p.parent) if (id.startsWith(p.scope + ".")) return true; return false; };
     return ids.map((id, i) => ({ id, i, passed: passed(id), n: nearness(scopeOf(id)?.file ?? "") })).sort((a, b) => +b.passed - +a.passed || b.n - a.n || a.i - b.i)[0];
@@ -157,6 +156,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const walkNodes = (n: TraceNode, f: (n: TraceNode) => void): void => { f(n); n.kids.forEach((k) => walkNodes(k, f)); };
   const trace = (scope: string, via: Via, range: Span | undefined, entry: Entry | undefined) => { budget = 800; const r = visit(scope, via, 0, range); r.entry = entry; return r; };
 
+  const byReader = (x: Reader, y: Reader) => (leadsToVia.get(y.e.unit) ?? 0) - (leadsToVia.get(x.e.unit) ?? 0) || +(x.e.kind === "background") - +(y.e.kind === "background") || x.hops - y.hops || nearness(y.e.file) - nearness(x.e.file);
   const annotateQueues = (root: TraceNode) => walkNodes(root, (n) => {
     for (const st of [...n.stops]) {
       if (st.kind !== "store" || !st.tables?.writes.length) continue;
@@ -164,7 +164,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
         const readers = sites.filter((s) => s.via === "sql" && s.from === t && !visited.has(s.scope) && !/migrat/i.test(s.scope))
           .flatMap((s) => entriesReaching(s.scope).filter(({ e }) => e.unit !== root.scope && ["worker", "process", "background"].includes(e.kind)).map(({ e, hops }) => ({ e, hops, at: `${s.file}:${s.line}` })))
           .filter((r, i, a) => a.findIndex((x) => x.e.unit === r.e.unit) === i)
-          .sort((x, y) => (leadsToVia.get(y.e.unit) ?? 0) - (leadsToVia.get(x.e.unit) ?? 0) || +(x.e.kind === "background") - +(y.e.kind === "background") || x.hops - y.hops || nearness(y.e.file) - nearness(x.e.file));
+          .sort(byReader);
         if (readers.length) n.stops.push({ kind: "queue", table: t, site: st.site, readers, note: `writes table \`${t}\`, which ${readers.slice(0, 3).map((r) => `${r.e.kind} ${r.e.label} (reads at ${r.at})`).join(", ")} picks up later; static tracing cannot follow the row, so the flow continues at the reader` });
       }
     }
@@ -187,7 +187,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     if (toTarget && reached(seg)) break;
     const queues: { n: TraceNode; st: Stop }[] = [];
     walkNodes(seg, (n) => { for (const st of n.stops) if (st.kind === "queue" && !crossed.has(st.table!)) queues.push({ n, st }); });
-    queues.sort((a, b) => +throughVia(b.n) - +throughVia(a.n) || +(a.st.readers![0].e.kind === "background") - +(b.st.readers![0].e.kind === "background") || a.st.readers![0].hops - b.st.readers![0].hops);
+    queues.sort((a, b) => +throughVia(b.n) - +throughVia(a.n) || byReader(a.st.readers![0], b.st.readers![0]));
     const tries = queues.flatMap((q) => q.st.readers!.filter((r) => !guided || leadsToVia.has(r.e.unit)).map((r) => ({ q, r }))).slice(0, toTarget ? 8 : 1);
     const before = visited;
     let pick: { q: (typeof queues)[number]; tr: TraceNode; visited: Set<string> } | null = null;
