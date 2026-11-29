@@ -14,7 +14,7 @@ import { hash16, overBudget } from "./util.ts";
 import { VERDICTS, citationGroups, loadDiagrams, loadPages, markdownLines, type Claim, type Evidence } from "./content.ts";
 import { checkRules } from "./rules.ts";
 import { QUERY_EMBED_RE, checkQueryEmbeds } from "./explore.ts";
-import { exportModel, writeReflexion } from "./reflexion.ts";
+import { exportModel, writeReflexion, type Reflexion } from "./reflexion.ts";
 
 export type CheckResult = Effect.Success<ReturnType<typeof check>>;
 export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(function* () {
@@ -27,9 +27,9 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     commits.has(sha) ? Effect.succeed(commits.get(sha)!) : atlas.git("cat-file", "-e", `${sha}^{commit}`).pipe(
       Effect.as(true), Effect.orElseSucceed(() => false), Effect.tap((ok) => Effect.sync(() => commits.set(sha, ok))));
   const problems: string[] = [], warnings: string[] = [];
-  let reflexionWarnings: { kind: string; text: string }[] = [];
+  let reflexionWarnings: Reflexion["warnings"] = [];
   const claims: Claim[] = [];
-  let sources = 0, unverified = 0;
+  let unverified = 0;
 
   const evidenceFor = (p: string, a: number, b: number, where: string, read: Lines = lines) => Effect.gen(function* () {
     const ev: Extract<Evidence, { start: number }> = { path: p, start: a, end: b, ok: false };
@@ -52,7 +52,6 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const views = new Set((yield* listFiles(atlas.content("views"))).map((f) => path.basename(f)));
   const slugs = new Set(pages.map((p) => p.slug));
   for (const page of pages) {
-    sources++;
     let n = 0;
     for (const [li, { line, prose }] of markdownLines(page.body).entries()) {
       if (!prose) continue;
@@ -73,7 +72,8 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   if (pages.some((p) => p.body.match(QUERY_EMBED_RE))) problems.push(...checkQueryEmbeds(yield* facts, pages));
 
   // --- Walkthroughs ----------------------------------------------------------------------------
-  for (const f of yield* listFiles(atlas.content("walkthroughs"), ".json")) {
+  const walkthroughs = yield* listFiles(atlas.content("walkthroughs"), ".json");
+  for (const f of walkthroughs) {
     const slug = "walkthrough/" + path.basename(f, ".json");
     const raw = yield* readText(f);
     let spec;
@@ -99,18 +99,17 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       if (node.boundary && !node.boundary.note) problems.push(`${slug}/${node.id}: a boundary needs a note saying how control gets across`);
       claims.push({ id: `${slug}#${node.id}`, key: hash16(slug + "\n" + node.id + "\n" + node.text), kind: "walkthrough", page: slug, line: i + 1, claim: node.text, evidence: evs });
     }
-    sources++;
   }
 
   // --- Diagrams (content/views/*.json) -------------------------------------------------------------
-  for (const dg of yield* loadDiagrams(atlas)) {
+  const diagrams = yield* loadDiagrams(atlas);
+  for (const dg of diagrams) {
     const slug = `view/${dg.name}`;
     for (const e of dg.errors) problems.push(`${slug}: ${e}`);
     for (const r of dg.refs) {
       const ev = yield* evidenceFor(r.path, r.start, r.end, `${slug} ${r.where}`);
       claims.push({ id: `${slug}#${r.where}`, key: hash16(`${slug}\n${r.where}\n${r.text}`), kind: "view", page: slug, line: 0, claim: r.text, evidence: [ev] });
     }
-    sources++;
   }
 
   for (const f of yield* listFiles(atlas.content("changes"), ".json")) {
@@ -170,7 +169,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   }
 
   yield* writeJSONL(atlas.build("claims.jsonl"), claims.map((c) => ({ head, ...c })));
-  return { head, claims: claims.length, sources, unverified, problems, warnings, reflexionWarnings, model: modelStats, verdicts, rules };
+  return { head, claims: claims.length, sources: pages.length + walkthroughs.length + diagrams.length, unverified, problems, warnings, reflexionWarnings, model: modelStats, verdicts, rules };
 });
 
 const PATH_IN_EVIDENCE = /(?<![\w/.-])((?:[\w.-]+\/)+[\w.-]*\w|[\w-]+\.(?:md|json|toml|ya?ml|tf|lock|txt|cfg|ini|mod))(?::(\d+)(?:-(\d+))?)?/g;

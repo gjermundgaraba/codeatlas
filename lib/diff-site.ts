@@ -35,7 +35,7 @@ function renderChange(atlas: Atlas, r: Change, story: Story | null, hunks: Map<s
     return k;
   };
   const cite = (rev: Rev, p: string, a: number, b = a) => `<a class="cite" tabindex="0" href="${esc(ev[evKey(rev, p, a, b)].gh)}" data-k="${esc(evKey(rev, p, a, b))}">${esc(path.posix.basename(p))}:${a}</a>`;
-  // A component's own name, with its container when several touched components share the name (api.src, store.src).
+  // A component's own name, with its container when several r.components components share the name (api.src, store.src).
   const names = [...r.components.map((c) => c.id), ...r.neighbors];
   const prose = (t: string | undefined) => esc(t ?? "").replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(CITE_RE, (_, p: string, a: string, b: string | undefined, c: string | undefined) => (c ? `<code>${c.slice(0, 8)}</code>` : cite("head", p.trim(), +a, +(b ?? a))));
@@ -43,9 +43,8 @@ function renderChange(atlas: Atlas, r: Change, story: Story | null, hunks: Map<s
   const { plus, minus } = lineTotals(r);
 
   // --- Architecture delta -------------------------------------------------------------------------
-  const touched = r.components;
   const moved = [...r.edgesAdded, ...r.edgesRemoved].flatMap((e) => [e.from, e.to]);
-  const shown = [...new Set([...touched.map((c) => c.id), ...r.neighbors.filter((x) => moved.includes(x))])].slice(0, GRAPH_BUDGET.nodes);
+  const shown = [...new Set([...r.components.map((c) => c.id), ...r.neighbors.filter((x) => moved.includes(x))])].slice(0, GRAPH_BUDGET.nodes);
   const inView = new Set(shown);
   const budget = GRAPH_BUDGET.edgesPerNode * shown.length;
   const edges: { from: string; to: string; label: string; highlight?: boolean; dashed?: boolean; k: string }[] = [];
@@ -55,11 +54,11 @@ function renderChange(atlas: Atlas, r: Change, story: Story | null, hunks: Map<s
   const comp = new Map<string, (typeof r.components)[number]>(r.components.map((c) => [c.id, c]));
   const nodes = shown.map((id) => { const c = comp.get(id); return { id, label: short(id), sub: c ? `${c.change === "edited" ? "" : c.change + " · "}+${c.added} −${c.removed}, ${n(c.files, "file")}` : "unchanged", highlight: !!c }; });
   const title = r.edgesAdded.length || r.edgesRemoved.length
-    ? `This change ${[r.edgesAdded.length && `adds ${n(r.edgesAdded.length, "dependency")}`, r.edgesRemoved.length && `removes ${r.edgesRemoved.length}`].filter(Boolean).join(" and ")} between components, across ${n(touched.length, "touched component")}`
-    : `This change stays inside the existing dependencies of ${n(touched.length, "component")}`;
+    ? `This change ${[r.edgesAdded.length && `adds ${n(r.edgesAdded.length, "dependency")}`, r.edgesRemoved.length && `removes ${r.edgesRemoved.length}`].filter(Boolean).join(" and ")} between components, across ${n(r.components.length, "r.components component")}`
+    : `This change stays inside the existing dependencies of ${n(r.components.length, "component")}`;
   const diagram = nodes.length && edges.length
     ? `<figure class="diagram"><p class="dg-title">${esc(title)}</p><script type="application/json">${JSON.stringify({ title, kind: "flow", nodes, edges: edges.slice(0, budget) }).replace(/</g, "\\u003c")}</script><figcaption class="ui-caption">Blue boxes changed; gray boxes are unchanged components on a dependency the change adds or removes. Blue arrows are dependencies the change adds, dashed arrows ones it removes. Select an arrow for the import behind it.</figcaption></figure>`
-    : `<p class="dg-title">${esc(title)}</p><div class="chips">${touched.map((c) => `<span class="ui-chip">${esc(short(c.id))} +${c.added} −${c.removed}</span>`).join(" ")}</div>`;
+    : `<p class="dg-title">${esc(title)}</p><div class="chips">${r.components.map((c) => `<span class="ui-chip">${esc(short(c.id))} +${c.added} −${c.removed}</span>`).join(" ")}</div>`;
 
   // --- Blast radius ---------------------------------------------------------------------------------
   const bc = Object.entries(r.blast.components).sort((a, b) => b[1] - a[1]).slice(0, 12);

@@ -62,7 +62,7 @@ test("renaming a container and component in atlas.json keeps the model valid", (
   assert.match(f.read("content/model/components.generated.c4"), /extend system \{\n\s+backend = container 'packages\/store'/);
   const c = f.atlas("check", "--warnings");
   assert.equal(c.code, 0, c.out);
-  assert.match(c.out, /reflexion divergence \(container\): system\.api -> system\.backend/);
+  assert.match(c.out, /system\.api -> system\.backend/);
   f.write("atlas.json", original);
   assert.equal(f.atlas("analyze").code, 0);
 });

@@ -23,7 +23,7 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { exists, likec4, listFiles, makeDirectory, readJSON, readText, writeJSON, type Atlas, type Facts } from "./io.ts";
-import { AtlasError, fail, type AtlasConfig } from "./util.ts";
+import { AtlasError, type AtlasConfig } from "./util.ts";
 import { REFLEXION_CLASSES, providers as providersOf } from "./facts.ts";
 
 interface Item { kind: string; file: string; line: number; target?: string; targetLine?: number; detail: string }
@@ -34,7 +34,7 @@ export interface ReflexionRow {
 }
 export type Reflexion = ReturnType<typeof reflexion>;
 
-type ReflexionClass = (typeof REFLEXION_CLASSES)[number];
+export type ReflexionClass = (typeof REFLEXION_CLASSES)[number];
 const MAX_ITEMS = 200;
 
 /** Exports the LikeC4 model to build/likec4-model.json (as `atlas check` does) and returns it, or null. */
@@ -175,14 +175,14 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
 
   // --- Warnings ------------------------------------------------------------------------------------
   const strict: string[] = cfg.strict === true ? ["divergence", "absence"] : Array.isArray(cfg.strict) ? cfg.strict : [];
-  const warnings: { kind: string; text: string }[] = [], problems: string[] = [];
+  const warnings: { class: ReflexionClass; level: string; text: string }[] = [], problems: string[] = [];
   for (const row of [...levels.container!, ...levels.component!]) {
     if (row.class === "convergence" || (row.class === "divergence" && row.weak && weakRule === "allow")) continue;
     const ex = row.items[0];
     const msg = row.class === "divergence"
       ? `reflexion divergence (${row.level}): ${row.from} -> ${row.to} is not declared; ${row.total} dependencies${row.typeOnly ? " (types only)" : ""}, e.g. ${ex.file}:${ex.line} ${ex.detail}`
       : `reflexion absence (${row.level}): declared ${row.from} -> ${row.to}${row.declared[0].title ? ` '${row.declared[0].title}'` : ""} has no dependency in the code`;
-    if (strict.includes(row.class)) problems.push(msg); else warnings.push({ kind: `${row.class} (${row.level})`, text: msg });
+    if (strict.includes(row.class)) problems.push(msg); else warnings.push({ class: row.class, level: row.level, text: msg });
   }
   const counts: Record<string, Record<string, number>> = Object.fromEntries(Object.keys(levels).map((l) => [l, Object.fromEntries(REFLEXION_CLASSES.map((c) => [c, levels[l].filter((r) => r.class === c).length]))]));
   for (const l of Object.keys(levels)) counts[l].weak = levels[l].filter((r) => r.weak).length;
@@ -195,9 +195,7 @@ function isComponentRule(d: { from: string; to: string }, lift: (k: string) => s
 }
 
 /** Text for `atlas reflexion`. */
-export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { level?: string; cls?: string; evidence?: number } = {}) {
-  if (level && !r.levels[level]) fail(`--level must be container or component`);
-  if (cls && !REFLEXION_CLASSES.includes(cls as ReflexionClass)) fail(`--class must be one of ${REFLEXION_CLASSES.join(", ")}`);
+export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { level?: "container" | "component"; cls?: ReflexionClass; evidence?: number } = {}) {
   const L: string[] = [];
   L.push(`reflexion @ ${r.head.slice(0, 8)}: ${r.declared} declared relations checked against the code, ${r.unchecked.length} not checkable; weak edges ${r.weakRule === "allow" ? "count as present, weak divergences do not warn" : "warn"}`);
   for (const l of level ? [level] : ["container", "component"]) {

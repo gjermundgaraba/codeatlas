@@ -511,13 +511,13 @@ export function answerText(ix: Index, a: Answer) {
 }
 
 // A question as Explore's URL and `query:` embeds spell it, and as the CLI line that asks it.
+export interface Question { q: string; thing: string; to: string; focus: string; types: boolean; tests: boolean; depth: string; limit: string }
 const TEXT_KEYS = ["thing", "to", "focus", "depth", "limit"] as const, FLAG_KEYS = ["types", "tests"] as const;
-export type Question = { q: string } & Record<(typeof TEXT_KEYS)[number], string> & Record<(typeof FLAG_KEYS)[number], boolean>;
 const QUESTION_KEYS: readonly string[] = ["q", ...TEXT_KEYS, ...FLAG_KEYS];
 export function readQuestion(u: URLSearchParams): Question {
-  const text = Object.fromEntries(TEXT_KEYS.map((k) => [k, u.get(k) ?? ""])) as Record<(typeof TEXT_KEYS)[number], string>;
-  const flags = Object.fromEntries(FLAG_KEYS.map((k) => [k, u.has(k) && u.get(k) !== "0" && u.get(k) !== "false"])) as Record<(typeof FLAG_KEYS)[number], boolean>;
-  return { q: u.get("q") ?? "", ...text, ...flags };
+  const text = (k: string) => u.get(k) ?? "";
+  const flag = (k: string) => u.has(k) && u.get(k) !== "0" && u.get(k) !== "false";
+  return { q: text("q"), thing: text("thing"), to: text("to"), focus: text("focus"), types: flag("types"), tests: flag("tests"), depth: text("depth"), limit: text("limit") };
 }
 export const unknownKeys = (u: URLSearchParams) => [...u.keys()].filter((k) => !QUESTION_KEYS.includes(k));
 export function exploreHref(s: Partial<Question> & { q: string }) {

@@ -11,6 +11,7 @@ import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 import { AtlasError, ROOT } from "../lib/util.ts";
 import { loadFacts, exists, listFiles, loadAtlas, makeDirectory, readJSON, readText, run, writeJSON, writeText, type Atlas } from "../lib/io.ts";
 import { analyzeGraph, gitSignals } from "../lib/analyze/graph.ts";
+import { REFLEXION_CLASSES } from "../lib/facts.ts";
 import { writeSummary } from "../lib/analyze/summary.ts";
 import { generateModel } from "../lib/analyze/model.ts";
 import { check, type CheckResult } from "../lib/check.ts";
@@ -161,7 +162,7 @@ const rules = Command.make("rules", { try: opt(Flag.String("try")), json: bool("
     if (r.problems.length) process.exitCode = 1;
 }))).pipe(described("evaluates content/rules.md (or one draft rule with --try \"<rule>\") and lists every violation"));
 
-const reflexion = Command.make("reflexion", { level: opt(Flag.String("level")), class: opt(Flag.String("class")), evidence: Flag.Int("evidence").pipe(Flag.withDefault(5)), json: bool("json") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+const reflexion = Command.make("reflexion", { level: opt(Flag.Literals("level", ["container", "component"])), class: opt(Flag.Literals("class", REFLEXION_CLASSES)), evidence: Flag.Int("evidence").pipe(Flag.withDefault(5)), json: bool("json") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const r = yield* writeReflexion(atlas, yield* exportModel(atlas), yield* loadFacts(atlas));
     process.stdout.write((c.json ? JSON.stringify(r, null, 2) : reflexionText(r, { level: c.level, cls: c.class, evidence: c.evidence })) + "\n");
 }))).pipe(described("declared model vs actual dependencies: convergences, divergences, absences (--level container|component, --class divergence)"));
@@ -203,7 +204,7 @@ function report(r: CheckResult, warnings: boolean) {
   const rx = r.reflexionWarnings;
   if (rx.length && !warnings) {
     const n: Record<string, number> = {};
-    for (const w of rx) n[w.kind] = (n[w.kind] ?? 0) + 1;
+    for (const w of rx) { const k = `${w.class} (${w.level})`; n[k] = (n[k] ?? 0) + 1; }
     console.log(`reflexion: ${Object.entries(n).map(([k, c]) => `${c} ${k}`).join(", ")}; \`atlas reflexion\` or --warnings lists them`);
   }
   for (const w of warnings ? [...rx.map((x) => x.text), ...r.warnings] : r.warnings.slice(0, 12)) console.log("warning: " + w);

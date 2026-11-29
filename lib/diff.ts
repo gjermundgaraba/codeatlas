@@ -83,7 +83,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const touches = (a: number, b: number, [x, y]: Range) => (y >= x ? a <= y && b >= x : x >= a && x <= b);
 
   // --- Declarations -----------------------------------------------------------------------------------
-  const decls: { id: string; file: string; name: string; kind: string; change: string; start: number; end: number; at?: string; headFile?: string }[] = [];
+  const decls: { id: string; file: string; name: string; kind: string; change: string; start: number; end: number; headFile?: string }[] = [];
   const touched = new Set<string>();
   for (const [k, d] of Object.entries(H.graph.decls)) {
     const f = byPath.get(d.file);
@@ -95,7 +95,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const renamedFrom = new Map(files.filter((f) => f.from).map((f) => [f.from!, f.path]));
   for (const [k, d] of Object.entries(B.graph.decls)) {
     const now = renamedFrom.get(d.file) ?? d.file;
-    if (byPath.has(now) && !H.graph.decls[`${now}#${d.name}`]) decls.push({ id: k, file: d.file, name: d.name, kind: d.kind, change: "removed", start: d.start, end: d.end, at: "base", headFile: now });
+    if (byPath.has(now) && !H.graph.decls[`${now}#${d.name}`]) decls.push({ id: k, file: d.file, name: d.name, kind: d.kind, change: "removed", start: d.start, end: d.end, headFile: now });
   }
 
   // --- Components and the edges between them -------------------------------------------------------
@@ -115,8 +115,8 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const importLine = (S: Snapshot, from: string, to: string) => S.files[from]?.imports.find((i) => i.file === to)?.line ?? 1;
   const edgeEv = (S: Snapshot, list: FileEdge[]) => { const e = list[0]; return { file: e.from, line: importLine(S, e.from, e.to), detail: `${e.from} imports ${(e.names ?? []).slice(0, 3).join(", ") || "*"} from ${e.to}`, count: list.length }; };
   const graph = (m: CompEdges) => { const g: Record<string, string[]> = {}; for (const e of m.values()) (g[e.from] ??= []).push(e.to); return g; };
-  const edgesAdded = [...eH].filter(([k]) => !eB.has(k)).map(([, e]) => ({ from: e.from, to: e.to, at: "head", ...edgeEv(H, e.edges) }));
-  const edgesRemoved = [...eB].filter(([k]) => !eH.has(k)).map(([, e]) => ({ from: e.from, to: e.to, at: "base", ...edgeEv(B, e.edges) }));
+  const edgesAdded = [...eH].filter(([k]) => !eB.has(k)).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(H, e.edges) }));
+  const edgesRemoved = [...eB].filter(([k]) => !eH.has(k)).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(B, e.edges) }));
   const compOfFile = new Map<ChangedFile, string>();
   for (const f of files) if (H.files[f.path] || B.files[oldPath(f)]) compOfFile.set(f, H.files[f.path] ? H.owner[f.path] : B.owner[oldPath(f)]);
   const comps = new Map<string, CompChange>();
