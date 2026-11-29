@@ -1,38 +1,3 @@
-// Architecture rules: invariants over the dependency facts, checked on every `atlas check`.
-//
-// The rules live in <atlas>/content/rules.md, one `## <id>` section per rule:
-//
-//   ## web-not-server
-//   The web app never imports server code.
-//
-//   Reason: the browser bundle must not pull in Node code; the guide says so ⟦CONTRIBUTING.md#L40-L42⟧.
-//
-//   ```rule
-//   forbid: path:apps/web/** -> path:apps/server/**
-//   except: apps/web/src/dev-proxy.ts -> apps/server/src/config.ts: dev-only proxy reads the port; tracked in #123
-//   ```
-//
-// A rule block holds one rule line and options:
-//   forbid: <A> -> <B>         nothing matching A depends on anything matching B
-//   only: <A> -> <B>           only A (and B itself) may depend on B
-//   independent: <A>, <B>, …   none of them depends on another
-//   acyclic: <scope>           no dependency cycle among the scope's files, modules, components or packages
-//   edges: all | runtime | imports | refs | units | types | <kind>, …   which facts count (default: all;
-//                              acyclic: runtime). Kinds: import, import-type, package, package-type, ref, ref-type,
-//                              yields, composes, provides.
-//   level: file | module | component | package     acyclic only (default: file)
-//   tests: include             count edges from test files too (default: tests are exempt)
-//   except: <from> -> <to>: <reason>   a known violation, allowed while it is listed; each side is a glob
-//                              over file paths, declaration or unit names, external services and packages
-//
-// A side (A, B) is a comma list of selectors; `!` negates one. Selectors:
-//   path:<glob>        files (`**`, `*`; a bare directory matches everything under it). Bare globs
-//                      containing `/` or `*` are paths.
-//   module:<name>      a module from facts/modules.json (globs allowed)
-//   component:<id>     a model component, `container.component` or a whole `container` (atlas.json model)
-//   unit:<name>        a declaration or Effect unit by name or id: a service, a layer (`Name.layer`), a function
-//   external:<name>    an external Effect service such as SqlClient (from facts/units.json)
-//   package:<glob>     an imported third-party package or module, such as `pg` or `@effect/sql*`
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { exists, readText, remove, writeJSON, type Atlas, type Io } from "./io.ts";

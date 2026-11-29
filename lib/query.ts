@@ -1,16 +1,3 @@
-//   path <from> <to> [--types]   shortest chain of references from one thing to another
-//   who-provides <service>       layers that provide a service, and the composition chain up to an entry
-//   uses <thing>                 direct users: references, `yield*`s, compositions
-//   blast <thing> [--depth N]    everything that can reach <thing>, grouped by module
-//   why <a> <b>                  every direct edge from a to b (files, modules, components or declarations)
-//   cycles                       import cycles between files and between modules
-//   entries                      entry points: main, routes, workers, processes
-//   map --focus "<text>"         the repo map re-ranked toward files matching the text
-//   matrix [--level L]           layered dependency matrix (module | component | unit): order, cycles, upward edges
-//
-// A <thing> is a declaration id (path#Name), a declaration name (Outbox), a file path or suffix
-// (billing/outbox.ts), a module (apps/api/src/billing), an external service (SqlClient), or an
-// explicit group: module:<m>, file:<f>, component:<container.id>, unit:<service id>.
 import * as Effect from "effect/Effect";
 import { loadFacts, type Atlas } from "./io.ts";
 import { fail } from "./util.ts";

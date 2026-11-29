@@ -32,7 +32,6 @@ export function fail(message: string): never {
 export const hash16 = (text: string) => crypto.createHash("sha256").update(text).digest("hex").slice(0, 16);
 export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c as "&"]);
 
-// Citation syntax used everywhere in content: ⟦path#L10-L20⟧, ⟦path#L10⟧, and commit:<sha>.
 export const CITE_RE = /⟦([^⟧#]+)#L(\d+)(?:-L(\d+))?⟧|commit:([0-9a-f]{7,40})\b/g;
 export const citeKey = (p: string, a: number | string, b: number | string) => `${p}#L${a}-L${b}`;
 

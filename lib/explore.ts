@@ -1,9 +1,3 @@
-//   ![Who provides the outbox](query:who-provides?thing=Outbox)
-//   ![How a request reaches the database](query:path?thing=handleRequest&to=SqlClient)
-//   ![Users of billing](query:uses?thing=module:apps/api/src/billing&types=1)
-//
-// Parameters: thing, to, focus; options types, tests, depth, limit. `atlas check` runs every
-// embed and reports one that no longer resolves, is ambiguous, or comes back empty.
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

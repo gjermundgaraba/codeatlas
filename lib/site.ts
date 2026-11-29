@@ -1,15 +1,3 @@
-// Markdown extensions (in content/pages/**/*.md):
-//   ⟦path#L10-L20⟧, commit:<sha>   citation chips; hover shows the cited lines, click pins them
-//   [[slug]]                        link to another page (title filled in)
-//   ![caption](view:name)           draws the checked diagram content/views/name.json inline, or
-//                                   embeds content/views/name.html in a sized iframe
-//   ![caption](walkthrough:id)      card linking a walkthrough
-//   ![caption](chart:hotspots|coupling|clusters|modules)   chart computed from facts/
-//   ![caption](model:viewId)        that LikeC4 view drawn inline, with a link to the full viewer
-//   ![caption](eval:name)           table from content/evals/name.json
-//   ![caption](agentfile:path)      diff of a drafted agent file against the target repo
-//   ![caption](query:who-provides?thing=X)   one `atlas query` answer, pinned (see explore.ts)
-//   UNVERIFIED: / INFERRED:         rendered as markers
 import path from "node:path";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";

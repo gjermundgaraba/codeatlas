@@ -76,7 +76,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
   };
   const rootOf = (e: any): any => { e = unwrap(e); while (e && (ts.isPropertyAccessExpression(e) || ts.isCallExpression(e) || ts.isElementAccessExpression(e))) e = unwrap(e.expression); return e; };
 
-  // A service's shape: `class S extends Context.Service<S, Shape>()` makes a value typed `Shape` that service.
   const shapeOf = new Map<string, string>();
   for (const sv of units?.services ?? []) {
     const sf = sources.find(([f]) => f === sv.file)?.[1];
