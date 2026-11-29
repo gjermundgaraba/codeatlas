@@ -12,7 +12,7 @@
 // verifies them; label, text, out, title, background, intuition and quiz are left for the writer.
 import fs from "node:fs";
 import path from "node:path";
-import { readJSON, revReader, writeJSON, type Atlas, type Opts } from "./util.ts";
+import { fail, readJSON, revReader, writeJSON, type Atlas } from "./util.ts";
 import type { Calls, Cond, Entry, Scope, Site, Units } from "./facts.ts";
 
 interface Reader { e: Entry; at: string }
@@ -37,14 +37,15 @@ interface Step {
 const STOP_SERVICE = /sql|client|db|database|redis|queue|storage|cache/i; // external Effect services that are systems
 const ERROR_BRANCH = new Set(["handler", "catch"]);
 
-export function flow(atlas: Atlas, entryArg: string, opts: Opts = {}) {
+export interface FlowOpts { to?: string; via?: string; then?: string; max?: number; depth?: number; cross?: string; noCross?: boolean; id?: string; tree?: boolean }
+export function flow(atlas: Atlas, entryArg: string, opts: FlowOpts = {}) {
   const calls: Calls | null = readJSON(atlas.facts("calls.json"), null);
-  if (!calls) throw new Error("no facts/calls.json: call-level facts exist for TypeScript/JavaScript and Python; run `atlas analyze`, or trace this flow by hand with `atlas brief walkthrough`");
+  if (!calls) fail("no facts/calls.json: call-level facts exist for TypeScript/JavaScript and Python; run `atlas analyze`, or trace this flow by hand with `atlas brief walkthrough`");
   const units: Units = readJSON(atlas.facts("units.json"), { services: [], layers: [], entries: [] });
   const head = fs.readFileSync(atlas.facts("head.txt"), "utf8").trim();
   const read = revReader(atlas.git, head);
   const { scopes, sites, impls } = calls;
-  const maxSteps = +(opts.max ?? 12), maxDepth = +(opts.depth ?? 10);
+  const maxSteps = opts.max ?? 12, maxDepth = opts.depth ?? 10;
 
   // --- Indexes -------------------------------------------------------------------------------------
   const byScope = new Map<string, Site[]>(), children = new Map<string, Scope[]>();
@@ -88,9 +89,9 @@ export function flow(atlas: Atlas, entryArg: string, opts: Opts = {}) {
   for (const s of sites) if (s.via === "register" && s.bind) (registrationsByBinding.get(s.bind) ?? registrationsByBinding.set(s.bind, []).get(s.bind)!).push(s);
   // --- What the user named -------------------------------------------------------------------------
   const start = resolveStart(calls, entryArg);
-  const target = opts.to ? resolveTarget(calls, units, opts.to as string) : null;
+  const target = opts.to ? resolveTarget(calls, units, opts.to) : null;
   // --via a,b: declarations the flow should pass through where static tracing finds several ways on.
-  const viaScopes = new Set(String(opts.via ?? "").split(",").map((v) => v.trim()).filter(Boolean).flatMap((v) => { const xs = findScopes(calls, v); if (!xs.length) throw new Error(`--via "${v}" matches no declaration`); return xs; }));
+  const viaScopes = new Set((opts.via ?? "").split(",").map((v) => v.trim()).filter(Boolean).flatMap((v) => { const xs = findScopes(calls, v); if (!xs.length) fail(`--via "${v}" matches no declaration`); return xs; }));
   // Where a site can go next, and which scopes can reach a --via declaration (reverse calls, enclosing scopes).
   const followTargets = (s: Site): string[] => s.via === "call" ? [s.to!] : s.via === "service" ? impls[s.service!]?.[s.member!] ?? []
     : s.via === "dynamic" ? calls.ifaceImpls?.[s.ifaceKey!]?.[s.member!] ?? []
@@ -185,7 +186,7 @@ export function flow(atlas: Atlas, entryArg: string, opts: Opts = {}) {
   // Each hop is an entry the user named (the first, then every --then); each may cross queues into further segments.
   const segments: TraceNode[] = [], lastHop: TraceNode[] = [];
   const crossed = new Set<string>();
-  const hops: Start[] = [start, ...String(opts.then ?? "").split(",").map((x) => x.trim()).filter(Boolean).map((x) => ({ ...resolveStart(calls, x), named: x }))];
+  const hops: Start[] = [start, ...(opts.then ?? "").split(",").map((x) => x.trim()).filter(Boolean).map((x) => ({ ...resolveStart(calls, x), named: x }))];
   hops.forEach((h, hi) => {
   const isLast = hi === hops.length - 1;
   visited.clear();
@@ -199,10 +200,10 @@ export function flow(atlas: Atlas, entryArg: string, opts: Opts = {}) {
   // hop crosses (toward --to when given) and earlier hops stop at their queues.
   const guided = viaScopes.size > 0 && !(isLast && target);
   // --cross N applies to the last hop; --cross a,b,c gives each hop its own count.
-  const perHop = String(opts.cross ?? "").split(",");
+  const perHop = (opts.cross ?? "").split(",");
   const given = perHop.length > 1 ? perHop[hi] : isLast ? perHop[0] : "";
   const crossings = given !== "" && given !== undefined ? +given : isLast ? (target || guided ? 4 : hops.length > 1 ? 0 : 2) : 0;
-  for (let i = 0; !opts["no-cross"] && i < crossings; i++) {
+  for (let i = 0; !opts.noCross && i < crossings; i++) {
     const seg = segments.at(-1)!;
     if (isLast && target && reached(seg)) break;
     const queues: { n: TraceNode; st: Stop }[] = [];
@@ -237,7 +238,7 @@ export function flow(atlas: Atlas, entryArg: string, opts: Opts = {}) {
     return n.hit || n.crossed || n.kids.length > 0 || n.stops.some(matters) || leafWorthShowing(n);
   };
   segments.forEach((s) => keep(s, s));
-  if (target && !lastHop.some(reached)) throw new Error(`no traced path from ${entryArg} reaches ${opts.to} (calls, services, callbacks${opts["no-cross"] ? "" : " and queues"}; try a larger --depth, or \`atlas query path\`)`);
+  if (target && !lastHop.some(reached)) fail(`no traced path from ${entryArg} reaches ${opts.to} (calls, services, callbacks${opts.noCross ? "" : " and queues"}; try a larger --depth, or \`atlas query path\`)`);
   if (target) { const last = segments.indexOf(lastHop.find(reached)!); segments.splice(last + 1); }
   walkNodes({ kids: segments } as TraceNode, (n) => { if (n.scope) n.keys = [...n.kids.map((k) => k.from), ...n.stops.map((s) => s.site)].filter((s): s is Site => !!s).sort((a, b) => a.line - b.line).filter((s, i, a) => a.findIndex((x) => x.line === s.line && x.text === s.text) === i); });
 
@@ -343,7 +344,7 @@ export function flow(atlas: Atlas, entryArg: string, opts: Opts = {}) {
     else steps.push(j);
   }
   const boundaries = all.filter((r) => r.json!.boundary).map((r) => ({ step: r.json!.id, ...r.json!.boundary!, at: r.json!.path + ":" + r.json!.lines[0][0] }));
-  const id = (opts.id as string | undefined) ?? slug(start.entry?.label ?? start.scope.split("#")[1]);
+  const id = opts.id ?? slug(start.entry?.label ?? start.scope.split("#")[1]);
   const wt = {
     label: "",
     title: "",
@@ -372,7 +373,7 @@ function resolveStart(calls: Calls, q: string): Start {
   const low = q.toLowerCase();
   const pick = (xs: Entry[]) => {
     if (xs.length === 1) return xs[0];
-    if (xs.length > 1) throw new Error(`"${q}" matches several entry points; use one of:\n  ${xs.map((e) => `${e.file}:${e.line}  (${e.kind} ${e.label})`).join("\n  ")}`);
+    if (xs.length > 1) fail(`"${q}" matches several entry points; use one of:\n  ${xs.map((e) => `${e.file}:${e.line}  (${e.kind} ${e.label})`).join("\n  ")}`);
     return null;
   };
   const fl = q.match(/^(.+):(\d+)$/);
@@ -380,7 +381,7 @@ function resolveStart(calls: Calls, q: string): Start {
     const inFile = (f: string) => f === fl[1] || f.endsWith("/" + fl[1]), at = +fl[2];
     const scopes = Object.values(calls.scopes).filter((s) => inFile(s.file));
     const files = [...new Set([...es.filter((e) => inFile(e.file)).map((e) => e.file), ...scopes.map((s) => s.file)])];
-    if (files.length > 1) throw new Error(`"${fl[1]}" matches several files; use one of:\n  ${files.join("\n  ")}`);
+    if (files.length > 1) fail(`"${fl[1]}" matches several files; use one of:\n  ${files.join("\n  ")}`);
     const inner = [
       ...es.filter((e) => inFile(e.file) && e.line <= at && at <= e.end!).map((e) => ({ size: e.end! - e.line, hit: { scope: e.unit, entry: e, range: [e.line, e.end!] } as Start })),
       ...scopes.filter((s) => s.start <= at && at <= s.end).map((s) => ({ size: s.end - s.start, hit: { scope: s.id } as Start })),
@@ -392,8 +393,8 @@ function resolveStart(calls: Calls, q: string): Start {
   if (e) return { scope: e.unit, entry: e, range: [e.line, e.end!] };
   const sc = findScopes(calls, q);
   if (sc.length === 1) return { scope: sc[0] };
-  if (sc.length > 1) throw new Error(`"${q}" is ambiguous; use one of:\n  ${sc.slice(0, 20).join("\n  ")}`);
-  throw new Error(`no entry point or declaration matches "${q}"; see \`atlas query entries\``);
+  if (sc.length > 1) fail(`"${q}" is ambiguous; use one of:\n  ${sc.slice(0, 20).join("\n  ")}`);
+  fail(`no entry point or declaration matches "${q}"; see \`atlas query entries\``);
 }
 function findScopes(calls: Calls, q: string) {
   if (calls.scopes[q]) return [q];
@@ -411,7 +412,7 @@ function resolveTarget(calls: Calls, units: Units, q: string) {
   const table = q.replace(/^table:/, "");
   const call = (s: Site) => s.via !== "call" && (s.text === q || String(s.text).endsWith("." + q));
   const sitePred = (s: Site) => call(s) || (ext && (s.service === `external:${ext.name}` || s.system === ext.name)) || (s.via === "sql" && (s.writes!.includes(table) || s.reads!.includes(table))) || (s.via === "external" && s.system === q) || (svc && s.service === svc.id);
-  if (!scopesHit.size && !ext && !svc && !calls.sites.some((s) => s.via === "sql" && (s.writes!.includes(table) || s.reads!.includes(table))) && !calls.sites.some((s) => s.system === q || call(s))) throw new Error(`--to "${q}" matches no declaration, service, external system or table`);
+  if (!scopesHit.size && !ext && !svc && !calls.sites.some((s) => s.via === "sql" && (s.writes!.includes(table) || s.reads!.includes(table))) && !calls.sites.some((s) => s.system === q || call(s))) fail(`--to "${q}" matches no declaration, service, external system or table`);
   return { scopes: scopesHit, sites: sitePred };
 }
 
@@ -486,9 +487,9 @@ function render(segments: TraceNode[], start: Start, boundaries: { step: string;
   return out.join("\n");
 }
 
-export function writeFlow(atlas: Atlas, r: ReturnType<typeof flow>, opts: Opts) {
-  const out = path.resolve((opts.out as string | undefined) ?? atlas.content("..", "work", "flows", `${r.id}.json`));
-  if (fs.existsSync(out) && !opts.force) throw new Error(`${out} exists; pass --force to replace it`);
+export function writeFlow(atlas: Atlas, r: ReturnType<typeof flow>, opts: { out?: string; force?: boolean }) {
+  const out = path.resolve(opts.out ?? atlas.content("..", "work", "flows", `${r.id}.json`));
+  if (fs.existsSync(out) && !opts.force) fail(`${out} exists; pass --force to replace it`);
   writeJSON(out, r.walkthrough);
   return out;
 }

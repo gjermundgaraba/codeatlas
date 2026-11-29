@@ -132,7 +132,7 @@ export function generateModel(atlas: Atlas) {
   }
   L.push("}", "", "views {", ...componentViews(cfg.containers, comp, drawn), "}", "");
   fs.writeFileSync(path.join(dir, "components.generated.c4"), L.join("\n"));
-  return { components: Object.keys(comp).length, relations, unmatched, units: units && (units.stats ?? { note: units.note }), generatedContainers: missing.map((c) => c.id), staleContainers: stale };
+  return { components: Object.keys(comp).length, relations, unmatched, units: units && ("stats" in units ? units.stats! : { note: units.note }), generatedContainers: missing.map((c) => c.id), staleContainers: stale };
 }
 
 /** Which model element owns each code file: atlas.json `model.components` rules first (regex on file

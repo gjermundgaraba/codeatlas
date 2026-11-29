@@ -3,7 +3,7 @@
 // still exists elsewhere in the file (relink, no re-check); stale otherwise. With --relink the
 // moved citations are rewritten in place in content/pages, so only stale claims need an agent.
 import fs from "node:fs";
-import { hash16, readJSONL, revReader, writeJSON, type Atlas } from "./util.ts";
+import { hash16, readJSONL, revReader, writeJSON, type Atlas, fail } from "./util.ts";
 import type { Claim, Evidence } from "./check.ts";
 
 type Cited = Extract<Evidence, { start: number }>;
@@ -11,7 +11,7 @@ type Move = Cited & { newStart: number; newEnd: number };
 
 export function refresh(atlas: Atlas, rev = "HEAD", { relink = false } = {}) {
   const claims: Claim[] = readJSONL(atlas.build("claims.jsonl"));
-  if (!claims.length) throw new Error("no build/claims.jsonl; run `atlas check` first");
+  if (!claims.length) fail("no build/claims.jsonl; run `atlas check` first");
   const head = claims[0].head!;
   const target = atlas.git("rev-parse", rev).trim();
   const atHead = revReader(atlas.git, head);

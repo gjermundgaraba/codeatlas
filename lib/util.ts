@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { Data } from "effect";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -30,15 +31,16 @@ export interface Cited { path: string; start: number; end: number; lines: string
 /** The cited lines a page's popover shows, keyed by `path#La-Lb` in the page's `#ev` payload. */
 export type CitedMap = Record<string, Cited>;
 
-export function die(msg: string): never {
-  console.error(`atlas: ${msg}`);
-  process.exit(1);
+/** A failure the CLI reports as `atlas: <message>` with exit code 1. */
+export class AtlasError extends Data.TaggedError("AtlasError")<{ readonly message: string }> {}
+export function fail(message: string): never {
+  throw new AtlasError({ message });
 }
 
 export const readJSON = (p: string, fallback?: any): any => {
   if (!fs.existsSync(p)) {
     if (fallback !== undefined) return fallback;
-    die(`missing ${p}`);
+    fail(`missing ${p}`);
   }
   return JSON.parse(fs.readFileSync(p, "utf8"));
 };
@@ -61,12 +63,12 @@ export function loadAtlas(dir = process.env.ATLAS_DIR || ".") {
   let d = path.resolve(dir);
   while (!fs.existsSync(path.join(d, "atlas.json"))) {
     const up = path.dirname(d);
-    if (up === d) die(`no atlas.json in ${path.resolve(dir)} or its parents; run \`atlas init <target>\` first or pass --atlas <dir>`);
+    if (up === d) fail(`no atlas.json in ${path.resolve(dir)} or its parents; run \`atlas init <target>\` first or pass --atlas <dir>`);
     d = up;
   }
   const config: AtlasConfig = readJSON(path.join(d, "atlas.json"));
   const target = path.resolve(d, config.target);
-  if (!fs.existsSync(path.join(target, ".git"))) die(`target ${target} is not a git checkout`);
+  if (!fs.existsSync(path.join(target, ".git"))) fail(`target ${target} is not a git checkout`);
   const p = (...a: string[]) => path.join(d, ...a);
   return {
     dir: d,
@@ -134,22 +136,6 @@ export function listFiles(dir: string, ext?: string) {
   };
   walk(dir);
   return out.sort();
-}
-
-const BOOLEAN_FLAGS = new Set(["json", "types", "tests", "relink", "force", "no-model", "tree", "no-cross", "warnings"]);
-export type Opts = Record<string, string | true>;
-export function parseArgs(argv: string[]) {
-  const pos: string[] = [], opts: Opts = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a.startsWith("--")) {
-      const [k, v] = a.slice(2).split("=");
-      if (v !== undefined) opts[k] = v;
-      else if (!BOOLEAN_FLAGS.has(k) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[k] = argv[++i];
-      else opts[k] = true;
-    } else pos.push(a);
-  }
-  return { pos, opts };
 }
 
 export const GRAPH_BUDGET = { nodes: 12, edgesPerNode: 2 };
