@@ -1,15 +1,3 @@
-// Content conventions. Everything an agent writes lives under <atlas>/content and is plain text:
-//
-//   content/pages/<slug>.md         Markdown with a small frontmatter block (see parsePage). Subfolders
-//                                   become slug prefixes: pages/wiki/billing.md -> slug "wiki/billing".
-//   content/walkthroughs/<id>.json  One flow trace (schema in templates/walkthrough.example.json).
-//   content/model/*.c4              LikeC4 model; components.generated.c4 is written by `atlas analyze`.
-//   content/audits/<name>.jsonl     Verifier verdicts: {id, key, verdict, note, fixed?}.
-//   content/views/<name>.json       Checked diagram (see parseDiagram); embedded with ![](view:name), drawn inline.
-//   content/views/<name>.html       Free-form visual (chart, mockup) in an iframe; nothing in it is checked.
-//   content/agent-files/**          Drafted agent context files (AGENTS.md, nested files, skills) mirroring
-//                                   their target paths; the site diffs them against the target repo.
-//   content/evals/<name>.json       Eval tables: {title, columns, rows, notes}.
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { listFiles, readText, type Atlas } from "./io.ts";

@@ -24,7 +24,6 @@ export function parseQueryEmbed(arg: string) {
   return { ...readQuestion(u), unknown };
 }
 
-/** Problems with the `query:` embeds in pages (run by `atlas check`). */
 export function checkQueryEmbeds(facts: Required<IndexFacts>, pages: Page[]) {
   const problems: string[] = [];
   let ix: Index | null = null;
@@ -49,7 +48,6 @@ export function checkQueryEmbeds(facts: Required<IndexFacts>, pages: Page[]) {
   return problems;
 }
 
-/** Site side: nav entries, home cards, the two pages and their data, and the embed renderer. */
 type Register = (file: string, start: number, end: number) => [string, { gh: string; hl?: number }];
 export function exploreSite(atlas: Atlas, facts: Required<IndexFacts>, head: string) {
   const ix = buildIndex(facts);

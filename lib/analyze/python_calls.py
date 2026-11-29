@@ -80,11 +80,10 @@ trees = {}
 for f in files:
     try:
         trees[f] = ast.parse(open(os.path.join(repo, f), encoding="utf8").read())
-    except Exception:  # noqa: BLE001 - a file that does not parse simply has no call facts
+    except Exception:
         pass
 
-# --- Scopes and classes -------------------------------------------------------------------------------
-scopes, classes = {}, {}  # classes: id -> {"bases": [nodes], "methods": {name: id}, "file": f}
+scopes, classes = {}, {}
 node_scope = {}
 
 
@@ -119,8 +118,7 @@ for f, tree in trees.items():
                 walk(c, parent, cls)
     walk(tree, None, None)
 
-# --- Names: what each module-level name in a file refers to -----------------------------------------
-names = {}  # file -> {local name: ("scope", id) | ("module", file) | ("external", module)}
+names = {}
 for f, tree in trees.items():
     m = {}
     pkg = filemod.get(f, "").rpartition(".")[0] if not f.endswith("__init__.py") else filemod.get(f, "")
@@ -213,7 +211,6 @@ def target_of_scope(sid):
     return sid
 
 
-# --- Sites ---------------------------------------------------------------------------------------------
 sites, entries = [], []
 
 

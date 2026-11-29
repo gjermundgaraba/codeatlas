@@ -63,7 +63,6 @@ for name, weights in [("imports", imports), ("cochange", co), ("combined", combi
     connected = [i for i in range(len(nodes)) if g.degree(i) > 0]
     t = [truth[i] for i in connected]
     l = [labels[i] for i in connected]
-    # Modules split across several clusters are the strongest hint the layout and the dependencies disagree.
     spread = collections.defaultdict(collections.Counter)
     for i in connected:
         spread[truth[i]][labels[i]] += 1

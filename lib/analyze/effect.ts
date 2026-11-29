@@ -1,16 +1,3 @@
-//   services   classes extending Context.Service / Context.Tag / Effect.Service / ServiceMap.Service
-//              (and Context.GenericTag constants)
-//   layers     every top-level declaration or static class member that builds a Layer: what it provides
-//              (the tag passed to Layer.effect / scoped / succeed / sync), what it requires (services it
-//              `yield*`s), and which other layers it composes (Layer.provide / merge / mergeAll / pipe)
-//   externals  services that come from outside the repository, such as SqlClient.SqlClient, which mark
-//              the edges to databases, HTTP clients and other platform systems
-//   entries    runMain / Layer.launch, HttpRouter and HttpApiEndpoint routes, forked background fibers,
-//              and any call named in atlas.json "units.entryCalls" (e.g. {"call": "runWorker", "kind": "worker"})
-//   uses       which declaration `yield*`s which service, anywhere in the code
-//
-// Unit ids are declaration ids (`path#Name`), or `path#Class.member` for a static member such as a
-// service's `layer`, or `path#Class.Default` for an Effect.Service's generated layer.
 import type ts from "typescript";
 import type { Entry, Use } from "../facts.ts";
 import type { TsContext } from "./ts.ts";
@@ -29,7 +16,6 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
   const text = (n: ts.Node) => n.getText().replace(/\s+/g, "");
   const calleeText = (call: ts.CallExpression) => text(call.expression).replace(/<.*>$/, "");
 
-  // --- Services ------------------------------------------------------------------------------------
   const effectServiceClasses = new Set<ts.Node>();
   for (const [f, sf] of sources) {
     if (isTest(f)) continue;
@@ -52,7 +38,6 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
     }
   }
 
-  // --- Helpers -----------------------------------------------------------------------------------
   const topNode = (n: ts.Node) => { while (n.parent && !ts.isSourceFile(n.parent)) n = n.parent; return n; };
   const ownerOf = (n: ts.Node): string => {
     const top = topNode(n);
@@ -76,7 +61,6 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
     const name = text(expr);
     return /^[A-Z]\w*(\.[A-Z]\w*)*$/.test(name) ? { name, module: imp.moduleSpecifier.text } : null;
   };
-  // What a `yield*` or a Layer tag argument names: an in-repo service, an external service, or nothing.
   const serviceOf = (expr: ts.Expression): string | null => {
     if (expr.kind === ts.SyntaxKind.ThisKeyword) {
       const id = declOfNode.get(topNode(expr));
@@ -92,7 +76,7 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
     }
     if (ts.isPropertyAccessExpression(expr)) {
       const left = ts.isIdentifier(expr.expression) ? symbolTarget(sym(expr.expression)) : null;
-      if (left) return null; // a static member of an in-repo class, such as Service.make
+      if (left) return null;
       const t = symbolTarget(sym(expr.name));
       if (t) return services[t] ? t : null;
       const e = externalOf(expr);
@@ -100,7 +84,6 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
     }
     return null;
   };
-  // A unit's lines: its declaration, or for Class.member the static property that holds it.
   const layer = (id: string, node: ts.Node) => {
     if (!layers[id]) {
       const sf = node.getSourceFile();
@@ -116,7 +99,6 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
     return layers[id];
   };
 
-  // --- Walk ----------------------------------------------------------------------------------------
   const inlineProvidersByService: Record<string, Set<string>> = {};
   const compositeCallByOwner = new Map<string, ts.CallExpression>();
   for (const [f, sf] of sources) {
@@ -162,10 +144,8 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
     layers[`${id}.Default`].kinds.add("Effect.Service");
   }
 
-  // Requirements: the services a layer's own code yields.
   for (const u of uses.values()) if (layers[u.from] && !layers[u.from].provides.has(u.to)) layers[u.from].requires.add(u.to);
 
-  // Composition: inside any declaration that calls Layer.* or .pipe, references to layer units.
   const unitRef = (node: ts.Node) => {
     if (ts.isIdentifier(node)) { const t = symbolTarget(sym(node)); return t && layers[t] ? t : null; }
     if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {

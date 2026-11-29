@@ -1,4 +1,3 @@
-// `atlas diff`: a change described from the code at both commits, with no analysis or agent run first.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -8,8 +7,6 @@ import { makeFixture } from "./fixture.mjs";
 let f, r, out;
 before(() => {
   f = makeFixture();
-  // The change: the store starts calling a new audit package, saveOrder is edited, countOrders is added,
-  // and the server's health check is deleted.
   const w = (p, t) => { fs.mkdirSync(path.dirname(path.join(f.repo, p)), { recursive: true }); fs.writeFileSync(path.join(f.repo, p), t); };
   w("packages/audit/package.json", JSON.stringify({ name: "@shop/audit" }));
   w("packages/audit/src/log.ts", "export function record(event: string) {\n  console.log(event);\n}\n");

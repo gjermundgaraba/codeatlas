@@ -1,4 +1,3 @@
-// Minimal window.ui for views: icons, format, bars, download. Loaded by every atlas page and view.
 {
 	const paths = {
 		'chevron-left': '<path d="m15 18-6-6 6-6"/>', 'chevron-right': '<path d="m9 18 6-6-6-6"/>',
@@ -31,10 +30,8 @@
 	window.ui = { icon: (n, s) => `<i data-icon="${n}" class="${s || ''}">${svg(n)}</i>`, format, bars, download, tween: (el, v, o) => { el.textContent = format(v, o) } }
 	const start = () => { fill(document); new MutationObserver(() => fill(document)).observe(document.body, { childList: true, subtree: true }) }
 	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start()
-	// Theme: ?theme=light|dark, else system. Views in iframes inherit it from the parent page.
 	const t = new URLSearchParams(location.search).get('theme') || (window.parent !== window && (() => { try { return window.parent.document.documentElement.dataset.theme } catch { return '' } })())
 	if (t) document.documentElement.dataset.theme = t
-	// Report height to a parent page so iframes fit their content.
 	if (window.parent !== window) {
 		const send = () => window.parent.postMessage({ atlasHeight: document.documentElement.scrollHeight, name: location.pathname }, '*')
 		new ResizeObserver(send).observe(document.documentElement); addEventListener('load', send)

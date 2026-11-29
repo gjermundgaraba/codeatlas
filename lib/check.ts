@@ -1,12 +1,3 @@
-// `atlas check`: the mechanical gate. Extracts every grounded claim from content, validates and
-// hashes its evidence at the atlas commit, and writes build/claims.jsonl. Exit 1 on any problem.
-//
-// Sources checked:
-//   content/pages/**/*.md          ⟦path#La-Lb⟧ and commit:<sha> citations, [[slug]] links, query: embeds
-//   content/walkthroughs/*.json    each node's path/lines must exist and contain its `expect` strings
-//   content/model/*.c4             via `likec4 validate` + export json: evidence on every item
-//   content/audits/*.jsonl         every audit row must point at an existing claim
-//   content/rules.md               architecture rules, evaluated over facts/ (see rules.ts)
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { loadFacts, exists, likec4, listFiles, readJSON, readJSONL, readText, revReader, trackedFiles, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
@@ -54,7 +45,6 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     ? Effect.map(hasCommit(m[4]), (ok): Evidence => { if (!ok) problems.push(`${where}: unknown commit ${m[4]}`); return { commit: m[4]!, ok }; })
     : evidenceFor(m[1].trim(), +m[2], +(m[3] ?? m[2]), where, read));
 
-  // --- Pages -----------------------------------------------------------------------------------
   const pages = yield* loadPages(atlas);
   const views = new Set((yield* listFiles(atlas.content("views"))).map((f) => path.basename(f)));
   const slugs = new Set(pages.map((p) => p.slug));
@@ -83,7 +73,6 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   }
   if (pages.some((p) => p.body.match(QUERY_EMBED_RE))) problems.push(...checkQueryEmbeds(yield* facts, pages));
 
-  // --- Walkthroughs ----------------------------------------------------------------------------
   for (const f of yield* listFiles(atlas.content("walkthroughs"), ".json")) {
     const slug = "walkthrough/" + path.basename(f, ".json");
     const raw = yield* readText(f);
@@ -113,7 +102,6 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     stats[slug] = { claims: nodes.length, cites: nodes.length, bad: 0, unverified: 0, inferred: 0 };
   }
 
-  // --- Diagrams (content/views/*.json) -------------------------------------------------------------
   for (const dg of yield* loadDiagrams(atlas)) {
     const slug = `view/${dg.name}`;
     for (const e of dg.errors) problems.push(`${slug}: ${e}`);
@@ -140,7 +128,6 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     }
   }
 
-  // --- Model -----------------------------------------------------------------------------------
   let modelStats = null;
   const mdir = atlas.content("model");
   if (model && (yield* listFiles(mdir, ".c4")).length) {
@@ -162,7 +149,6 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
 
   const rules = yield* checkRules(atlas, facts, { citations, problems, claims });
 
-  // --- Audits ----------------------------------------------------------------------------------
   const byKey = new Map(claims.map((c) => [c.key, c]));
   const byId = new Map(claims.map((c) => [c.id, c]));
   const norm = (t: unknown) => String(t ?? "").replace(/[`*_]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -170,10 +156,8 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const verdicts: Record<string, number> = { confirmed: 0, partial: 0, wrong: 0, unsupported: 0 };
   for (const f of yield* listFiles(atlas.content("audits"), ".jsonl")) {
     for (const row of yield* readJSONL(f)) {
-      // Match by key, then by the claim's text on its page, then by id (ids renumber when a page changes).
       const page = row.page ?? String(row.id ?? "").split("#")[0];
       const c = byKey.get(row.key) ?? (row.text ? byText.get(`${page}\n${norm(row.text)}`) : undefined) ?? (row.text ? undefined : byId.get(row.id));
-      // A claim audited wrong and then fixed usually changes its text, so its row matches nothing: resolved.
       if (!c && row.verdict === "wrong" && row.fixed) { verdicts.wrong++; continue; }
       if (!c) { problems.push(`${path.basename(f)}: audit row ${row.id ?? row.key} matches no current claim (claim text changed? re-audit it)`); continue; }
       if (!(row.verdict in verdicts)) problems.push(`${path.basename(f)}: ${row.id}: verdict must be one of ${Object.keys(verdicts).join(", ")}`);
@@ -197,15 +181,12 @@ const checkModel = (model: any, tracked: Set<string>, lines: Lines, problems: st
   ];
   const sources: Record<string, number> = {};
   let paths = 0;
-  // A token is a path claim only when its first segment is a top-level entry of the repo, so npm
-  // names (@scope/pkg) and prose fragments (server/platform) are not mistaken for missing files.
   const top = new Set([...tracked].map((t) => t.split("/")[0]));
   for (const [kind, key, item] of items) {
     const meta = item.metadata ?? {};
     const label = kind === "relation" ? `${item.source?.model ?? item.source} -> ${item.target?.model ?? item.target}` : key;
     const evidence = meta.evidence;
     if (!evidence) { problems.push(`model ${kind} ${label}: no evidence (see \`atlas brief model\`)`); continue; }
-    // The starter's TODOs warn rather than fail, so a fresh atlas builds before the model stage runs.
     if (/^TODO/.test(evidence)) { warnings.push(`model ${kind} ${label}: evidence is still the starter's TODO (the model stage replaces it)`); continue; }
     const source = meta.source ?? "?";
     sources[source] = (sources[source] ?? 0) + 1;

@@ -5,7 +5,6 @@ import type { Answer, Index, Part, Row } from "./query-core.ts";
 export type Evidence = { file: string; line?: number | undefined; end?: number | undefined; decl?: boolean };
 export type Cite = (ev: Evidence) => Record<string, string>;
 
-/** The lines a citation chip shows: a few around a reference, or a declaration's head, within a file of `loc` lines. */
 export const citeSpan = ({ line = 1, end, decl }: Evidence, loc: number): [number, number] =>
   decl ? [line, Math.min(end ?? line, line + 40, loc)] : [Math.max(1, line - 3), Math.min(loc, line + 5)];
 

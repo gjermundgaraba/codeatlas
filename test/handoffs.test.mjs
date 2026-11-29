@@ -1,5 +1,3 @@
-// Stage handoffs: each test is a way the cosmos-bot trial saw `atlas check` break between stages.
-// They share one fixture atlas and run in order.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -113,7 +111,6 @@ test("a claim audited wrong, then rewritten and marked fixed, passes check", () 
 test("walkthrough size counts main steps, not branches", () => {
   const node = (id) => ({ id, label: id, text: "Handles the request.", path: "packages/api/src/server.ts", lines: [[3, 6]], expect: ["saveOrder(order)"] });
   const wt = (steps) => JSON.stringify({ label: "Order", title: "t", steps });
-  // 5 steps with 2 branches each: 15 nodes, inside the brief's 5–12 steps.
   f.write("content/walkthroughs/order.json", wt([1, 2, 3, 4, 5].map((i) => ({ ...node(`s${i}`), branches: [node(`s${i}a`), node(`s${i}b`)] }))));
   const ok = f.atlas("check");
   assert.equal(ok.code, 0, ok.out);

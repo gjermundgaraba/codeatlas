@@ -50,7 +50,7 @@ for f in files:
     try:
         src = open(os.path.join(repo, f), encoding="utf8").read()
         tree = ast.parse(src)
-    except Exception as e:  # noqa: BLE001 - any parse failure is reported, not fatal
+    except Exception as e:
         out[f] = {"defs": [], "imports": [], "parseError": str(e)[:200]}
         continue
     pkg = f.rsplit("/", 1)[0].replace("/", ".") if "/" in f else ""
@@ -79,7 +79,6 @@ for f in files:
                 up = parts[: len(parts) - (n.level - 1)] if n.level > 1 else parts
                 base = ".".join([p for p in up if p] + ([n.module] if n.module else []))
             names = [a.name for a in n.names]
-            # `from pkg import submodule` resolves to the submodule's file when it exists.
             targets = {resolve(f"{base}.{nm}") if f"{base}.{nm}" in modmap else resolve(base) for nm in names}
             targets.discard(None)
             if targets:

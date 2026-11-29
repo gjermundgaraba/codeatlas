@@ -1,25 +1,3 @@
-// Reflexion models (Murphy, Notkin and Sullivan, 1995): compare the architecture a person declared with
-// the dependencies the code has.
-//
-//   declared   the hand-owned relations in content/model/*.c4 (everything except *.generated.c4)
-//   mapping    which model element owns each code file: atlas.json `model.containers` / `model.components`,
-//              as `atlas analyze` applied them (facts/model-map.json), plus atlas.json `reflexion.bind` for
-//              elements outside the code, such as an external system or a store, bound to the external
-//              packages the code imports or the external Effect services it yields:
-//              "reflexion": {"bind": [{"element": "paymentsApi", "imports": ["^stripe$"], "services": ["^HttpClient\\."]}]}
-//   actual     file imports (facts/files.json), declaration references (facts/graph.json) and, for Effect
-//              code, service dependencies (facts/units.json): code that yields a service depends on the
-//              layer that provides it, even when nothing imports that layer's file
-//
-// Every pair of elements, at the component level and lifted to containers, is a convergence (declared
-// and present), a divergence (present, not declared) or an absence (declared, not present). A relation
-// declared between ancestors allows the pairs below it (hierarchical reflexion, Koschke and Simon 2003):
-// `a -> b` allows `a.x -> b.y`, and lifts to the containers of its ends.
-//
-// Weak edges: a pair whose only evidence is type-only (`import type`, references in type positions) and
-// comes from a single file pair is weak. It is a dependency, so it satisfies a declared relation (no
-// absence), but a weak divergence is listed without a warning unless `reflexion.weak` is "warn".
-// `reflexion.strict`: true (or ["divergence", "absence"]) turns the warnings into check problems.
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { exists, likec4, listFiles, makeDirectory, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
@@ -37,7 +15,6 @@ export type Reflexion = ReturnType<typeof reflexion>;
 export const CLASSES = ["convergence", "divergence", "absence"];
 const MAX_ITEMS = 200;
 
-/** Exports the LikeC4 model to build/likec4-model.json (as `atlas check` does) and returns it, or null. */
 export const exportModel = (atlas: Atlas) => Effect.gen(function* () {
   const mdir = atlas.content("model");
   if (!(yield* listFiles(mdir, ".c4")).length) return null;
@@ -64,7 +41,6 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   const elements = model?.elements ?? {};
   const title = (id: string): string => elements[id]?.title ?? id;
 
-  // --- Mapping -------------------------------------------------------------------------------------
   const keyOf = (f: string) => (owner[f] && !files[f]?.test ? `system.${owner[f]}` : null);
   const code = new Set(Object.values(owner).flatMap((k) => [`system.${k}`, `system.${k.split(".")[0]}`]));
   const binds = (cfg.bind ?? []).map((b) => ({ element: b.element, imports: (b.imports ?? []).map((r) => new RegExp(r)), services: (b.services ?? []).map((r) => new RegExp(r)) }));
@@ -73,7 +49,6 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   const covers = (anc: string, k: string) => k === anc || k.startsWith(anc + ".");
   const checkable = (e: string) => bound.has(e) || [...code].some((k) => covers(e, k));
 
-  // --- Actual dependencies -------------------------------------------------------------------------
   const deps = new Map<string, { from: string; to: string; items: Item[] }>();
   const add = (a: string | null, b: string | null, item: Item) => {
     if (!a || !b || a === b) return;
@@ -111,7 +86,6 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     }
   }
 
-  // --- Declared relations --------------------------------------------------------------------------
   const generated = new Set<string>();
   for (const text of generatedC4) {
     for (const m of text.matchAll(/^\s*([\w.]+)\s+-(?:\[[\w-]+\])?>\s+([\w.]+)\s+'((?:[^'\\]|\\.)*)'/gm)) generated.add(`${m[1]}\t${m[2]}\t${m[3].replace(/\\(.)/g, "$1")}`);
@@ -120,7 +94,6 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   for (const [id, r] of Object.entries<any>(model?.relations ?? {})) {
     const from = r.source?.model ?? r.source, to = r.target?.model ?? r.target;
     if (generated.has(`${from}\t${to}\t${r.title ?? ""}`)) continue;
-    // An element nested below a code component (a framework unit) is checked as that component.
     const asCode = (e: string) => (checkable(e) ? e : [...code].filter((k) => e.startsWith(k + ".")).sort((x, y) => y.length - x.length)[0] ?? e);
     const d: Declared = { id, from: asCode(from), to: asCode(to), title: r.title ?? "", source: r.metadata?.source ?? "", evidence: r.metadata?.evidence ?? "" };
     if (d.from !== from || d.to !== to) d.declaredAs = `${from} -> ${to}`;
@@ -130,7 +103,6 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     else declared.push(d);
   }
 
-  // --- Classification ------------------------------------------------------------------------------
   const weakRule = cfg.weak === "warn" ? "warn" : "allow";
   const summarize = (items: Item[]) => {
     const byKind: Record<string, number> = {};
@@ -143,7 +115,6 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   const rank = (i: Item) => ["service", "import", "external-service", "external-import", "ref", "type-import", "type-ref"].indexOf(i.kind);
   const levels: Record<string, ReflexionRow[]> = { component: [], container: [] };
   const build = (level: string, pairs: Map<string, Item[]>, decl: { rel: Declared; from: string; to: string }[], allow: Declared[]) => {
-    // pairs: Map "a\tb" -> items; decl: [{ rel, from, to }] at this level
     const rows = new Map<string, ReflexionRow>();
     for (const [k, items] of pairs) {
       const [from, to] = k.split("\t");
@@ -152,7 +123,6 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     for (const d of decl) {
       const k = `${d.from}\t${d.to}`;
       if (!rows.has(k)) {
-        // Present when any dependency below the declared ends exists at this level.
         const items = [...pairs].filter(([pk]) => { const [a, b] = pk.split("\t"); return covers(d.from, a) && covers(d.to, b); }).flatMap(([, it]) => it);
         rows.set(k, { level, from: d.from, to: d.to, declared: [], via: [], ...summarize(items), total: items.length });
       }
@@ -181,7 +151,6 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   const liftedDecl = declared.map((d) => ({ rel: d, from: lift(d.from), to: lift(d.to) })).filter((d) => d.from !== d.to);
   build("container", contPairs, liftedDecl, declared.filter((d) => !isComponentRule(d, lift)));
 
-  // --- Warnings ------------------------------------------------------------------------------------
   const strict: string[] = cfg.strict === true ? ["divergence", "absence"] : Array.isArray(cfg.strict) ? cfg.strict : [];
   const warnings: string[] = [], problems: string[] = [];
   for (const row of [...levels.container!, ...levels.component!]) {
@@ -197,12 +166,10 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   return { head, weakRule, strict, counts, declared: declared.length, unchecked, levels, warnings, problems, bound: [...bound] };
 }
 
-// A declared relation belongs to the component table unless both ends are containers.
 function isComponentRule(d: { from: string; to: string }, lift: (k: string) => string) {
   return lift(d.from) !== d.from || lift(d.to) !== d.to;
 }
 
-/** Text for `atlas reflexion`. */
 export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { level?: string; cls?: string; evidence?: number } = {}) {
   if (level && !r.levels[level]) fail(`--level must be container or component`);
   if (cls && !CLASSES.includes(cls)) fail(`--class must be one of ${CLASSES.join(", ")}`);

@@ -2,7 +2,7 @@
 //   scopes   code regions a flow can enter: top-level declarations (ids as in graph.json), class members
 //            (`path#Class.member`), local functions (`path#Outer.inner`) and object-literal members
 //            (`path#Layer.accept`). `callable` members run only when called by name; members of an object
-//            passed to a library call (`{ try: … }`, `{ execute: … }`) are `inline` and run with their parent.
+//            passed to a library call (`{ try: … }`, `{ execute: … }`) are `inline` and traced with their parent.
 //   sites    in source order, every hop a flow can take or stop at:
 //              call      a call or value reference to an in-repo scope
 //              service   `svc.m` where `svc` came from `yield* Service` (or a parameter typed with it); `impls`
@@ -33,7 +33,6 @@ type Binding = { service: string; client?: undefined; imported?: undefined; key?
 
 const FRAMEWORK = /^(effect|@effect\/|node:|react$|react-dom|@types\/|tslib$)/;
 const STORE = /sql|\bdb\b|database|redis|\bkv\b|mongo|prisma|drizzle|knex|kysely|postgres|\bpg\b|mysql|sqlite|dynamo|firestore|storage|cache/i;
-// A parameter or field typed with an outside type is a client of that system only when the type names one.
 const CLIENT_TYPE = /(Client|Adapter|Harness|Runtime|Api|API|Sdk|SDK|Connection|Pool|Session|Conversation|Bus|Queue|Broker|Bot|Server|Socket|Transport|Store|Database|Db|Cache|Octokit|Agent)$/;
 const DATA_METHOD = /^(map|filter|join|find|findIndex|forEach|reduce|some|every|includes|slice|splice|push|pop|shift|concat|sort|flat|flatMap|keys|values|entries|toString|trim|split|replace|startsWith|endsWith|indexOf|at|get|has|set|then|catch|finally|pipe)$/;
 const HANDLER = /^(catch\w*|orElse\w*|on(Error|Failure|Interrupt|Exit)|tapError\w*|tapCause\w*|ensuring|retry\w*|ifFailure|whenFalse)$/;
@@ -65,7 +64,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
     if (ts.isIdentifier(expr)) { const t = symbolTarget(sym(expr)); return t && services.has(t) ? t : null; }
     if (ts.isPropertyAccessExpression(expr)) {
       if (externalNames.has(text(expr))) return `external:${text(expr)}`;
-      // `ns.Service` names a service; `svc.method` (a member declared inside it) does not.
       const d = sym(expr.name)?.declarations?.[0];
       if (!d || !(ts.isClassDeclaration(d) || ts.isVariableDeclaration(d) || ts.isImportSpecifier(d) || ts.isExportSpecifier(d))) return null;
       const t = symbolTarget(sym(expr.name));
@@ -100,7 +98,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
     }
   }
 
-  // --- Scopes ----------------------------------------------------------------------------------------
   const scopes: Record<string, Scope> = {}, scopeOfNode = new Map<ts.Node, string>(), impls: Record<string, Record<string, any[]>> = {};
   const addScope = (node: any, name: string, parent: string | null, kind: string, extra: Partial<Scope> = {}) => {
     const sf = node.getSourceFile(), file = rel(sf.fileName);
@@ -113,8 +110,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
     return id;
   };
   const nameOf = (n: any): string | null => (n && (ts.isIdentifier(n) || ts.isStringLiteralLike(n) || ts.isPrivateIdentifier(n)) ? n.text : null);
-  // Which service an object literal implements: `S.of({…})`, `Layer.succeed(S, {…})`, `Context.add(S, {…})`,
-  // or the object returned from the generator handed to `Layer.effect(S, …)`.
   const implOf = (obj: ts.Node): string | null => {
     let p: any = obj.parent;
     while (p && ts.isParenthesizedExpression(p)) p = p.parent;
@@ -132,7 +127,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
     if (ts.isCallExpression(call) && /^Layer\.(effect|scoped|sync)$/.test(calleeText(call))) return serviceOf(call.arguments[0]);
     return null;
   };
-  // Is an object literal an argument of a call into a library (its function members run as part of that call)?
   const libraryArg = (obj: ts.Node) => {
     let p: any = obj.parent;
     while (p && ts.isParenthesizedExpression(p)) p = p.parent;
@@ -144,8 +138,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
     if (imp) return imp.external;
     return !symbolTarget(s) && !s?.declarations?.length;
   };
-  // The in-repo interface or type an object literal is written against (its contextual type), so a call through
-  // that interface can list the objects that may receive it.
   const ifaceImpls: Record<string, Record<string, string[]>> = {};
   const ifaceKey = (d: ts.InterfaceDeclaration | ts.TypeAliasDeclaration) => { const f = rel(d.getSourceFile().fileName); return ctx.fileSet.has(f) && d.name ? `${f}#${d.name.text}` : null; };
   const ifaceOfObject = (obj: ts.Expression) => {
@@ -155,8 +147,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
     const d = s?.declarations?.find((x): x is ts.InterfaceDeclaration | ts.TypeAliasDeclaration => ts.isInterfaceDeclaration(x) || ts.isTypeAliasDeclaration(x));
     return d ? ifaceKey(d) : paramIface(obj);
   };
-  // Fallback when inference gives up (generic wrappers such as Effect.fn): the annotated type of the in-repo
-  // callee's parameter that receives the object.
   const paramIface = (obj: ts.Expression): string | null => {
     let p: any = obj.parent;
     while (p && ts.isParenthesizedExpression(p)) p = p.parent;
@@ -184,8 +174,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
     const visit = (n: any, parent: string | null) => {
       let here = parent;
       if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer && (!parent || containsFn(n.initializer))) {
-        // A local whose value is computed where it is declared (`const x = await run(…)`) runs there; only a local
-        // that holds a function (or an Effect built from one) runs when it is called.
         const v = unwrap(n.initializer);
         const holdsFn = isFn(v) || (ts.isCallExpression(v) && !ts.isAwaitExpression(n.initializer) && /^(Effect\.(gen|fn\w*)|Action\.\w+|\w+\.implement)$/.test(calleeText(v)));
         here = addScope(n, n.name.text, parent, parent ? "local" : "decl", parent && !holdsFn ? { inline: true } : {});
@@ -200,7 +188,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
         if (svc) ((impls[svc] ??= {})[nameOf(n.name)!] ??= []).push(here!);
         else if (!lib) { const i = ifaceOfObject(n.parent); if (i) ((ifaceImpls[i] ??= {})[nameOf(n.name)!] ??= []).push(here!); }
       } else if (ts.isPropertyAssignment(n) && ts.isObjectLiteralExpression(n.parent) && nameOf(n.name) && parent && ts.isCallExpression(unwrap(n.initializer))) {
-        // `finish: makeFinish(sql)`: the member is whatever the in-repo factory returns, so it points at the factory.
         const svc = implOf(n.parent);
         if (svc) ((impls[svc] ??= {})[nameOf(n.name)!] ??= []).push({ callee: unwrap(unwrap(n.initializer).expression) });
       } else if (ts.isShorthandPropertyAssignment(n) && parent) {
@@ -225,10 +212,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
   }
 
 
-  // --- Bindings: what a local name holds --------------------------------------------------------------
   const bindCache = new Map<ts.Node, Binding | null>();
-  // Only the type itself names a service or client: `S`, `S["Service"]`, `typeof S.Service`, `Client | undefined`;
-  // a service named inside type arguments (`Effect.Success<S["Service"]["next"]>`) describes a value, not S.
   const typeBinding = (t: any): Binding | null => {
     if (!t) return null;
     if (ts.isParenthesizedTypeNode(t)) return typeBinding(t.type);
@@ -267,11 +251,9 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
       const init = unwrap(d.initializer);
       if (ts.isYieldExpression(init) && init.asteriskToken && init.expression) {
         const svc = serviceOf(init.expression);
-        // The key names this variable, so only calls on the same client object are linked to its callbacks.
         if (svc) b = svc.startsWith("external:") ? { client: svc.slice(9), key: `${rel(d.getSourceFile().fileName)}:${lineOf(d.getSourceFile(), d.getStart())}`, store: isStoreName(svc) } : { service: svc };
         else b = returnedBinding(unwrap(init.expression));
       } else if (ts.isCallExpression(init) && (b = returnedBinding(init))) {
-        // a helper that builds or fetches a client: `const client = makeClient(…)`
       } else if (ts.isNewExpression(init) || ts.isCallExpression(init)) {
         const r = rootOf(init.expression);
         const y = r && ts.isYieldExpression(r) && r.asteriskToken && r.expression ? serviceOf(r.expression) : null;
@@ -291,8 +273,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
     bindCache.set(d, b);
     return b;
   };
-  // What an in-repo helper returns, when that is a client or a service: `return client.pipe(…)` after
-  // `const client = yield* HttpClient.HttpClient`.
   const returnDepth = { n: 0 };
   const returnedBinding = (call: any): Binding | null => {
     if (!call || !ts.isCallExpression(call) || returnDepth.n > 3) return null;
@@ -310,7 +290,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
     try {
       for (const e of exprs) {
         const r = rootOf(e);
-        // `return HttpClient.makeWith(…)`: a new client of an external Effect service's kind
         const ns = r && ts.isIdentifier(r) ? [...externalNames].find((x) => x.startsWith(r.text + ".")) : null;
         if (ns) return { client: ns, key: `external:${ns}`, store: isStoreName(ns) };
         const b = r && ts.isIdentifier(r) ? bindingOf(r) : ts.isCallExpression(unwrap(e)) ? returnedBinding(unwrap(e)) : null;
@@ -319,8 +298,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
     } finally { returnDepth.n--; }
     return null;
   };
-  // `p.m()` on a parameter of an in-repo function: whatever object its callers pass there decides. The callers'
-  // object-literal members are collected under ifaceImpls["param:<function scope>#<index>"].
   const paramMember = (root: ts.Identifier, member: string) => {
     const d = sym(root)?.valueDeclaration;
     if (!d || !ts.isParameter(d) || !isFn(d.parent)) return null;
@@ -331,7 +308,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
     const i = (d.parent as ts.SignatureDeclaration).parameters.indexOf(d);
     return { iface: `${root.text} (parameter ${i + 1} of ${fnScope.split("#")[1]})`, ifaceKey: `param:${fnScope}#${i}`, member, decl: `${rel(d.getSourceFile().fileName)}:${lineOf(d.getSourceFile(), d.getStart())}` };
   };
-  // A call through an in-repo interface or type member: dispatched at runtime to whatever object was passed in.
   const interfaceOf = (nameNode: ts.Node) => {
     const s = sym(nameNode);
     const d = s?.declarations?.[0];
@@ -357,7 +333,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
     return sid;
   };
 
-  // --- SQL ---------------------------------------------------------------------------------------------
   const sqlOf = (tpl: string) => {
     const q = tpl.replace(/\$\{[^}]*\}/g, "?");
     const kw = q.match(/\b(INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|SELECT|WITH|CREATE|REPLACE\s+INTO)\b/i);
@@ -369,7 +344,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
     return { op: writes.length ? "write" : "read", from, writes: uniq(writes), reads: uniq(reads.filter((t) => !writes.some((w) => w.toLowerCase() === t.toLowerCase()) || /\bSELECT\b/i.test(q))), keyword: kw[0] };
   };
 
-  // --- Sites ---------------------------------------------------------------------------------------------
   const sites: Site[] = [];
   const condOf = (n: ts.Node, scopeNode: ts.Node): Cond | undefined => {
     for (let c: ts.Node = n, p: any = n.parent; p && p !== scopeNode; c = p, p = p.parent) {
@@ -437,7 +411,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
       } else if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && !(ts.isCallExpression(n.parent) && unwrap(n.parent.expression) === n)) {
         const b = bindingOf(n.expression);
         if (b?.service) add(n, owner, scopeNode, { via: "service", service: b.service, member: n.name.text, text: n.getText() });
-        // `client.execute` handed to a pipe: the call happens there
         else if (b?.client && !DATA_METHOD.test(n.name.text) && (ts.isCallExpression(n.parent) && n.parent.arguments.includes(n))) add(n, owner, scopeNode, { via: "external", system: b.client, bind: b.key, store: b.store || isStoreName(b.client) || undefined, text: n.getText() });
       } else if (ts.isIdentifier(n) && n.parent && !(ts.isCallExpression(n.parent) && n.parent.expression === n) && !(ts.isNewExpression(n.parent) && n.parent.expression === n) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) && !("name" in n.parent && n.parent.name === n) && !ts.isPropertyAssignment(n.parent)) {
         const t = scopeTarget(n);
@@ -448,7 +421,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
     visit(sf, null, sf);
   }
 
-  // --- Entries with the extent of their call -------------------------------------------------------------
   const entries = (units?.entries ?? []).map((e) => {
     const sf = sources.find(([f]) => f === e.file)?.[1];
     let best: ts.Node | null = null;
@@ -461,13 +433,10 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
   });
   for (const m of Object.values(impls)) for (const [k, v] of Object.entries(m)) m[k] = [...new Set(v.map((x) => (typeof x === "string" ? x : x.node ? scopeOfNode.get(x.node) : scopeTarget(ts.isPropertyAccessExpression(x.callee) ? x.callee.name : x.callee))).filter((x): x is string => !!x))];
   for (const m of Object.values(ifaceImpls)) for (const k of Object.keys(m)) m[k] = [...new Set(m[k])];
-  // A parameter's member call is kept only when some caller passes an object literal with that member.
   for (let i = sites.length - 1; i >= 0; i--) { const s = sites[i]; if (s.ifaceKey?.startsWith("param:") && !ifaceImpls[s.ifaceKey]?.[s.member!]) sites.splice(i, 1); }
   return { scopes, sites, impls, ifaceImpls, entries };
 }
 
-// Python call sites (python_calls.py, stdlib ast) in the same schema, merged into `calls` when there are both;
-// [project.scripts] targets in pyproject.toml become entry points.
 export const pythonCalls = (calls: Calls | null, { target, listing, files, manifests }: { target: string; listing: string; files: string[]; manifests: string[] }) => Effect.gen(function* () {
   const scripts: Record<string, string> = {};
   for (const m of manifests.filter((m) => m.endsWith("pyproject.toml"))) {

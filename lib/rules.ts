@@ -33,10 +33,6 @@
 //   unit:<name>        a declaration or Effect unit by name or id: a service, a layer (`Name.layer`), a function
 //   external:<name>    an external Effect service such as SqlClient (from facts/units.json)
 //   package:<glob>     an imported third-party package or module, such as `pg` or `@effect/sql*`
-//
-// Facts used: edges.json (file imports, typeOnly), files.json (external imports), graph.json (declaration
-// references, value or type) and units.json (a layer or function that yields a service, layer composition,
-// a layer providing a service; a yield of an external service such as SqlClient is a dependency on it).
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { exists, readText, remove, writeJSON, type Atlas, type Io } from "./io.ts";
@@ -76,10 +72,8 @@ const TYPES = ["forbid", "only", "independent", "acyclic"];
 const SELECTORS = ["path", "module", "component", "unit", "external", "package"];
 const LEVELS = ["file", "module", "component", "package"];
 const VERB: Record<string, string> = { import: "imports", "import-type": "imports types from", package: "imports package", "package-type": "imports types from package", ref: "uses", "ref-type": "uses the type", yields: "yields", composes: "composes", provides: "provides" };
-// Which edge shows a dependency best: a `yield*` or a reference points at the line that uses it.
 const RANK: Record<string, number> = { yields: 0, composes: 1, provides: 2, ref: 3, import: 4, package: 5, "ref-type": 6, "import-type": 7, "package-type": 8 };
 
-// --- Globs --------------------------------------------------------------------------------------
 const reEsc = (s: string) => s.replace(/[.+^${}()|[\]\\]/g, "\\$&");
 function globBody(g: string) {
   let s = "";
@@ -92,12 +86,9 @@ function globBody(g: string) {
   }
   return s;
 }
-/** A path-like glob: without wildcards it matches the path itself and everything under it. */
 const globRe = (g: string) => (/[*?]/.test(g) ? new RegExp(`^${globBody(g)}$`) : new RegExp(`^${reEsc(g.replace(/\/$/, ""))}(?:/.*)?$`));
 const exactRe = (g: string) => new RegExp(`^${globBody(g)}$`);
 
-// --- Parsing ------------------------------------------------------------------------------------
-/** Splits rules.md into an intro and rule sections: id, statement, reason, and the ```rule block. */
 export function parseRules(text: string) {
   const rules: RuleSection[] = [], problems: string[] = [];
   let cur: RuleSection | null = null, fence: Block | null = null, para: { line: number; text: string[] } | null = null;
@@ -163,7 +154,6 @@ function parseSide(text: string, errors: string[]): Side {
   return { pos: sels.filter((s) => !s.neg), neg: sels.filter((s) => s.neg), all: sels };
 }
 
-/** The machine form of one rule block. */
 export function compileRule(block: Block | null | undefined) {
   const c: Compiled = { type: null, edges: null, level: "file", tests: false, except: [], errors: [] };
   for (const { text, line } of block?.lines ?? []) {
@@ -205,8 +195,6 @@ export function compileRule(block: Block | null | undefined) {
   return c;
 }
 
-// --- Facts ----------------------------------------------------------------------------------------
-/** Every dependency the facts know, as edges between endpoints {file, node, external, package}. */
 export type RuleFacts = ReturnType<typeof ruleFacts>;
 export function ruleFacts({ files, graph, units, fileEdges, owner }: Pick<Facts, "files" | "graph" | "units" | "fileEdges" | "owner">) {
   const edges: DepEdge[] = [];
@@ -250,8 +238,6 @@ function matcher(facts: RuleFacts) {
   return { one, side };
 }
 
-// --- Evaluation ---------------------------------------------------------------------------------
-/** Evaluates rules.md text; returns per-rule results and the problems `atlas check` reports. */
 export function runRules(facts: RuleFacts, head: string, text: string, { only }: { only?: RuleSection[] } = {}) {
   const parsed = only ? { rules: only, problems: [] as string[] } : parseRules(text);
   const { one, side } = matcher(facts);
@@ -275,7 +261,6 @@ export function runRules(facts: RuleFacts, head: string, text: string, { only }:
     const kinds = c.edges ?? new Set(c.type === "acyclic" ? GROUPS.runtime : GROUPS.all);
     res.edges = [...kinds];
     res.edgesLabel = c.edgesText ?? (c.type === "acyclic" ? "runtime" : "all");
-    // Edges inside one file count only for rules between units, such as a layer and a service in one file.
     const unitRule = sels.some((s) => s.kind === "unit");
     const pool = facts.edges.filter((e) => kinds.has(e.kind) && e.from.file && (c.tests || !facts.files[e.from.file]?.test) && !(e.from.file === e.to.file && !(unitRule && e.from.node && e.to.node)));
 
@@ -331,7 +316,6 @@ export function runRules(facts: RuleFacts, head: string, text: string, { only }:
     const kept = [...pairs.values()].filter((p) => !exceptOf(p));
     const g = graphOf(kept);
     for (const members of scc(g).filter((cs) => cs.length > 1)) {
-      // The shortest cycle through the component's first member, as evidence.
       const inC = new Set(members), start = members[0], prev = new Map<string, string | null>([[start, null]]);
       let q = [start], hit: string | null = null;
       while (q.length && !hit) {
@@ -370,7 +354,6 @@ export function runRules(facts: RuleFacts, head: string, text: string, { only }:
   return { head, facts: { edges: facts.edges.length, declarations: facts.decls, units: facts.units }, summary, rules: results, problems, source: text };
 }
 
-/** The `atlas check` hook: verifies the reasons' citations as claims, evaluates the rules, writes build/rules.json. */
 export const checkRules = (atlas: Atlas, facts: Io<Facts>, { citations, problems, claims }: { citations: (items: RegExpExecArray[], where: string) => Io<Evidence[]>; problems: string[]; claims: Claim[] }) =>
   Effect.gen(function* () {
     const f = atlas.content("rules.md");
@@ -391,17 +374,14 @@ export const checkRules = (atlas: Atlas, facts: Io<Facts>, { citations, problems
     return r.summary;
   });
 
-// --- Site -----------------------------------------------------------------------------------------
 const STATUS_BADGE: Record<string, string> = { holds: "confirmed", "holds with exceptions": "partial", violated: "wrong", invalid: "unsupported" };
 
-/** The Invariants page: rules.md rendered with each rule's verdict and evidence in place of its block. */
 export function invariantsPage(result: RulesResult, { render, cite }: { render: (md: string) => { html: string; ev: CitedMap }; cite: (ev: CitedMap, m: (string | null | undefined)[]) => string }) {
   const byId = new Map(result.rules.map((r) => [r.id, r]));
   const badge = (r: RuleResult) => `<span class="badge ${STATUS_BADGE[r.status!]}">${esc(r.status)}</span>`;
   let fence: string | null = null, pending: string | null = null;
   const out: string[] = [];
   if (!/^#\s/m.test(result.source.split(/^##\s/m)[0])) out.push("# Invariants", "");
-  // Each rule's block becomes a panel at the end of its section; the summary goes before the first rule.
   for (const line of result.source.split("\n")) {
     if (fence) {
       const end = /^\s*```\s*$/.test(line);
@@ -431,7 +411,6 @@ export function invariantsPage(result: RulesResult, { render, cite }: { render: 
   const list = (title: string, xs: Violation[]) => {
     if (!xs.length) return "";
     if (!xs[0].reason) return `<h4>${title} (${xs.length})</h4>${items(xs)}`;
-    // Known exceptions, one group per `except:` line, under its reason.
     const byReason = new Map<string, Violation[]>();
     for (const x of xs) (byReason.get(x.reason!) ?? byReason.set(x.reason!, []).get(x.reason!)!).push(x);
     return `<h4>${title} (${xs.length})</h4>${[...byReason].map(([r, g]) => `<p><em>Allowed because:</em> ${inline(r)}</p>${items(g)}`).join("")}`;
@@ -447,7 +426,6 @@ ${r.errors.length ? `<ul>${r.errors.map((e) => `<li class="marker">${esc(e)}</li
   return { body: `<article class="prose">${body}</article>`, ev };
 }
 
-// Tarjan's strongly connected components.
 function scc(g: Record<string, string[]>) {
   let i = 0;
   const idx: Record<string, number> = {}, low: Record<string, number> = {}, on = new Set<string>(), st: string[] = [], out: string[][] = [];

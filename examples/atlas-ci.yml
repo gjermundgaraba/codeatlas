@@ -1,7 +1,4 @@
-# Example GitHub Actions workflow for a repository that keeps codeatlas vendored at tools/codeatlas.
-# On every pull request it draws the change (`atlas diff`, no agent and no prior atlas needed) and uploads
-# the page as an artifact. When the repository also keeps a checked atlas at docs/atlas (atlas.json
-# "target": "../.."), it checks that atlas still verifies and lists the claims the pull request edits.
+# For an optional atlas kept in docs/atlas, set "target": "../.." in its atlas.json.
 name: atlas
 on: pull_request
 jobs:
