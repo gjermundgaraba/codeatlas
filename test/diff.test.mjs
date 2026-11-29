@@ -52,3 +52,18 @@ test("writes one self-contained page, and the site adds it", () => {
   assert.match(f.read("build/site/changes/audit.html"), /Audit every saved order/);
   assert.match(f.read("build/site/index.html"), /href="changes\/audit\.html"/);
 });
+
+test("a narration must cover every changed code file and cite lines that exist at the change's head", () => {
+  f.write("content/changes/audit.json", JSON.stringify({
+    intent: "Saved orders are audited.",
+    chapters: [{ title: "Store", files: ["packages/store/src/orders.ts"], text: "saveOrder records each save. ⟦packages/store/src/orders.ts#L6⟧" },
+      { title: "Audit", files: ["packages/audit/src/log.ts", "packages/api/src/health.ts"], text: "record prints the event. ⟦packages/audit/src/log.ts#L40⟧" }],
+  }));
+  const bad = f.atlas("check", "--no-model");
+  assert.match(bad.out, /change\/audit chapter 2: packages\/audit\/src\/log\.ts#L40-L40 range outside 1-\d+ at/);
+  f.write("content/changes/audit.json", JSON.stringify({
+    intent: "Saved orders are audited.",
+    chapters: [{ title: "Store", files: ["packages/store/src/orders.ts"], text: "saveOrder records each save. ⟦packages/store/src/orders.ts#L6⟧" }],
+  }));
+  assert.match(f.atlas("check", "--no-model").out, /change\/audit: changed file packages\/audit\/src\/log\.ts is in no chapter/);
+});

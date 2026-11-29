@@ -47,7 +47,7 @@ Only when asked:
 
 - **Wiki** (`brief mapper`, one subagent per page or small group, in waves following the dependency order the plan gives): `content/pages/wiki/`. A grounded wiki is good orientation but takes most of a full run's time and is read, not seen; the experiments below found it did not help an agent find the files a change touches.
 - **Agent files** (`brief agent-files`) and the evals (`brief eval-agent-files`, `brief eval-localization`).
-- **Code changes**: `atlas diff <base>..<head>` needs no stage at all. Run it whenever someone asks what a change or pull request does.
+- **Code changes**: `atlas diff <base>..<head> --id <id>` needs no stage at all; run it whenever someone asks what a change or pull request does. To narrate it for a reviewer, give one subagent `brief change` with the id: it writes `content/changes/<id>.json` (the intent, 1–5 chapters in reading order, and callouts), `atlas check` verifies every citation at the change's head commit, and the next `atlas diff` or `atlas build` puts the text on the page.
 - **Refresh** when the target moves: `atlas refresh --relink`, then send each stale claim's page back to its writer with the stale list, and re-audit what changed.
 
 For a first look in under half an hour, run `brief quick` instead of stages 2–5, and say in the result that it is unverified.
