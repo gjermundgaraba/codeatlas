@@ -1,4 +1,3 @@
-// Diagrams on the page: checked diagram specs (content/views/*.json) and inline model views.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

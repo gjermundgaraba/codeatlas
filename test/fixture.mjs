@@ -1,4 +1,3 @@
-// Builds a tiny TypeScript monorepo with git history and an atlas for it, in a fresh temp dir.
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";

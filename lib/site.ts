@@ -1,19 +1,3 @@
-// `atlas build`: renders everything under content/ plus facts/ into build/site, a static site.
-//
-// Markdown extensions (in content/pages/**/*.md):
-//   ⟦path#L10-L20⟧, commit:<sha>   citation chips; hover shows the cited lines, click pins them
-//   [[slug]]                        link to another page (title filled in)
-//   ![caption](view:name)           draws the checked diagram content/views/name.json inline, or
-//                                   embeds content/views/name.html in a sized iframe
-//   ![caption](walkthrough:id)      card linking a walkthrough
-//   ![caption](chart:hotspots|coupling|clusters|modules)   chart computed from facts/
-//   ![caption](model:viewId)        that LikeC4 view drawn inline, with a link to the full viewer
-//   ![caption](eval:name)           table from content/evals/name.json
-//   ![caption](agentfile:path)      diff of a drafted agent file against the target repo
-//   ![caption](query:who-provides?thing=X)   one `atlas query` answer, pinned (see explore.ts)
-//   UNVERIFIED: / INFERRED:         rendered as markers
-// content/rules.md becomes the Invariants page, with each rule's verdict from build/rules.json.
-// Audit verdicts from content/audits/*.jsonl appear as badges after the claim they judge.
 import path from "node:path";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -108,7 +92,6 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
   const agentFiles = [...drafts.keys()];
   const verdicts = claims.reduce((a: Record<string, number>, c) => (c.audit ? ((a[c.audit.verdict] = (a[c.audit.verdict] ?? 0) + 1), a) : a), {});
 
-  // --- Model viewer --------------------------------------------------------------------------
   let modelViews: ModelView[] = [];
   if (lm?.views) modelViews = Object.values(lm.views as Record<string, any>).map((v) => ({ id: v.id, title: v.title ?? v.id, description: v.description?.txt ?? v.description ?? "", width: v.bounds?.width, dynamic: v._type === "dynamic" }));
   const viewerHref = (id: string) => (viewerOk ? `model/index.html#/view/${encodeURIComponent(id)}/` : "#");
@@ -119,7 +102,6 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
     return `<figure class="model-view"${v?.width ? ` style="max-width:${Math.ceil(v.width)}px"` : ""}><div class="scroll"><likec4-view view-id="${esc(id)}" browser="true"${v?.width ? ` style="min-width:${Math.ceil(v.width * MIN_VIEW_SCALE)}px"` : ""}></likec4-view></div><figcaption class="ui-caption">${esc(caption || v?.title || id)}.${open}</figcaption></figure>`;
   };
 
-  // --- Navigation ----------------------------------------------------------------------------
   const nav: NavItem[] = [];
   const add = (group: string, href: string, title: string, order = 100) => nav.push({ group, href, title, order });
   add("Start", "index.html", "Home", 0);
@@ -136,7 +118,6 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
   if (Object.keys(evals).length) add("Evaluation", "evals.html", "Evaluations", 50);
   add("Evaluation", "claims.html", "All claims and verdicts", 90);
   const GROUPS = ["Start", "Changes", "Guide", "Flows", "Architecture", "Wiki", "Decisions", "For agents", "Evaluation", "Notes"];
-  // Known groups in a fixed order; "Wiki: server core" style subgroups sort right after their parent.
   const rankOf = (g: string) => { const i = GROUPS.indexOf(g.split(":")[0].trim()); return (i < 0 ? GROUPS.length : i) + (g.includes(":") ? 0.5 : 0); };
   const groups = [...new Set(nav.map((n) => n.group))].sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
 
@@ -153,7 +134,6 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
   const files: [string, string][] = [];
   const write = (rel: string, html: string) => void files.push([rel, html]);
 
-  // --- Citations -----------------------------------------------------------------------------
   const evidencePayload = (ev: CitedMap, p: string, a: number, b: number, claimText: string) => {
     const k = `${p}#L${a}-L${b}`;
     if (!ev[k]) {
@@ -175,7 +155,6 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
   };
   const badge = (c: Claim | null | undefined) => (c?.audit ? `<span class="badge ${esc(c.audit.verdict)}" title="${esc(`${c.audit.verdict}${c.audit.fixed ? " (fixed)" : ""} — ${c.audit.note ?? ""} (${c.audit.by})`)}">${esc(c.audit.verdict)}${c.audit.fixed ? " · fixed" : ""}</span>` : "");
 
-  // --- Embeds --------------------------------------------------------------------------------
   const up0 = (rel: string) => (rel.split("/").length > 1 ? "../".repeat(rel.split("/").length - 1) : "");
   const embed = (kind: string, arg: string, caption: string, rel: string, ev: CitedMap) => {
     const up = up0(rel);
@@ -214,7 +193,6 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
     return `<div class="diff"><table><colgroup><col style="width:40px"><col><col style="width:40px"><col></colgroup><thead><tr><td colspan="2">${esc(rel)} in the repo: ${orig.split("\n").length} lines, ${(Buffer.byteLength(orig) / 1024).toFixed(1)} KB</td><td colspan="2">Draft: ${draft.split("\n").length} lines, ${(Buffer.byteLength(draft) / 1024).toFixed(1)} KB</td></tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
   };
 
-  // --- Markdown pages ------------------------------------------------------------------------
   const renderMarkdown = (md: string, rel: string, slug: string) => {
     const ev: CitedMap = {};
     let n = 0;
@@ -248,7 +226,6 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
     write(rel, shell(rel, rel, p.title, `<article class="prose">${own.length ? meta : ""}${html}</article>`, ev));
   }
 
-  // --- Walkthroughs --------------------------------------------------------------------------
   for (const w of walkthroughs) {
     const s = w.spec;
     const snippet = (node: WtSource) => {
@@ -270,13 +247,11 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
     write(rel, shell(rel, rel, s.label ?? s.title, `<link rel="stylesheet" href="../assets/walkthrough.css"><div class="wt"><div data-mount="walkthrough"></div>${footer}</div><script type="application/json" id="wt-data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`));
   }
 
-  // --- Views ---------------------------------------------------------------------------------
   for (const { rel: name, text: html } of views) {
     const full = /<html[\s>]/i.test(html) ? html : `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="../assets/kit.css"><style>body{padding:2px 2px 8px;background:transparent}</style></head><body>${html}<script src="../assets/kit.js"></script></body></html>`;
     write(`views/${path.posix.basename(name)}`, full);
   }
 
-  // --- Architecture --------------------------------------------------------------------------
   if (modelViews.length || viewerOk) {
     const modelClaims = claims.filter((c) => c.kind === "model");
     const src = modelClaims.reduce((a: Record<string, number>, c) => ((a[c.source!] = (a[c.source!] ?? 0) + 1), a), {});
@@ -290,7 +265,6 @@ ${inferred.length ? `<h2>Inferred items (no direct evidence)</h2><ul>${inferred.
     write("architecture.html", shell("architecture.html", "architecture.html", "Architecture model", body));
   }
 
-  // --- Facts ---------------------------------------------------------------------------------
   {
     const sum = summary ? marked.parse(summary.replace(/^# .*\n/, "")) as string : "";
     const body = `<article class="prose"><h1>Structure and history</h1><p>Computed by <code>atlas analyze</code> from the import graph and git history; no model wrote any of it.${hasReflexion ? ` <a href="reflexion.html">Declared vs actual</a> checks the architecture model against these dependencies.` : ""}</p>
@@ -305,24 +279,20 @@ ${inferred.length ? `<h2>Inferred items (no direct evidence)</h2><ul>${inferred.
 
   if (reflexion) { const { body, ev } = reflexionPage(reflexion, evidencePayload); write("reflexion.html", shell("reflexion.html", "reflexion.html", "Reflexion", body, ev)); }
 
-  // --- Code changes (atlas diff) ------------------------------------------------------------------
   for (const c of changes) {
     const { body, ev } = c.page;
     const rel = `changes/${c.id}.html`;
     write(rel, shell(rel, rel, c.subject, `<style>${CHANGE_CSS}</style>${body}`, ev));
   }
 
-  // --- Agent files ---------------------------------------------------------------------------
   if (agentFiles.length) {
     const body = `<article class="prose"><h1>Agent context files</h1><p>Drafted files for coding agents, compared with what the repository has today. They live in <code>content/agent-files/</code> at the paths they would have in the repo; nothing here is applied to the repository.</p>${bySlug.has("agents") ? `<p>Read the rationale on [[agents]].</p>`.replace("[[agents]]", `<a href="agents.html">${esc(bySlug.get("agents")!.title)}</a>`) : ""}
 ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("")}</article>`;
     write("agent-files.html", shell("agent-files.html", "agent-files.html", "Agent context files", body));
   }
 
-  // --- Evals ---------------------------------------------------------------------------------
   if (Object.keys(evals).length) write("evals.html", shell("evals.html", "evals.html", "Evaluations", `<article class="prose"><h1>Evaluations</h1>${Object.entries(evals).map(([k, e]) => `<h2>${esc(e.title ?? k)}</h2>${evalTable(e, k)}`).join("")}</article>`));
 
-  // --- Claims --------------------------------------------------------------------------------
   {
     const ev: CitedMap = {};
     const rows = claims.map((c) => {
@@ -338,7 +308,6 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
     write("claims.html", shell("claims.html", "claims.html", "All claims", body, ev));
   }
 
-  // --- Home ----------------------------------------------------------------------------------
   {
     const home = bySlug.get("index") ?? bySlug.get("overview");
     let intro = "", ev: CitedMap = {};

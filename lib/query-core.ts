@@ -1,12 +1,3 @@
-//   buildIndex(facts)          facts = { graph, units, files, fileEdges, components?, moduleOrder? }
-//   ask(ix, q, params, opts)   one answer: { q, title, summary, rows, empty, json } or { error, choices }
-//   matrix(ix, opts)           the layered dependency structure matrix (module, component or unit level)
-//   catalog(ix)                every thing a question can be about, for pickers
-//   packFacts / unpackFacts    the compact form the site ships as data/explore.json
-//
-// A thing is a declaration id (path#Name), a declaration name (Outbox), a file path or suffix, a module
-// (apps/api/src/billing), an external service (SqlClient), or an explicit group: module:<m>, file:<f>,
-// component:<id> (atlas.json model.components) or unit:<service id> (an Effect service with its layers).
 
 import type { Decl, Def, Entry, FileEdge, FileRecord, Graph, Layer, Service, Units } from "./facts.ts";
 
@@ -48,7 +39,6 @@ export const QUESTION = Object.fromEntries(QUESTIONS.map((x) => [x.q, x]));
 
 const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
-// --- Index -------------------------------------------------------------------------------------------
 export function buildIndex({ graph, units = null, files = {}, fileEdges = [], components = null, moduleOrder = [] }: IndexFacts) {
   graph ??= { decls: {}, refs: [] };
   const nodes = new Map<string, Node>();
@@ -62,7 +52,6 @@ export function buildIndex({ graph, units = null, files = {}, fileEdges = [], co
   };
   for (const [id, d] of Object.entries(graph.decls)) node(id, { label: `${d.name}`, file: d.file, line: d.start, end: d.end, kind: d.kind, test: !!files[d.file]?.test });
   for (const r of graph.refs) edge(r.from, r.to, r.kind === "type" ? "type" : "ref", { file: graph.decls[r.from]?.file, line: r.line, count: r.count });
-  // Languages without a declaration graph (Python, Go) get one node per file and their import edges.
   const covered = new Set(Object.values(graph.decls).map((d) => d.file));
   for (const [f, r] of Object.entries(files)) if (!covered.has(f)) node(f, { label: base(f), file: f, line: 1, end: r.loc, kind: "File", test: !!r.test });
   for (const e of fileEdges) if (!covered.has(e.from) && !covered.has(e.to)) edge(e.from, e.to, e.typeOnly ? "type" : "ref", { file: e.from, names: e.names });
@@ -79,7 +68,6 @@ export function buildIndex({ graph, units = null, files = {}, fileEdges = [], co
     for (const s of units.services) {
       const n = node(s.id, {});
       n.service = s;
-      // The Effect indirection: code that yields a service runs whichever layer provides it.
       for (const p of [...s.providedBy, ...(s.providedInline ?? [])]) edge(s.id, p, "provided-by", { file: nodes.get(p)?.file, line: nodes.get(p)?.line });
     }
     for (const u of units.uses) edge(u.from, u.to, "yields", { file: u.file, line: u.line, count: u.count });
@@ -93,7 +81,6 @@ export function buildIndex({ graph, units = null, files = {}, fileEdges = [], co
   return { graph, units, files, fileEdges, components, moduleOrder, modIndex, nodes, out, inn, covered, unitOwners: undefined as Map<string, string> | undefined };
 }
 
-// --- Resolving what the user named ------------------------------------------------------------------
 const GROUP_RE = /^(module|file|component|unit):(.+)$/;
 export function resolveThing(ix: Index, raw: unknown): Resolved {
   const q = String(raw ?? "").trim();
@@ -119,7 +106,6 @@ export function resolveThing(ix: Index, raw: unknown): Resolved {
   if (byName.length) {
     const prod = byName.filter((n) => !n.test);
     const pick = prod.length ? prod : byName;
-    // A name shared by a service class and other things resolves to the service.
     const svc = pick.filter((n) => n.service);
     if (svc.length === 1 || pick.length === 1) return { ids: [(svc[0] ?? pick[0])!.id], label: q };
     return { ambiguous: pick.map((n) => n.id) };
@@ -141,7 +127,6 @@ function must(ix: Index, q: unknown, what = "thing") {
   return r as Extract<Resolved, { ids: string[] }>;
 }
 
-// An Effect service as a unit: its class, its class's members, and the layers that provide it.
 function unitMembers(ix: Index, id: string) {
   const n = ix.nodes.get(id);
   if (n?.kind === "External") return [id];
@@ -157,19 +142,16 @@ function unitOwners(ix: Index) {
   }
   for (const n of ix.nodes.values()) {
     if (n.kind === "External") own.set(n.id, n.id);
-    // Class members such as `Outbox.layer` belong to the class's service.
     const parent = n.id.replace(/\.[^.#/]+$/, "");
     if (parent !== n.id && own.has(parent) && !own.has(n.id)) own.set(n.id, own.get(parent)!);
   }
   return (ix.unitOwners = own);
 }
 
-// --- Matrix levels: which group a node belongs to, and which edges count between groups ---------------
 type Level = { label: string; owner: (ix: Index) => (n: Node) => string | undefined; edge: (e: Edge, ix: Index) => boolean };
 export const LEVELS: Record<string, Level> = {
   module: { label: "Modules", owner: (ix) => (n) => (n.file ? ix.files[n.file]?.module : undefined), edge: (e) => e.kind === "ref" || e.kind === "type" },
   component: { label: "Components", owner: (ix) => (n) => (n.file ? ix.components?.[n.file] : undefined), edge: (e) => e.kind === "ref" || e.kind === "type" },
-  // Between services, a reference into another service's class or layers, or a yield* of an external.
   unit: { label: "Effect services", owner: (ix) => { const own = unitOwners(ix); return (n) => own.get(n.id); }, edge: (e, ix) => e.kind === "ref" || e.kind === "type" || (e.kind === "yields" && ix.nodes.get(e.to)?.kind === "External") },
 };
 export function levels(ix: Index) {
@@ -186,9 +168,6 @@ const show = (ix: Index, id: string) => {
 const evOf = (e: Edge) => (e.file ? { file: e.file, line: e.line } : null);
 const VERB: Record<EdgeKind, string> = { ref: "uses", type: "uses the type", composes: "composes", provides: "provides", "provided-by": "is provided by", yields: "yields", runs: "runs", member: "has member" };
 
-// --- Questions ---------------------------------------------------------------------------------------
-// Rows are lists of parts: strings, {node: id}, {thing: q, label}, {ev: {file, line}}, {code: s}.
-// A row may carry `depth` (indent) and `detail` (more rows, collapsed on the page, left out in text).
 export function ask(ix: Index, q: string, params: Params = {}, opts: QueryOpts = {}): Answer {
   try { return answer(ix, q, params, opts); }
   catch (e) { if (e instanceof Unresolved) return { q, error: e.message, choices: e.choices }; throw e; }
@@ -253,7 +232,6 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
   if (q === "uses") {
     const r = must(ix, params.thing);
     const set = new Set(r.ids);
-    // One row per user; a `yield*` says more than the plain reference it implies.
     const rank: Record<string, number> = { yields: 0, composes: 1, runs: 1, "provided-by": 1, ref: 2, type: 3, member: 4 };
     const best = new Map<string, Edge>();
     for (const e of r.ids.flatMap((id) => ix.inn.get(id) ?? [])) {
@@ -296,11 +274,9 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
   if (q === "why") {
     const a = must(ix, params.thing), b = must(ix, params.to);
     const bs = new Set(b.ids);
-    // Between two groups of one matrix level, the edges that level counts; otherwise every kind of edge.
     const lvl = a.group && a.group === b.group && LEVELS[a.group === "file" ? "module" : a.group];
     const keep = (e: Edge) => (lvl ? lvl.edge(e, ix) && noTests(e.to) : kinds.has(e.kind) || e.kind === "type");
     const es = a.ids.filter(noTests).flatMap((id) => (ix.out.get(id) ?? []).filter((e) => bs.has(e.to) && keep(e)));
-    // File imports add evidence only where the declaration graph does not already consist of them.
     const fileEs = a.filesIn && b.filesIn ? ix.fileEdges.filter((e) => ix.covered.has(e.from) && (opts.tests || !ix.files[e.from]?.test) && a.filesIn!.has(e.from) && b.filesIn!.has(e.to)) : [];
     const count = (k: string) => es.filter((e) => (k === "type") === (e.kind === "type")).reduce((s, e) => s + (e.count ?? 1), 0);
     for (const e of es) row({ node: e.from, plain: true }, ` ${VERB[e.kind]} `, { node: e.to, plain: true }, `${(e.count ?? 1) > 1 ? ` ×${e.count}` : ""}  `, { ev: evOf(e), paren: true });
@@ -340,7 +316,6 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
 
 const evText = (e: Edge) => (e.file ? (e.line ? `${e.file}:${e.line}` : `import in ${e.file}`) : "");
 
-// The composition chain from a layer up to whatever composes it, ending at an entry when there is one.
 function chainUp(ix: Index, id: string, seen = new Set<string>()): { id: string; entry: boolean; line: number | undefined; text: string }[] {
   const ups = (ix.inn.get(id) ?? []).filter((e) => (e.kind === "composes" || e.kind === "member" || e.kind === "runs") && !ix.nodes.get(e.from)?.test);
   if (!ups.length || seen.has(id)) return [];
@@ -365,7 +340,6 @@ function repoMap(ix: Index, words: string[], limit: number): [string, number, nu
   const tot = Object.values(seed).reduce((a, b) => a + b, 0);
   if (!tot) return null;
   const idx = Object.fromEntries(prod.map((f, i) => [f, i]));
-  // Personalized PageRank, walking both ways so callers of matching code rank too.
   const both: [number, number][][] = prod.map(() => []);
   for (const e of ix.fileEdges) if (e.from in idx && e.to in idx) { const w = Math.sqrt(e.weight); both[idx[e.from]].push([idx[e.to], w]); both[idx[e.to]].push([idx[e.from], w]); }
   const p = prod.map((f) => seed[f] / tot);
@@ -378,7 +352,6 @@ function repoMap(ix: Index, words: string[], limit: number): [string, number, nu
   return prod.map((f, i): [string, number, number] => [f, rank[i], seed[f]]).sort((a, b) => b[1] - a[1]).slice(0, limit);
 }
 
-// Tarjan's strongly connected components (iterative, so deep graphs do not overflow the stack).
 export function scc(g: Record<string, string[]>): string[][] {
   let i = 0;
   const idx: Record<string, number> = {}, low: Record<string, number> = {}, on = new Set<string>(), st: string[] = [], out: string[][] = [];
@@ -403,11 +376,6 @@ export function scc(g: Record<string, string[]>): string[][] {
   return out;
 }
 
-// --- Dependency structure matrix ---------------------------------------------------------------------
-// Rows and columns are the same groups, lowest layer first: the order is a topological sort of the
-// strongly connected components of the value references, ties broken by facts/module-order.txt. Row
-// uses column, so in a layered codebase every mark sits below the diagonal; a mark above it points
-// upward and breaks the layering, and each cycle is a square block on the diagonal.
 export type Matrix = ReturnType<typeof matrix>;
 export function matrix(ix: Index, { level = "module", tests = false }: { level?: string; tests?: boolean } = {}) {
   const L = LEVELS[level];
@@ -460,7 +428,6 @@ export function matrix(ix: Index, { level = "module", tests = false }: { level?:
   };
 }
 
-// Kahn's algorithm over the condensation, dependencies first; `rank` breaks ties (lowest first).
 export function layerOrder(names: string[], deps: Record<string, string[]>, rank: (n: string) => [number, string]) {
   const cmp = (a: string, b: string) => { const x = rank(a), y = rank(b); return x[0] - y[0] || String(x[1]).localeCompare(String(y[1])); };
   const named = new Set(names);
@@ -491,7 +458,6 @@ export function matrixText(m: Matrix) {
   return L.join("\n");
 }
 
-// --- Rendering ---------------------------------------------------------------------------------------
 export function answerText(ix: Index, a: Answer) {
   if (a.error !== undefined) return a.error;
   const part = (p: string | Part): string => {
@@ -509,7 +475,6 @@ export function answerText(ix: Index, a: Answer) {
   return lines.join("\n");
 }
 
-// A question as Explore's URL and `query:` embeds spell it, and as the CLI line that asks it.
 export interface Question { q: string; thing: string; to: string; focus: string; types: boolean; tests: boolean; depth: string; limit: string }
 const QUESTION_KEYS = ["q", "thing", "to", "focus", "types", "tests", "depth", "limit"];
 export function readQuestion(u: URLSearchParams): Question {
@@ -548,7 +513,6 @@ export function catalog(ix: Index) {
   return out;
 }
 
-// --- The site's data file ----------------------------------------------------------------------------
 export type Packed = ReturnType<typeof packFacts>;
 export function packFacts({ graph, units, files, fileEdges, components, moduleOrder }: Required<IndexFacts>) {
   const fl = Object.keys(files), fi = new Map(fl.map((f, i) => [f, i]));

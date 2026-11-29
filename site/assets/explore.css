@@ -1,9 +1,7 @@
-/* Explore page, dependency matrix, and `query:` answer embeds. */
 #pop .src div.hl { background: color-mix(in srgb, var(--chart-2) 18%, transparent); }
 .cite-like { font: 11.5px var(--font-mono); background: var(--muted); padding: 0 4px; border-radius: 4px; }
 .qx-lede { max-width: 80ch; }
 
-/* Answers */
 .qa .qa-title { font-size: 15px; line-height: 22px; margin: 0 0 4px; padding: 0; border: 0; }
 .qa .qa-sum { margin: 0 0 6px; color: var(--muted-foreground); }
 .qa ul.qa-rows { list-style: none; margin: 0; padding: 0; }
@@ -29,7 +27,6 @@
 .qa-embed .qa-open { margin-left: auto; font-size: 12px; white-space: nowrap; }
 .qa-embed .qa-q { margin: 0 0 4px; color: var(--muted-foreground); font-size: 12.5px; }
 
-/* Explore form */
 .qx-form { display: grid; gap: 12px; margin: 16px 0 20px; max-width: 920px; }
 .qx-pick { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; align-items: center; }
 .qx-pick[hidden] { display: none; }
@@ -65,7 +62,6 @@
 .qx-chip .n { color: var(--muted-foreground); font-size: 11px; margin-left: 4px; }
 @media (hover: hover) { a.qx-chip:hover, button.qx-chip:hover { background: var(--muted); } }
 
-/* Matrix */
 main:has(.dsm-page) { max-width: none; }
 .dsm-bar { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin: 12px 0 6px; font-size: 12.5px; color: var(--muted-foreground); }
 .dsm-levels { display: inline-flex; gap: 4px; }

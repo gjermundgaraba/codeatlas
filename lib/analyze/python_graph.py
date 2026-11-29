@@ -50,7 +50,7 @@ for f in files:
     try:
         src = open(os.path.join(repo, f), encoding="utf8").read()
         tree = ast.parse(src)
-    except Exception as e:  # noqa: BLE001 - any parse failure is reported, not fatal
+    except Exception as e:
         out[f] = {"defs": [], "imports": [], "parseError": str(e)[:200]}
         continue
     pkg = f.rsplit("/", 1)[0].replace("/", ".") if "/" in f else ""
@@ -63,7 +63,7 @@ for f in files:
                          "start": n.lineno, "end": n.end_lineno, "exported": not n.name.startswith("_")})
         elif isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) and n.targets[0].id.isupper():
             defs.append({"name": n.targets[0].id, "kind": "Constant", "start": n.lineno, "end": n.end_lineno, "exported": True})
-    # Imports under `if TYPE_CHECKING:` (or typing.TYPE_CHECKING) never run: they are type-only.
+    # Python's typing.TYPE_CHECKING is false at runtime and true for static type checkers.
     type_only = {id(m) for g in ast.walk(tree) if isinstance(g, ast.If) and ast.unparse(g.test).split(".")[-1] == "TYPE_CHECKING"
                  for b in g.body for m in ast.walk(b) if isinstance(m, (ast.Import, ast.ImportFrom))}
     for n in ast.walk(tree):
@@ -79,7 +79,6 @@ for f in files:
                 up = parts[: len(parts) - (n.level - 1)] if n.level > 1 else parts
                 base = ".".join([p for p in up if p] + ([n.module] if n.module else []))
             names = [a.name for a in n.names]
-            # `from pkg import submodule` resolves to the submodule's file when it exists.
             targets = {resolve(f"{base}.{nm}") if f"{base}.{nm}" in modmap else resolve(base) for nm in names}
             targets.discard(None)
             if targets:

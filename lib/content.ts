@@ -1,15 +1,3 @@
-// Content conventions. Everything an agent writes lives under <atlas>/content and is plain text:
-//
-//   content/pages/<slug>.md         Markdown with a small frontmatter block (see parsePage). Subfolders
-//                                   become slug prefixes: pages/wiki/billing.md -> slug "wiki/billing".
-//   content/walkthroughs/<id>.json  One flow trace (schema in templates/walkthrough.example.json).
-//   content/model/*.c4              LikeC4 model; components.generated.c4 is written by `atlas analyze`.
-//   content/audits/<name>.jsonl     Verifier verdicts: {id, key, verdict, note, fixed?}.
-//   content/views/<name>.json       Checked diagram (see parseDiagram); embedded with ![](view:name), drawn inline.
-//   content/views/<name>.html       Free-form visual (chart, mockup) in an iframe; nothing in it is checked.
-//   content/agent-files/**          Drafted agent context files (AGENTS.md, nested files, skills) mirroring
-//                                   their target paths; the site diffs them against the target repo.
-//   content/evals/<name>.json       Eval tables: {title, columns, rows, notes}.
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { listFiles, readText, type Atlas } from "./io.ts";
@@ -59,10 +47,10 @@ export function markdownLines(text: string) {
   });
 }
 
+interface CitationGroup { textStart: number; index: number; end: number; items: RegExpExecArray[] }
 /** Splits one Markdown line into claims: each claim is the text before a run of citations that are
  *  separated only by spaces, commas, semicolons or parentheses. Shared by `atlas check` and the site,
  *  so the claim ids (<slug>#<n>) the verifier audits are the ones the site badges. */
-interface CitationGroup { textStart: number; index: number; end: number; items: RegExpExecArray[] }
 export function citationGroups(line: string) {
   const groups: CitationGroup[] = [];
   let cur: CitationGroup | null = null, last = 0;
@@ -80,13 +68,13 @@ function defaultGroup(kind: string): string | undefined {
   return ({ overview: "Start", guide: "Guide", wiki: "Wiki", flow: "Flows", decision: "Decisions", eval: "Evaluation", agents: "For agents", note: "Notes" } as Record<string, string>)[kind];
 }
 
+export interface DiagramRef { where: string; path: string; start: number; end: number; text: string }
 /** A checked diagram, content/views/<name>.json:
  *    { "title": "<the one-sentence point>", "kind": "flow" | "sequence", "caption": "...",
  *      "nodes": [{ "id", "label", "sub"?, "evidence"?: "path#La-Lb", "highlight"? }],
  *      "edges": [{ "from", "to", "label", "evidence": "path#La-Lb", "highlight"?, "dashed"? }] }
  *  Every edge needs a label and evidence; `atlas check` verifies each evidence range like a citation.
  *  Sequence edges are messages in order; flow nodes are laid out in layers along the edges. */
-export interface DiagramRef { where: string; path: string; start: number; end: number; text: string }
 export function parseDiagram(name: string, raw: string): { name: string; spec?: any; errors: string[]; refs: DiagramRef[] } {
   const errors: string[] = [];
   let d;
