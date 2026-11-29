@@ -211,10 +211,9 @@ forbid: path:packages/store -> path:packages/api
 });
 
 test("a workspace package's root conditional export resolves to its tracked entry without node_modules", () => {
-  const w = (p, t) => { fs.mkdirSync(path.dirname(path.join(f.repo, p)), { recursive: true }); fs.writeFileSync(path.join(f.repo, p), t); };
-  w("packages/store/package.json", JSON.stringify({ name: "@shop/store", type: "module", exports: { import: "./src/orders.ts" } }));
-  w("packages/gone/package.json", JSON.stringify({ name: "@shop/gone", type: "module", exports: { import: "./src/missing.ts" } }));
-  w("packages/api/src/checkout.ts", 'import { saveOrder } from "@shop/store";\nimport "@shop/gone";\nexport const checkout = saveOrder;\n');
+  f.writeRepo("packages/store/package.json", JSON.stringify({ name: "@shop/store", type: "module", main: "./lib/stale.js", exports: { import: "./src/orders.ts" } }));
+  f.writeRepo("packages/gone/package.json", JSON.stringify({ name: "@shop/gone", type: "module", exports: { import: "./src/missing.ts" } }));
+  f.writeRepo("packages/api/src/checkout.ts", 'import { saveOrder } from "@shop/store";\nimport "@shop/gone";\nexport const checkout = saveOrder;\n');
   f.git("add", ".");
   f.git("commit", "-qm", "conditional exports");
   const a = f.atlas("analyze");

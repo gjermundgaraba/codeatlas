@@ -39,6 +39,10 @@ export function makeFixture() {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     fs.writeFileSync(path.join(dir, rel), text);
   };
+  const writeRepo = (rel, text) => {
+    fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+    fs.writeFileSync(path.join(repo, rel), text);
+  };
   const read = (rel) => fs.readFileSync(path.join(dir, rel), "utf8");
-  return { root, repo, dir, git, atlas, write, read, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
+  return { root, repo, dir, git, atlas, write, writeRepo, read, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
 }

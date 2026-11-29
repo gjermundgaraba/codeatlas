@@ -34,12 +34,12 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
 
   const pkgDirs: Record<string, { dir: string; main: string | undefined; exports: unknown }> = {};
   for (const m of manifests.filter((m) => m.endsWith("package.json"))) {
-    try { const j = JSON.parse(fs.readFileSync(abs(m), "utf8")); if (j.name) pkgDirs[j.name] = { dir: path.posix.dirname(m), main: j.main || j.module || j.types || exportOf(j.exports, "."), exports: j.exports }; } catch {}
+    try { const j = JSON.parse(fs.readFileSync(abs(m), "utf8")); if (j.name) pkgDirs[j.name] = { dir: path.posix.dirname(m), main: exportOf(j.exports, ".") || j.main || j.module || j.types, exports: j.exports }; } catch {}
   }
   const names = Object.keys(pkgDirs).sort((a, b) => b.length - a.length);
   function exportOf(ex: any, key: string): string | undefined {
-    const onlyRoot = typeof ex === "string" || !Object.keys(ex ?? {}).some((k) => k.startsWith("."));
-    let v = onlyRoot ? (key === "." ? ex : undefined) : ex[key];
+    const subpaths = typeof ex !== "string" && Object.keys(ex ?? {}).some((k) => k.startsWith(".")) ? ex : { ".": ex };
+    let v = subpaths[key];
     while (v && typeof v === "object") v = v.import ?? v.default ?? v.types ?? v.node ?? Object.values(v)[0];
     return typeof v === "string" ? v : undefined;
   }
