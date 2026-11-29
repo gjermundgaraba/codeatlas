@@ -49,7 +49,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
   const text = (n: ts.Node) => n.getText().replace(/\s+/g, "");
   const calleeText = (c: ts.CallExpression) => text(c.expression).replace(/<.*>$/, "");
   const isFn = (n: ts.Node): n is ts.FunctionLikeDeclaration => ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n) || ts.isGetAccessorDeclaration(n) || ts.isConstructorDeclaration(n);
-  const unwrap = (n: any): any => { while (n && (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isAwaitExpression(n) || ts.isSatisfiesExpression?.(n))) n = n.expression; return n; };
+  const unwrap = (n: any): any => { while (n && (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isAwaitExpression(n) || ts.isSatisfiesExpression(n))) n = n.expression; return n; };
   const containsFn = (n: any, d = 0): boolean => {
     n = unwrap(n);
     if (!n || d > 6) return false;

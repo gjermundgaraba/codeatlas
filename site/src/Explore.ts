@@ -167,7 +167,7 @@ export const Explore = ({ data, ix, cite }: ExploreFacts) => {
           h.a.class("qx-chip").attrs({ href: exploreHref({ ...query, thing: x.q }), title: x.sub ?? x.q }).children(x.label, h.span.class("qa-kind").children(x.kind))));
         const services = top((x) => x.kind === "service" || x.kind === "external", 10);
         const decls = top((x) => !["module", "file", "component", "service", "external", "layer"].includes(x.kind), 10);
-        const mods = things.filter((x) => x.kind === "module" && !x.test).sort((a, b) => parseInt(b.sub ?? "") - parseInt(a.sub ?? "")).slice(0, 8);
+        const mods = things.filter((x) => x.kind === "module" && !x.test).sort((a, b) => (b.files ?? 0) - (a.files ?? 0)).slice(0, 8);
         return h.div.children(
           h.h2("Start with"),
           services.length ? h.p.class("qx-h").children("Most used services") : "", services.length ? chips(services) : "",

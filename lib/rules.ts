@@ -41,8 +41,8 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import { exists, readText, remove, writeJSON, type Atlas, type Io } from "./io.ts";
 import { CITE_RE, esc, hash16, type CitedMap } from "./util.ts";
-import { citationGroups, markdownLines } from "./content.ts";
-import type { Claim, Evidence } from "./check.ts";
+import { citationGroups, markdownLines, type Claim, type Evidence } from "./content.ts";
+import { scc } from "./query-core.ts";
 import type { Files } from "./facts.ts";
 import type { Facts } from "./io.ts";
 
@@ -63,7 +63,7 @@ interface Violation { from: string; to: string; count: number; evidence: Evidenc
 export interface RuleResult {
   id: string; line: number; statement: string; reason: string; block: string; type: string | null; checked: number;
   violations: Violation[]; exceptions: Violation[]; unusedExceptions: { from: string; to: string; reason: string; line: number }[]; errors: string[];
-  edges?: string[]; edgesLabel?: string; status?: string;
+  edgesLabel?: string; status?: string;
 }
 export type RulesResult = ReturnType<typeof runRules>;
 
@@ -151,7 +151,6 @@ function parseSelector(raw: string, errors: string[]): Selector | null {
   if (s.startsWith("!")) { neg = true; s = s.slice(1).trim(); }
   let m = s.match(/^([a-z]+):(.+)$/);
   let parts: string[] | null = m;
-  if (m && m[1] === "decl") parts = [m[0], "unit", m[2]];
   if (!parts && /[/*]/.test(s)) parts = [s, "path", s];
   if (!parts || !SELECTORS.includes(parts[1])) { errors.push(`"${raw.trim()}" is not a selector; write ${SELECTORS.map((k) => k + ":").join(", ")} or a path glob`); return null; }
   const value = parts[2].trim();
@@ -273,7 +272,6 @@ export function runRules(facts: RuleFacts, head: string, text: string, { only }:
     for (const s of sels) if (!endpoints.some((ep) => one(s, ep))) res.errors.push(`${s.raw} matches nothing in the facts`);
     if (res.errors.length) return finish(res);
     const kinds = c.edges ?? new Set(c.type === "acyclic" ? GROUPS.runtime : GROUPS.all);
-    res.edges = [...kinds];
     res.edgesLabel = c.edgesText ?? (c.type === "acyclic" ? "runtime" : "all");
     // Edges inside one file count only for rules between units, such as a layer and a service in one file.
     const unitRule = sels.some((s) => s.kind === "unit");
@@ -367,7 +365,7 @@ export function runRules(facts: RuleFacts, head: string, text: string, { only }:
 
   const count = (s: string) => results.filter((r) => r.status === s).length;
   const summary = { rules: results.length, holds: count("holds"), excepted: count("holds with exceptions"), exceptions: results.reduce((n, r) => n + r.exceptions.length, 0), violated: count("violated"), invalid: count("invalid") };
-  return { head, facts: { edges: facts.edges.length, declarations: facts.decls, units: facts.units }, summary, rules: results, problems, source: text };
+  return { head, facts: { edges: facts.edges.length, declarations: facts.decls, units: facts.units }, summary, rules: results, problems, parseProblems: parsed.problems, source: text };
 }
 
 /** The `atlas check` hook: verifies the reasons' citations as claims, evaluates the rules, writes build/rules.json. */
@@ -445,21 +443,4 @@ ${r.errors.length ? `<ul>${r.errors.map((e) => `<li class="marker">${esc(e)}</li
 <table><thead><tr><th>Rule</th><th>Statement</th><th>Status</th></tr></thead><tbody>${result.rules.map((r) => `<tr><td style="white-space:nowrap"><a href="#rule-${esc(r.id)}"><code>${esc(r.id)}</code></a></td><td>${inline(r.statement)}</td><td>${badge(r)}</td></tr>`).join("")}</tbody></table>`;
   const body = html.replace("<!--rules-summary-->", summary).replace(/<!--rule:([^>]+)-->/g, (_, id: string) => (byId.has(id) ? panel(byId.get(id)!) : ""));
   return { body: `<article class="prose">${body}</article>`, ev };
-}
-
-// Tarjan's strongly connected components.
-function scc(g: Record<string, string[]>) {
-  let i = 0;
-  const idx: Record<string, number> = {}, low: Record<string, number> = {}, on = new Set<string>(), st: string[] = [], out: string[][] = [];
-  const nodes = new Set([...Object.keys(g), ...Object.values(g).flat()]);
-  const strong = (v: string) => {
-    idx[v] = low[v] = i++; st.push(v); on.add(v);
-    for (const w of g[v] ?? []) {
-      if (!(w in idx)) { strong(w); low[v] = Math.min(low[v], low[w]); }
-      else if (on.has(w)) low[v] = Math.min(low[v], idx[w]);
-    }
-    if (low[v] === idx[v]) { const c: string[] = []; let w; do { w = st.pop()!; on.delete(w); c.push(w); } while (w !== v); out.push(c.sort()); }
-  };
-  for (const v of nodes) if (!(v in idx)) strong(v);
-  return out;
 }

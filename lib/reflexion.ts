@@ -22,19 +22,19 @@
 // `reflexion.strict`: true (or ["divergence", "absence"]) turns the warnings into check problems.
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { exists, likec4, listFiles, makeDirectory, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
+import { exists, likec4, listFiles, makeDirectory, readJSON, readText, writeJSON, type Atlas, type Facts } from "./io.ts";
 import { AtlasError, fail, type AtlasConfig } from "./util.ts";
-import type { Facts } from "./io.ts";
+import { REFLEXION_CLASSES, providers as providersOf } from "./facts.ts";
 
 interface Item { kind: string; file: string; line: number; target?: string; targetLine?: number; detail: string }
 interface Declared { id: string; from: string; to: string; title: string; source: string; evidence: string; declaredAs?: string }
 export interface ReflexionRow {
   level: string; from: string; to: string; declared: Declared[]; via: Declared[]; total: number; byKind: Record<string, number>; files: number; filePairs: number;
-  typeOnly: boolean; weak: boolean; items: Item[]; class?: string; fromTitle?: string; toTitle?: string;
+  typeOnly: boolean; weak: boolean; items: Item[]; class: ReflexionClass; fromTitle: string; toTitle: string;
 }
 export type Reflexion = ReturnType<typeof reflexion>;
 
-export const CLASSES = ["convergence", "divergence", "absence"];
+type ReflexionClass = (typeof REFLEXION_CLASSES)[number];
 const MAX_ITEMS = 200;
 
 /** Exports the LikeC4 model to build/likec4-model.json (as `atlas check` does) and returns it, or null. */
@@ -69,7 +69,7 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   const code = new Set(Object.values(owner).flatMap((k) => [`system.${k}`, `system.${k.split(".")[0]}`]));
   const binds = (cfg.bind ?? []).map((b) => ({ element: b.element, imports: (b.imports ?? []).map((r) => new RegExp(r)), services: (b.services ?? []).map((r) => new RegExp(r)) }));
   const bound = new Set(binds.map((b) => b.element));
-  const lift = (k: string) => (code.has(k) && k.startsWith("system.") ? k.split(".").slice(0, 2).join(".") : k);
+  const lift = (k: string) => (code.has(k) ? k.split(".").slice(0, 2).join(".") : k);
   const covers = (anc: string, k: string) => k === anc || k.startsWith(anc + ".");
   const checkable = (e: string) => bound.has(e) || [...code].some((k) => covers(e, k));
 
@@ -83,19 +83,19 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   for (const [f, r] of Object.entries(files)) {
     const a = keyOf(f);
     if (!a) continue;
-    for (const i of r.imports ?? []) {
+    for (const i of r.imports) {
       if (i.file) add(a, keyOf(i.file), { kind: i.typeOnly ? "type-import" : "import", file: f, line: i.line ?? 1, target: i.file, detail: `imports ${(i.names ?? []).slice(0, 4).join(", ")} from ${i.spec}` });
       else if (i.external) for (const b of binds) if (b.imports.some((re) => re.test(i.spec))) add(a, b.element, { kind: i.typeOnly ? "type-import" : "external-import", file: f, line: i.line ?? 1, detail: `imports ${i.spec}` });
     }
   }
-  for (const r of graph.refs ?? []) {
+  for (const r of graph.refs) {
     const fa = graph.decls[r.from]?.file, fb = graph.decls[r.to]?.file;
     if (!fa || !fb || fa === fb) continue;
     add(keyOf(fa), keyOf(fb), { kind: r.kind === "type" ? "type-ref" : "ref", file: fa, line: r.line, target: fb, detail: `${graph.decls[r.from].name} uses ${graph.decls[r.to].name}${r.count > 1 ? ` (${r.count}×)` : ""}` });
   }
   if (units) {
     const layerById = new Map(units.layers.map((L) => [L.id, L]));
-    const providers = new Map(units.services.map((s) => [s.id, [...s.providedBy, ...(s.providedInline ?? [])]]));
+    const providers = new Map(units.services.map((s) => [s.id, providersOf(s)]));
     const svcName = new Map(units.services.map((s) => [s.id, s.name]));
     for (const u of units.uses) {
       const a = keyOf(u.file);
@@ -138,62 +138,50 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     const typeOnly = items.every((i) => i.kind.startsWith("type-"));
     const filePairs = new Set(items.map((i) => `${i.file}\t${i.target ?? ""}`)).size;
     const sorted = [...items].sort((x, y) => rank(x) - rank(y) || x.file.localeCompare(y.file) || x.line - y.line);
-    return { total: items.length, byKind, files: new Set(items.map((i) => i.file)).size, filePairs, typeOnly, weak: typeOnly && filePairs <= 1, items: sorted.slice(0, MAX_ITEMS) };
+    return { total: items.length, byKind, files: new Set(items.map((i) => i.file)).size, filePairs, typeOnly, weak: items.length > 0 && typeOnly && filePairs <= 1, items: sorted.slice(0, MAX_ITEMS) };
   };
   const rank = (i: Item) => ["service", "import", "external-service", "external-import", "ref", "type-import", "type-ref"].indexOf(i.kind);
   const levels: Record<string, ReflexionRow[]> = { component: [], container: [] };
-  const build = (level: string, pairs: Map<string, Item[]>, decl: { rel: Declared; from: string; to: string }[], allow: Declared[]) => {
-    // pairs: Map "a\tb" -> items; decl: [{ rel, from, to }] at this level
-    const rows = new Map<string, ReflexionRow>();
-    for (const [k, items] of pairs) {
-      const [from, to] = k.split("\t");
-      rows.set(k, { level, from, to, declared: [], via: [], ...summarize(items) });
-    }
+  const build = (level: string, pairs: Map<string, { from: string; to: string; items: Item[] }>, decl: { rel: Declared; from: string; to: string }[], allow: Declared[]) => {
+    const found = new Map<string, { from: string; to: string; items: Item[]; declared: Declared[] }>();
+    for (const p of pairs.values()) found.set(`${p.from}\t${p.to}`, { ...p, declared: [] });
     for (const d of decl) {
       const k = `${d.from}\t${d.to}`;
-      if (!rows.has(k)) {
-        // Present when any dependency below the declared ends exists at this level.
-        const items = [...pairs].filter(([pk]) => { const [a, b] = pk.split("\t"); return covers(d.from, a) && covers(d.to, b); }).flatMap(([, it]) => it);
-        rows.set(k, { level, from: d.from, to: d.to, declared: [], via: [], ...summarize(items), total: items.length });
-      }
-      rows.get(k)!.declared.push(d.rel);
+      // Present when any dependency below the declared ends exists at this level.
+      if (!found.has(k)) found.set(k, { from: d.from, to: d.to, declared: [], items: [...pairs.values()].filter((p) => covers(d.from, p.from) && covers(d.to, p.to)).flatMap((p) => p.items) });
+      found.get(k)!.declared.push(d.rel);
     }
-    for (const row of rows.values()) {
-      if (row.declared.length) row.class = row.total ? "convergence" : "absence";
-      else {
-        row.via = allow.filter((d) => covers(d.from, row.from) && covers(d.to, row.to));
-        row.class = row.via.length ? "convergence" : "divergence";
-      }
-      row.fromTitle = title(row.from); row.toTitle = title(row.to);
-      levels[level].push(row);
+    for (const { from, to, items, declared } of found.values()) {
+      const via = declared.length ? [] : allow.filter((d) => covers(d.from, from) && covers(d.to, to));
+      const cls: ReflexionClass = declared.length ? (items.length ? "convergence" : "absence") : via.length ? "convergence" : "divergence";
+      levels[level].push({ level, from, to, declared, via, ...summarize(items), class: cls, fromTitle: title(from), toTitle: title(to) });
     }
-    levels[level].sort((a, b) => CLASSES.indexOf(a.class!) - CLASSES.indexOf(b.class!) || b.total - a.total || a.from.localeCompare(b.from));
+    levels[level].sort((a, b) => REFLEXION_CLASSES.indexOf(a.class) - REFLEXION_CLASSES.indexOf(b.class) || b.total - a.total || a.from.localeCompare(b.from));
   };
-  const compPairs = new Map([...deps].map(([k, d]) => [k, d.items]));
-  build("component", compPairs, declared.filter((d) => isComponentRule(d, lift)).map((d) => ({ rel: d, from: d.from, to: d.to })), declared);
-  const contPairs = new Map<string, Item[]>();
+  build("component", deps, declared.filter((d) => isComponentRule(d, lift)).map((d) => ({ rel: d, from: d.from, to: d.to })), declared);
+  const contPairs = new Map<string, { from: string; to: string; items: Item[] }>();
   for (const d of deps.values()) {
     const a = lift(d.from), b = lift(d.to);
     if (a === b) continue;
     const k = `${a}\t${b}`;
-    contPairs.set(k, [...(contPairs.get(k) ?? []), ...d.items]);
+    (contPairs.get(k) ?? contPairs.set(k, { from: a, to: b, items: [] }).get(k)!).items.push(...d.items);
   }
   const liftedDecl = declared.map((d) => ({ rel: d, from: lift(d.from), to: lift(d.to) })).filter((d) => d.from !== d.to);
   build("container", contPairs, liftedDecl, declared.filter((d) => !isComponentRule(d, lift)));
 
   // --- Warnings ------------------------------------------------------------------------------------
   const strict: string[] = cfg.strict === true ? ["divergence", "absence"] : Array.isArray(cfg.strict) ? cfg.strict : [];
-  const warnings: string[] = [], problems: string[] = [];
+  const warnings: { kind: string; text: string }[] = [], problems: string[] = [];
   for (const row of [...levels.container!, ...levels.component!]) {
     if (row.class === "convergence" || (row.class === "divergence" && row.weak && weakRule === "allow")) continue;
     const ex = row.items[0];
     const msg = row.class === "divergence"
       ? `reflexion divergence (${row.level}): ${row.from} -> ${row.to} is not declared; ${row.total} dependencies${row.typeOnly ? " (types only)" : ""}, e.g. ${ex.file}:${ex.line} ${ex.detail}`
       : `reflexion absence (${row.level}): declared ${row.from} -> ${row.to}${row.declared[0].title ? ` '${row.declared[0].title}'` : ""} has no dependency in the code`;
-    (strict.includes(row.class!) ? problems : warnings).push(msg);
+    if (strict.includes(row.class)) problems.push(msg); else warnings.push({ kind: `${row.class} (${row.level})`, text: msg });
   }
-  const counts: Record<string, Record<string, number>> = Object.fromEntries(Object.keys(levels).map((l) => [l, Object.fromEntries(CLASSES.map((c) => [c, levels[l].filter((r) => r.class === c).length]))]));
-  for (const l of Object.keys(levels)) counts[l].weak = levels[l].filter((r) => r.weak && r.total).length;
+  const counts: Record<string, Record<string, number>> = Object.fromEntries(Object.keys(levels).map((l) => [l, Object.fromEntries(REFLEXION_CLASSES.map((c) => [c, levels[l].filter((r) => r.class === c).length]))]));
+  for (const l of Object.keys(levels)) counts[l].weak = levels[l].filter((r) => r.weak).length;
   return { head, weakRule, strict, counts, declared: declared.length, unchecked, levels, warnings, problems, bound: [...bound] };
 }
 
@@ -205,7 +193,7 @@ function isComponentRule(d: { from: string; to: string }, lift: (k: string) => s
 /** Text for `atlas reflexion`. */
 export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { level?: string; cls?: string; evidence?: number } = {}) {
   if (level && !r.levels[level]) fail(`--level must be container or component`);
-  if (cls && !CLASSES.includes(cls)) fail(`--class must be one of ${CLASSES.join(", ")}`);
+  if (cls && !REFLEXION_CLASSES.includes(cls as ReflexionClass)) fail(`--class must be one of ${REFLEXION_CLASSES.join(", ")}`);
   const L: string[] = [];
   L.push(`reflexion @ ${r.head.slice(0, 8)}: ${r.declared} declared relations checked against the code, ${r.unchecked.length} not checkable; weak edges ${r.weakRule === "allow" ? "count as present, weak divergences do not warn" : "warn"}`);
   for (const l of level ? [level] : ["container", "component"]) {
@@ -214,7 +202,7 @@ export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { leve
     for (const row of r.levels[l].filter((x) => !cls || x.class === cls)) {
       const kinds = Object.entries(row.byKind).map(([k, n]) => `${n} ${k}`).join(", ");
       const why = row.declared.length ? `declared '${row.declared[0].title}'` : row.via.length ? `allowed by ${row.via[0].from} -> ${row.via[0].to}` : "not declared";
-      L.push(`  ${row.class!.padEnd(11)} ${row.from} -> ${row.to}  [${why}]${row.total ? `  ${kinds}${row.weak ? "  WEAK" : ""}` : ""}`);
+      L.push(`  ${row.class.padEnd(11)} ${row.from} -> ${row.to}  [${why}]${row.total ? `  ${kinds}${row.weak ? "  WEAK" : ""}` : ""}`);
       for (const i of row.items.slice(0, evidence)) L.push(`      ${i.file}:${i.line}  ${i.kind}: ${i.detail}`);
       if (row.total > evidence && evidence) L.push(`      … ${row.total - evidence} more`);
     }

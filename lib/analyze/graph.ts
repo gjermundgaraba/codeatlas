@@ -4,8 +4,8 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { readText, remove, run, trackedFiles, writeJSON, writeText, fsStatSize, type Atlas } from "../io.ts";
-import { ROOT } from "../util.ts";
-import type { Calls, FileEdge, Files, ModuleEdge, Modules, Units } from "../facts.ts";
+import { ROOT, type AtlasConfig } from "../util.ts";
+import type { Calls, Files, ModuleEdge, Modules, Units } from "../facts.ts";
 import { analyzeTs } from "./ts.ts";
 import { effectUnits } from "./effect.ts";
 import { extractCalls, pythonCalls } from "./calls.ts";
@@ -27,6 +27,9 @@ const RULE_FILES = /(^|\/)(\.importlinter|importlinter\.ini|\.dependency-cruiser
 const CI_FILES = /^(\.github\/workflows\/[^/]+\.ya?ml|\.gitlab-ci\.yml|\.circleci\/config\.yml|Jenkinsfile|azure-pipelines\.yml|\.buildkite\/.*)$/;
 const DEPLOY_FILES = /(^|\/)(Dockerfile[^/]*|docker-compose[^/]*\.ya?ml|compose\.ya?ml|fly\.toml|Procfile|app\.yaml|vercel\.json|netlify\.toml|render\.yaml|[^/]+\.tf|Chart\.yaml|values[^/]*\.yaml|kustomization\.yaml|k8s\/[^/]+\.ya?ml|serverless\.ya?ml|nginx[^/]*\.conf)$/;
 const ENTRY_NAMES = /(^|\/)(main|index|cli|server|app|__main__|manage|wsgi|asgi|cmd)\.[a-z]+$|(^|\/)cmd\/[^/]+\/main\.go$|(^|\/)bin\/[^/]+$/;
+
+export const gitSignals = (config: AtlasConfig, target: string, factsDir: string) =>
+  run("python3", ["-I", path.join(ROOT, "lib/analyze/git_signals.py"), target, factsDir, String(config.gitMonths ?? 12)]);
 
 export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
   const { target, git, config } = atlas;
@@ -64,7 +67,6 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
     const src = yield* source(f);
     files[f] = { lang, loc: src.split("\n").length, test: TEST_RE.test(f), package: pkgOf(f), module: moduleOf(f), defs: [], imports: [] };
   }
-  const fileSet = new Set(Object.keys(files));
   const adapters: Record<string, Record<string, unknown>> = {};
 
   const jsFiles = Object.keys(files).filter((f) => files[f].lang === "typescript" || files[f].lang === "javascript");
@@ -74,7 +76,7 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
     adapters.typescript = { files: jsFiles.length, parseErrors: tsGraph.parseErrors, tsconfigs: tsGraph.tsconfigs, declarations: Object.keys(tsGraph.decls).length, references: tsGraph.refs.length };
     // Framework adapters run when the code imports the framework.
     if (jsFiles.some((f) => files[f].imports.some((i) => i.external && /^(effect|@effect\/)/.test(i.spec)))) {
-      units = { framework: "effect", ...effectUnits(tsGraph.ctx, { isTest: (f) => files[f]?.test, entryCalls: config.units?.entryCalls ?? [] }) };
+      units = { framework: "effect", ...effectUnits(tsGraph.ctx, { isTest: (f) => files[f]?.test, entryCalls: config.units?.entryCalls }) };
       adapters.effect = { services: units.services.length, layers: units.layers.length, externals: units.externals.length, entries: units.entries.length };
     }
     calls = extractCalls(tsGraph.ctx, units, { isTest: (f) => files[f]?.test });
@@ -146,7 +148,7 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
   for (const [f, r] of Object.entries(files)) r.inbound = inbound[f] ?? 0;
 
   const modules: Modules = {};
-  for (const [f, r] of Object.entries(files)) {
+  for (const r of Object.values(files)) {
     const m = (modules[r.module] ??= { package: r.package, files: 0, testFiles: 0, loc: 0, langs: {}, inbound: 0, outbound: 0 });
     if (r.test) m.testFiles++;
     else { m.files++; m.loc += r.loc; m.langs[r.lang] = (m.langs[r.lang] ?? 0) + 1; }

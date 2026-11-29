@@ -5,7 +5,8 @@ import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { citedBy, evidence, type Cited } from "./evidence.ts";
+import { citedBy, evidence } from "./evidence.ts";
+import type { Cited } from "../../lib/facts.ts";
 
 const HOVER_DELAY = 150, LEAVE_DELAY = 250;
 

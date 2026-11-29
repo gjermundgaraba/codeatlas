@@ -28,7 +28,6 @@
 pre.code { margin: 0; padding: 10px 12px; background: var(--card); box-shadow: 0 0 0 1px var(--border); border-radius: var(--radius); font: 11px/16px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 pre.code .ln { color: var(--muted-foreground); user-select: none; display: inline-block; min-width: 4ch; margin-right: 8px; text-align: right; }
 pre.code .row { display: block; padding-left: calc(4ch + 8px); text-indent: calc(-4ch - 8px); }
-.handoff { font-size: 12px; color: var(--muted-foreground); margin-top: 8px; }
 .q { margin-bottom: 16px; max-width: 65ch; }
 .q p { margin: 0 0 6px; text-wrap: pretty; }
 .opts { display: grid; gap: 6px; }

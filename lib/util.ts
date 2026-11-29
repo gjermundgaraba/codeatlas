@@ -17,7 +17,6 @@ export interface AtlasConfig {
   gitMonths?: number;
   reader?: string;
   repoMapChars?: number;
-  ts?: { tsconfig?: string };
   units?: { entryCalls?: { call: string; kind?: string }[]; externals?: Record<string, false | { element?: string; title?: string }> };
   model?: { containers?: Container[]; components?: ComponentRule[]; componentsFrom?: "folders" | "units" };
   reflexion?: { strict?: boolean | string[]; bind?: ReflexionBind[]; weak?: "warn" | "allow" };
@@ -36,7 +35,6 @@ export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ "&": 
 /** GitHub-style links; repoUrl may be empty, then links point nowhere useful but still render. */
 // Citation syntax used everywhere in content: ⟦path#L10-L20⟧, ⟦path#L10⟧, and commit:<sha>.
 export const CITE_RE = /⟦([^⟧#]+)#L(\d+)(?:-L(\d+))?⟧|commit:([0-9a-f]{7,40})\b/g;
-export const citeKey = (p: string, a: number | string, b: number | string) => `${p}#L${a}-L${b}`;
 
 export const GRAPH_BUDGET = { nodes: 12, edgesPerNode: 2 };
 const STEP_BUDGET: Record<string, { nodes: number; steps: number }> = { sequence: { nodes: 8, steps: 30 }, dynamic: { nodes: 20, steps: 30 } };

@@ -33,6 +33,7 @@ export interface Ref { from: string; to: string; kind: "type" | "value"; count: 
 /** facts/graph.json */
 export interface Graph { head?: string; decls: Record<string, Decl>; refs: Ref[] }
 
+export const providers = (s: Service) => [...s.providedBy, ...s.providedInline];
 export interface Service { id: string; name: string; key?: string; file: string; start: number; end: number; style: string; providedBy: string[]; providedInline: string[]; usedBy: string[] }
 export interface Layer { id: string; name: string; file: string; start: number; end: number; provides: string[]; requires: string[]; composes: string[]; kinds: string[] }
 export interface External { name: string; module: string; requiredBy: string[] }
