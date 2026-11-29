@@ -22,9 +22,9 @@
 // `reflexion.strict`: true (or ["divergence", "absence"]) turns the warnings into check problems.
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { listFiles, makeDirectory, readJSON, readText, run, writeJSON, type Atlas } from "./io.ts";
-import { AtlasError, ROOT, fail, type AtlasConfig } from "./util.ts";
-import type { Files, Graph, Units } from "./facts.ts";
+import { exists, likec4, listFiles, makeDirectory, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
+import { AtlasError, fail, type AtlasConfig } from "./util.ts";
+import type { Facts } from "./io.ts";
 
 interface Item { kind: string; file: string; line: number; target?: string; targetLine?: number; detail: string }
 interface Declared { id: string; from: string; to: string; title: string; source: string; evidence: string; declaredAs?: string }
@@ -43,25 +43,18 @@ export const exportModel = (atlas: Atlas) => Effect.gen(function* () {
   if (!(yield* listFiles(mdir, ".c4")).length) return null;
   const out = atlas.build("likec4-model.json");
   yield* makeDirectory(path.dirname(out));
-  const x = yield* run(path.join(ROOT, "node_modules/.bin/likec4"), ["export", "json", "-o", out, mdir], { env: { OPENAI_API_KEY: undefined, ANTHROPIC_API_KEY: undefined } });
+  const x = yield* likec4(["export", "json", "-o", out, mdir]);
   if (x.code !== 0) return yield* new AtlasError({ message: `likec4 export json failed: ${(x.stderr || x.stdout).slice(-600)}` });
   return yield* readJSON(out);
 });
 
-interface ReflexionFacts { head: string; files: Files; owner: Record<string, string>; graph: Graph; units: Units | null; generated: string[] }
+type ReflexionFacts = Pick<Facts, "head" | "files" | "owner" | "graph" | "units"> & { generated: string[] };
 
-export const writeReflexion = (atlas: Atlas, model: unknown) => Effect.gen(function* () {
-  const owner = yield* readJSON(atlas.facts("model-map.json"), null);
-  if (!owner) return yield* new AtlasError({ message: "facts/model-map.json is missing; run `atlas analyze` first" });
-  const generated = yield* Effect.forEach(yield* listFiles(atlas.content("model"), ".generated.c4"), readText);
-  const r = reflexion(atlas.config, model, {
-    head: (yield* readText(atlas.facts("head.txt"))).trim(),
-    files: yield* readJSON(atlas.facts("files.json"), {}),
-    owner,
-    graph: yield* readJSON(atlas.facts("graph.json"), { decls: {}, refs: [] }),
-    units: yield* readJSON(atlas.facts("units.json"), null),
-    generated,
-  });
+export const loadGenerated = (atlas: Atlas) => Effect.flatMap(listFiles(atlas.content("model"), ".generated.c4"), (fs) => Effect.forEach(fs, readText));
+
+export const writeReflexion = (atlas: Atlas, model: unknown, facts: Facts) => Effect.gen(function* () {
+  if (!(yield* exists(atlas.facts("model-map.json")))) return yield* new AtlasError({ message: "facts/model-map.json is missing; run `atlas analyze` first" });
+  const r = reflexion(atlas.config, model, { ...facts, generated: yield* loadGenerated(atlas) });
   yield* writeJSON(atlas.build("reflexion.json"), r);
   return r;
 });

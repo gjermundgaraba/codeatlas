@@ -39,11 +39,12 @@
 // a layer providing a service; a yield of an external service such as SqlClient is a dependency on it).
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { exists, readJSON, readText, remove, writeJSON, type Atlas, type Io } from "./io.ts";
+import { exists, readText, remove, writeJSON, type Atlas, type Io } from "./io.ts";
 import { CITE_RE, esc, hash16, type CitedMap } from "./util.ts";
-import { citationGroups } from "./content.ts";
+import { citationGroups, markdownLines } from "./content.ts";
 import type { Claim, Evidence } from "./check.ts";
-import type { Files, FileEdge, Graph, Units } from "./facts.ts";
+import type { Files } from "./facts.ts";
+import type { Facts } from "./io.ts";
 
 interface Endpoint { file?: string; node?: string; external?: string; package?: string }
 interface DepEdge { from: Endpoint; to: Endpoint; kind: string; file: string; line: number; names?: string[] }
@@ -206,19 +207,8 @@ export function compileRule(block: Block | null | undefined) {
 
 // --- Facts ----------------------------------------------------------------------------------------
 /** Every dependency the facts know, as edges between endpoints {file, node, external, package}. */
-export const loadRuleFacts = (atlas: Atlas) =>
-  Effect.gen(function* () {
-    return ruleFacts({
-      files: yield* readJSON(atlas.facts("files.json"), {}),
-      graph: yield* readJSON(atlas.facts("graph.json"), { decls: {}, refs: [] }),
-      units: yield* readJSON(atlas.facts("units.json"), null),
-      fileEdges: yield* readJSON(atlas.facts("edges.json"), []),
-      owner: yield* readJSON(atlas.facts("model-map.json"), {}),
-    });
-  });
-
 export type RuleFacts = ReturnType<typeof ruleFacts>;
-function ruleFacts({ files, graph, units, fileEdges, owner }: { files: Files; graph: Graph; units: Units | null; fileEdges: FileEdge[]; owner: Record<string, string> }) {
+export function ruleFacts({ files, graph, units, fileEdges, owner }: Pick<Facts, "files" | "graph" | "units" | "fileEdges" | "owner">) {
   const edges: DepEdge[] = [];
   const importLine = (f: string, hit: (i: Files[string]["imports"][number]) => boolean) => files[f]?.imports.find(hit)?.line ?? 1;
   for (const e of fileEdges) edges.push({ from: { file: e.from }, to: { file: e.to }, kind: e.typeOnly ? "import-type" : "import", file: e.from, line: importLine(e.from, (i) => i.file === e.to), names: e.names });
@@ -381,21 +371,21 @@ export function runRules(facts: RuleFacts, head: string, text: string, { only }:
 }
 
 /** The `atlas check` hook: verifies the reasons' citations as claims, evaluates the rules, writes build/rules.json. */
-export const checkRules = (atlas: Atlas, head: string, { citations, problems, claims }: { citations: (items: RegExpExecArray[], where: string) => Io<Evidence[]>; problems: string[]; claims: Claim[] }) =>
+export const checkRules = (atlas: Atlas, facts: Io<Facts>, { citations, problems, claims }: { citations: (items: RegExpExecArray[], where: string) => Io<Evidence[]>; problems: string[]; claims: Claim[] }) =>
   Effect.gen(function* () {
     const f = atlas.content("rules.md");
     if (!(yield* exists(f))) { yield* remove(atlas.build("rules.json")); return null; }
     const text = yield* readText(f);
-    let n = 0, fence = false;
-    for (const [i, line] of text.split("\n").entries()) {
-      if (/^\s*```/.test(line)) { fence = !fence; continue; }
-      if (fence) continue;
+    let n = 0;
+    for (const [i, { line, prose }] of markdownLines(text).entries()) {
+      if (!prose) continue;
       for (const g of citationGroups(line)) {
         const evidence = yield* citations(g.items, `rules.md:${i + 1}`);
         claims.push({ id: `invariants#${++n}`, key: hash16("invariants\n" + g.claim), kind: "page", page: "invariants", line: i + 1, claim: g.claim, evidence });
       }
     }
-    const r = runRules(yield* loadRuleFacts(atlas), head, text);
+    const loaded = yield* facts;
+    const r = runRules(ruleFacts(loaded), loaded.head, text);
     problems.push(...r.problems);
     yield* writeJSON(atlas.build("rules.json"), r);
     return r.summary;

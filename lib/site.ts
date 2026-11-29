@@ -20,14 +20,13 @@ import * as Effect from "effect/Effect";
 import { marked } from "marked";
 import { diffLines } from "diff";
 import { ROOT, esc, linker, type CitedMap } from "./util.ts";
-import { copyFile, exists, listFiles, makeDirectory, readDirectory, readJSON, readJSONL, readText, remove, renderUntilLinesLoaded, revReader, run, writeText, type Atlas } from "./io.ts";
+import { loadFacts, copyFile, exists, listFiles, makeDirectory, readDirectory, readJSON, readJSONL, readText, remove, likec4, loadLines, writeText, type Atlas } from "./io.ts";
 import type { Reflexion } from "./reflexion.ts";
 import type { Claim, Evidence } from "./check.ts";
 import type { Change } from "./diff.ts";
 import type { Modules } from "./facts.ts";
 import type { RulesResult } from "./rules.ts";
-import { citationGroups, loadDiagrams, loadPages, type Page, type parseDiagram } from "./content.ts";
-import { loadFacts } from "./query.ts";
+import { citationGroups, loadDiagrams, markdownLines, loadPages, type parseDiagram } from "./content.ts";
 import { invariantsPage } from "./rules.ts";
 import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
@@ -48,8 +47,6 @@ interface ChartFacts { hot: any[]; coup: any[]; clusters: any; modules: Modules;
 interface ModelView { id: string; title: string; description: string; width: number | undefined; dynamic: boolean }
 interface NavItem { group: string; href: string; title: string; order: number }
 
-const LIKEC4_ENV = { OPENAI_API_KEY: undefined, ANTHROPIC_API_KEY: undefined };
-
 export const buildSite = (atlas: Atlas, { model = true } = {}) =>
   Effect.gen(function* () {
     const out = atlas.build("site");
@@ -58,52 +55,52 @@ export const buildSite = (atlas: Atlas, { model = true } = {}) =>
     for (const f of yield* readDirectory(path.join(ROOT, "site/assets"))) yield* copyFile(path.join(ROOT, "site/assets", f), path.join(out, "assets", f));
     yield* writeText(path.join(out, "assets", "site.js"), siteScript());
 
-    const head = (yield* readText(atlas.facts("head.txt"))).trim();
-    const read = revReader(atlas.git, head);
+    const input = yield* loadSite(atlas, out, model);
+    const cited = input.claims.flatMap((c) => (c.evidence ?? []).flatMap((e) => ("path" in e && e.path ? [e.path] : [])));
+    const lines = yield* loadLines(atlas.git, input.head, [...Object.keys(input.graphFacts.files), ...cited, ...input.agentFiles.keys()]);
+    const site = renderSite(atlas, input, lines);
+    yield* Effect.forEach(site.files, ([rel, html]) => writeText(path.join(out, rel), html), { concurrency: 16, discard: true });
+    yield* input.explore.write(site.shell, lines, out);
+    return { out, ...site.counts };
+  });
+
+const loadSite = (atlas: Atlas, out: string, model: boolean) =>
+  Effect.gen(function* () {
     const texts = (dir: string, ext?: string) => Effect.flatMap(listFiles(dir, ext), (files) => Effect.forEach(files, (f) => Effect.map(readText(f), (text) => ({ rel: path.relative(dir, f).replace(/\\/g, "/"), text }))));
     const mdir = atlas.content("model");
     const hasModel = model && (yield* listFiles(mdir, ".c4")).length > 0;
-    const likec4 = (args: string[], failure: string) =>
+    const build = (args: string[], failure: string) =>
       hasModel ? Effect.gen(function* () {
-        const r = yield* run(path.join(ROOT, "node_modules/.bin/likec4"), args, { env: LIKEC4_ENV });
+        const r = yield* likec4(args);
         if (r.code !== 0) yield* Console.error(`atlas: ${failure}\n` + (r.stderr || r.stdout).slice(-800));
         return r.code === 0;
       }) : Effect.succeed(false);
     const changes = ((yield* Effect.forEach(yield* listFiles(atlas.facts("changes"), ".json"), (f) => readJSON(f))) as Change[]).sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
-    const input: SiteInput = {
-      head,
-      explore: exploreSite(atlas, yield* loadFacts(atlas), head),
-      claims: yield* readJSONL(atlas.build("claims.jsonl")),
+    const graphFacts = yield* loadFacts(atlas);
+    return {
+      head: graphFacts.head,
+      graphFacts,
+      explore: exploreSite(atlas, graphFacts, graphFacts.head),
+      claims: (yield* readJSONL(atlas.build("claims.jsonl"))) as Claim[],
       refresh: yield* readJSON(atlas.build("refresh.json"), null),
       pages: yield* loadPages(atlas),
-      walkthroughs: (yield* texts(atlas.content("walkthroughs"), ".json")).map((w) => ({ id: path.posix.basename(w.rel, ".json"), spec: JSON.parse(w.text) })),
+      walkthroughs: (yield* texts(atlas.content("walkthroughs"), ".json")).map((w) => ({ id: path.posix.basename(w.rel, ".json"), spec: JSON.parse(w.text) as WtSpec })),
       views: yield* texts(atlas.content("views"), ".html"),
       diagrams: new Map((yield* loadDiagrams(atlas)).filter((d) => d.spec).map((d) => [d.name, d])),
-      evals: Object.fromEntries((yield* texts(atlas.content("evals"), ".json")).map((e) => [path.posix.basename(e.rel, ".json"), JSON.parse(e.text)])),
+      evals: Object.fromEntries((yield* texts(atlas.content("evals"), ".json")).map((e) => [path.posix.basename(e.rel, ".json"), JSON.parse(e.text) as EvalSpec])),
       agentFiles: new Map((yield* texts(atlas.content("agent-files"))).map((a) => [a.rel, a.text])),
-      facts: { hot: yield* readJSON(atlas.facts("hotspots.json"), []), coup: yield* readJSON(atlas.facts("coupling.json"), []), clusters: yield* readJSON(atlas.facts("clusters.json"), null), modules: yield* readJSON(atlas.facts("modules.json"), {}), gs: yield* readJSON(atlas.facts("git-summary.json"), null) },
+      facts: { hot: yield* readJSON(atlas.facts("hotspots.json"), []), coup: yield* readJSON(atlas.facts("coupling.json"), []), clusters: yield* readJSON(atlas.facts("clusters.json"), null), modules: yield* readJSON(atlas.facts("modules.json"), {}), gs: yield* readJSON(atlas.facts("git-summary.json"), null) } as ChartFacts,
       likec4Model: yield* readJSON(atlas.build("likec4-model.json"), null),
-      viewerOk: yield* likec4(["build", mdir, "-o", path.join(out, "model"), "--base", "./", "--use-hash-history", "--title", `${atlas.config.name} architecture`], "likec4 build failed; the model page will list views without the viewer"),
-      inlineOk: yield* likec4(["gen", "webcomponent", mdir, "-o", path.join(out, "assets", "likec4-views.js")], "likec4 gen webcomponent failed; model views render as links"),
-      rules: yield* readJSON(atlas.build("rules.json"), null),
+      viewerOk: yield* build(["build", mdir, "-o", path.join(out, "model"), "--base", "./", "--use-hash-history", "--title", `${atlas.config.name} architecture`], "likec4 build failed; the model page will list views without the viewer"),
+      inlineOk: yield* build(["gen", "webcomponent", mdir, "-o", path.join(out, "assets", "likec4-views.js")], "likec4 gen webcomponent failed; model views render as links"),
+      rules: (yield* readJSON(atlas.build("rules.json"), null)) as RulesResult | null,
       changes: yield* Effect.forEach(changes, (c) => Effect.map(changePage(atlas, c), (page) => ({ ...c, page }))),
-      reflexion: yield* readJSON(atlas.build("reflexion.json"), null),
+      reflexion: (yield* readJSON(atlas.build("reflexion.json"), null)) as Reflexion | null,
       summary: (yield* exists(atlas.facts("SUMMARY.md"))) ? yield* readText(atlas.facts("SUMMARY.md")) : "",
     };
-    const site = yield* renderUntilLinesLoaded(read, (lines) => renderSite(atlas, input, lines));
-    yield* Effect.forEach(site.files, ([rel, html]) => writeText(path.join(out, rel), html), { concurrency: 16, discard: true });
-    yield* input.explore.write(site.shell, read, out);
-    return { out, ...site.counts };
   });
 
-interface SiteInput {
-  head: string; explore: ReturnType<typeof exploreSite>; claims: Claim[]; refresh: any; pages: Page[]; walkthroughs: { id: string; spec: WtSpec }[];
-  views: { rel: string; text: string }[]; diagrams: Map<string, ReturnType<typeof parseDiagram>>; evals: Record<string, EvalSpec>; agentFiles: Map<string, string>;
-  facts: ChartFacts; likec4Model: any; viewerOk: boolean; inlineOk: boolean; rules: RulesResult | null; changes: (Change & { page: { body: string; ev: CitedMap } })[];
-  reflexion: Reflexion | null; summary: string;
-}
-
-function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkthroughs, views, diagrams, evals, agentFiles: drafts, facts, likec4Model: lm, viewerOk, inlineOk, rules, changes, reflexion, summary }: SiteInput, lines: (p: string) => string[] | null) {
+function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkthroughs, views, diagrams, evals, agentFiles: drafts, facts, likec4Model: lm, viewerOk, inlineOk, rules, changes, reflexion, summary }: Effect.Success<ReturnType<typeof loadSite>>, lines: (p: string) => string[] | null) {
   const short = head.slice(0, 8);
   const link = linker(atlas.config, head);
   const claimById = new Map(claims.map((c) => [c.id, c]));
@@ -221,10 +218,8 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
   const renderMarkdown = (md: string, rel: string, slug: string) => {
     const ev: CitedMap = {};
     let n = 0;
-    let fence = false;
-    const body = md.split("\n").map((line) => {
-      if (/^\s*```/.test(line)) { fence = !fence; return line; }
-      if (fence) return line;
+    const body = markdownLines(md).map(({ line, prose }) => {
+      if (!prose) return line;
       line = line.replace(/!\[([^\]]*)\]\((view|walkthrough|model|chart|eval|agentfile|query):([^)\s]+)\)/g, (_, cap: string, kind: string, arg: string) => `\n\n<div class="embed">${embed(kind, arg, cap, rel, ev)}</div>\n\n`);
       const groupsInLine = citationGroups(line);
       if (groupsInLine.length) {

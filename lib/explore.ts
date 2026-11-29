@@ -7,10 +7,10 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import ts from "typescript";
-import { readText, writeText, type Atlas, type Lines } from "./io.ts";
+import { readText, writeText, type Atlas } from "./io.ts";
 import { ROOT, esc } from "./util.ts";
 import { QUESTION, answerHtml, ask, buildIndex, cliLine, levels, packFacts, type Answer, type Cite, type Index, type IndexFacts, type Params } from "./query-core.ts";
-import type { Page } from "./content.ts";
+import { markdownLines, type Page } from "./content.ts";
 
 export const QUERY_EMBED_RE = /!\[([^\]]*)\]\(query:([^)\s]+)\)/g;
 const PARAMS = new Set(["thing", "to", "focus"]), OPTS = new Set(["types", "tests", "depth", "limit"]);
@@ -38,10 +38,8 @@ export function checkQueryEmbeds(facts: Required<IndexFacts>, pages: Page[]) {
   const problems: string[] = [];
   let ix: Index | null = null;
   for (const page of pages) {
-    let fence = false;
-    page.body.split("\n").forEach((line, li) => {
-      if (/^\s*```/.test(line)) { fence = !fence; return; }
-      if (fence) return;
+    markdownLines(page.body).forEach(({ line, prose }, li) => {
+      if (!prose) return;
       for (const m of line.matchAll(QUERY_EMBED_RE)) {
         const where = `${page.slug}:${li + 1 + page.bodyOffset}: query:${m[2]}`;
         const e = parseQueryEmbed(m[2]);
@@ -86,13 +84,13 @@ export function exploreSite(atlas: Atlas, facts: Required<IndexFacts>, head: str
     return `${css(up)}<figure class="qa qa-embed"><figcaption><span class="qa-cap">${esc(caption || (a.error === undefined ? a.title : "") || e.q)}</span><a class="qa-open" href="${esc(up + exploreHref(e.q, e.params, e.opts))}">Open in Explore</a></figcaption>${a.error === undefined && a.title && caption ? `<p class="qa-q">${esc(a.title)}</p>` : ""}${body}<p class="qa-cli"><code>${esc(cliLine(e.q, e.params, e.opts))}</code></p></figure>`;
   }
 
-  const write = (shell: (rel: string, current: string, title: string, body: string) => string, lines: Lines, out: string) => Effect.gen(function* () {
+  const write = (shell: (rel: string, current: string, title: string, body: string) => string, lines: (p: string) => string[] | null, out: string) => Effect.gen(function* () {
     const writeFile = (rel: string, text: string) => writeText(path.join(out, rel), text);
     const core = yield* readText(path.join(ROOT, "lib/query-core.ts"));
     yield* writeFile("assets/query-core.mjs", ts.transpileModule(core, { compilerOptions: { target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.ESNext, verbatimModuleSyntax: true } }).outputText);
     const data = { name: atlas.config.name, head, repoUrl: atlas.config.repoUrl ?? "", levels: levels(ix), ...packFacts(facts) };
     yield* writeFile("data/explore.json", JSON.stringify(data));
-    yield* Effect.forEach(Object.keys(facts.files), (f) => Effect.flatMap(lines(f), (L) => (L ? writeFile(`data/src/${f}.txt`, L.join("\n")) : Effect.void)), { concurrency: 16, discard: true });
+    yield* Effect.forEach(Object.keys(facts.files), (f) => { const L = lines(f); return L ? writeFile(`data/src/${f}.txt`, L.join("\n")) : Effect.void; }, { concurrency: 16, discard: true });
     const intro = `<p class="ui-muted qx-lede">Answers come from <code>facts/</code> at <code>${esc(head.slice(0, 8))}</code>, computed in this page by the same code as <code>atlas query</code>. Hover a <span class="cite-like">file:line</span> chip for the code.</p>`;
     yield* writeFile("explore.html", shell("explore.html", "explore.html", "Explore", `${css("")}<article class="prose qx" style="max-width:none"><h1>Explore</h1>${intro}
 <div class="qx-form">

@@ -12,9 +12,9 @@
 // verifies them; label, text, out, title, background, intuition and quiz are left for the writer.
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { exists, readJSON, readText, renderUntilLinesLoaded, revReader, writeJSON, type Atlas } from "./io.ts";
+import { exists, loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
 import { AtlasError, fail } from "./util.ts";
-import type { Calls, Cond, Entry, Scope, Site, Units } from "./facts.ts";
+import type { Calls, Cond, Entry, Files, Scope, Site, Units } from "./facts.ts";
 
 interface Reader { e: Entry; at: string }
 interface Stop { kind: string; site: Site; system?: string; note?: string; tables?: { writes: string[]; reads: string[] }; table?: string; readers?: Reader[] }
@@ -45,10 +45,11 @@ export const flow = (atlas: Atlas, entryArg: string, opts: FlowOpts = {}) => Eff
   if (!calls) return yield* new AtlasError({ message: "no facts/calls.json: call-level facts exist for TypeScript/JavaScript and Python; run `atlas analyze`, or trace this flow by hand with `atlas brief walkthrough`" });
   const units: Units = yield* readJSON(atlas.facts("units.json"), { services: [], layers: [], entries: [] });
   const head = (yield* readText(atlas.facts("head.txt"))).trim();
-  return yield* renderUntilLinesLoaded(revReader(atlas.git, head), (read) => trace(calls, units, head, entryArg, opts, read));
+  const traced = trace(calls, units, yield* readJSON(atlas.facts("files.json"), {}), head, entryArg, opts);
+  return traced.skeleton(yield* loadLines(atlas.git, head, traced.files));
 });
 
-function trace(calls: Calls, units: Units, head: string, entryArg: string, opts: FlowOpts, read: (f: string) => string[] | null) {
+function trace(calls: Calls, units: Units, files: Files, head: string, entryArg: string, opts: FlowOpts) {
   const { scopes, sites, impls } = calls;
   const maxSteps = opts.max ?? 12, maxDepth = opts.depth ?? 10;
 
@@ -56,7 +57,7 @@ function trace(calls: Calls, units: Units, head: string, entryArg: string, opts:
   const byScope = new Map<string, Site[]>(), children = new Map<string, Scope[]>();
   for (const s of sites) (byScope.get(s.scope) ?? byScope.set(s.scope, []).get(s.scope)!).push(s);
   for (const sc of Object.values(scopes)) if (sc.parent) (children.get(sc.parent) ?? children.set(sc.parent, []).get(sc.parent)!).push(sc);
-  const scopeOf = (id: string) => scopes[id] ?? (id.endsWith("#(top-level)") ? { id, file: id.split("#")[0], name: "(top-level)", start: 1, end: (read(id.split("#")[0]) ?? []).length } : null);
+  const scopeOf = (id: string) => scopes[id] ?? (id.endsWith("#(top-level)") ? { id, file: id.split("#")[0], name: "(top-level)", start: 1, end: files[id.split("#")[0]]?.loc ?? 0 } : null);
   // Sites a scope runs itself: its own and those of inline members (callbacks handed to a library call).
   const ownSites = (id: string): Site[] => {
     const out = [...(byScope.get(id) ?? [])];
@@ -288,6 +289,7 @@ function trace(calls: Calls, units: Units, head: string, entryArg: string, opts:
   const omitted = cands.filter((n) => !chosen.has(n) && n.stops.some((s) => BOUND.has(s.kind) || s.kind === "store")).slice(0, 15)
     .map((n) => ({ scope: n.scope, at: `${n.file}:${n.start}`, why: `not in the skeleton (--max ${maxSteps}): ${n.stops.filter((s) => s.kind !== "target").map((s) => s.kind).filter((k, i, a) => a.indexOf(k) === i).join(", ")}` }));
 
+  const skeleton = (read: (f: string) => string[] | null) => {
   // --- Walkthrough JSON -----------------------------------------------------------------------------
   const ids = new Set<string>();
   const idFor = (scope: string) => {
@@ -370,6 +372,8 @@ function trace(calls: Calls, units: Units, head: string, entryArg: string, opts:
     },
   };
   return { id, walkthrough: wt, tree: segments, boundaries, omitted, text: render(segments, start, boundaries, omitted, all, steps, opts.tree) };
+  };
+  return { files: [...new Set(all.map((r) => r.n.file))], skeleton };
 }
 
 // --- Resolution --------------------------------------------------------------------------------------

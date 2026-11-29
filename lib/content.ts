@@ -50,6 +50,15 @@ export function parsePage(rel: string, raw: string) {
   return { slug, meta, body, bodyOffset, kind, title: meta.title ?? h1 ?? slug, group: meta.group ?? defaultGroup(kind), order: meta.order ?? 100 };
 }
 
+export function markdownLines(text: string) {
+  let fence = false;
+  return text.split("\n").map((line) => {
+    const delimiter = /^\s*```/.test(line);
+    if (delimiter) fence = !fence;
+    return { line, prose: !delimiter && !fence };
+  });
+}
+
 /** Splits one Markdown line into claims: each claim is the text before a run of citations that are
  *  separated only by spaces, commas, semicolons or parentheses. Shared by `atlas check` and the site,
  *  so the claim ids (<slug>#<n>) the verifier audits are the ones the site badges. */

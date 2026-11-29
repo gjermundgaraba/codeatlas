@@ -15,15 +15,15 @@
 //               partners did not change, and atlas claims whose cited lines the change edits
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { exec, exists, gitIn, listFiles, makeDirectory, makeTempDirectory, readJSON, readJSONL, readText, run, writeJSON, type Atlas } from "./io.ts";
+import { loadFacts, exec, exists, gitIn, makeDirectory, makeTempDirectory, readJSON, readJSONL, readText, run, writeJSON, type Atlas } from "./io.ts";
 import { ROOT } from "./util.ts";
 import type { Claim } from "./check.ts";
-import type { FileEdge, Files, Graph, Units } from "./facts.ts";
 import { analyzeGraph } from "./analyze/graph.ts";
 import { fileOwners, ident } from "./analyze/model.ts";
 import { layerOrder, scc } from "./query-core.ts";
-import { loadRuleFacts, runRules, type EvidenceRow } from "./rules.ts";
-import { reflexion } from "./reflexion.ts";
+import { ruleFacts, runRules, type EvidenceRow } from "./rules.ts";
+import type { FileEdge, Files } from "./facts.ts";
+import { loadGenerated, reflexion } from "./reflexion.ts";
 
 export const COUPLING_MIN = 50;
 const LIMIT = 40;
@@ -45,11 +45,11 @@ export const diff = (atlas: Atlas, range: string, { id }: { id?: string } = {}) 
 
 /** Facts for one revision: a shared clone checked out at rev, analysed into its own facts dir. */
 const snapshot = (atlas: Atlas, rev: string, dir: string) => Effect.gen(function* () {
-  const repo = path.join(dir, "repo"), facts = path.join(dir, "facts");
+  const repo = path.join(dir, "repo"), factsDir = path.join(dir, "facts");
   yield* exec("git", ["clone", "-q", "--shared", "--no-checkout", atlas.target, repo]);
   yield* exec("git", ["-C", repo, "checkout", "-q", "--detach", rev]);
-  yield* makeDirectory(facts);
-  const a: Atlas = { ...atlas, target: repo, git: gitIn(repo), facts: (...p: string[]) => path.join(facts, ...p), build: (...p: string[]) => path.join(dir, "build", ...p) };
+  yield* makeDirectory(factsDir);
+  const a: Atlas = { ...atlas, target: repo, git: gitIn(repo), facts: (...p: string[]) => path.join(factsDir, ...p), build: (...p: string[]) => path.join(dir, "build", ...p) };
   yield* analyzeGraph(a);
   const files: Files = yield* readJSON(a.facts("files.json"));
   const owner = fileOwners(atlas.config.model ?? {}, files).owner;
@@ -57,15 +57,14 @@ const snapshot = (atlas: Atlas, rev: string, dir: string) => Effect.gen(function
   // its package and module, the way \`atlas analyze\` names default containers.
   for (const [f, r] of Object.entries(files)) owner[f] ??= `${ident(r.package === "." ? "root" : r.package.split("/").pop()!)}.${ident(r.module.split("/").pop()!) || "root"}`;
   yield* writeJSON(a.facts("model-map.json"), owner);
-  const graph: Graph = yield* readJSON(a.facts("graph.json")), edges: FileEdge[] = yield* readJSON(a.facts("edges.json")), units: Units | null = yield* readJSON(a.facts("units.json"), null);
-  return { a, rev, files, owner, graph, edges, units, rules: yield* loadRuleFacts(a) };
+  const facts = yield* loadFacts(a);
+  return { a, rev, ...facts, rules: ruleFacts(facts) };
 });
 
 const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { base: string; head: string; id: string }) => Effect.gen(function* () {
-  const git = (...args: string[]) => atlas.git(...args);
   // --- Files and hunks ------------------------------------------------------------------------------
   const files: ChangedFile[] = [];
-  for (const line of (yield* git("diff", "--numstat", "-M", base, head)).split("\n").filter(Boolean)) {
+  for (const line of (yield* atlas.git("diff", "--numstat", "-M", base, head)).split("\n").filter(Boolean)) {
     const [add, del, ...rest] = line.split("\t");
     const p = rest.join("\t");
     const m = p.match(/^(.*)\{(.*) => (.*)\}(.*)$/) ?? p.match(/^()(.*) => (.*)()$/);
@@ -74,7 +73,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   }
   const byPath = new Map(files.map((f) => [f.path, f]));
   let cur: ChangedFile | undefined;
-  for (const line of (yield* git("diff", "-U0", "-M", "--no-color", base, head)).split("\n")) {
+  for (const line of (yield* atlas.git("diff", "-U0", "-M", "--no-color", base, head)).split("\n")) {
     const f = line.match(/^\+\+\+ b\/(.*)$/);
     if (f) { cur = byPath.get(f[1]); continue; }
     if (line.startsWith("+++ /dev/null")) { cur = undefined; continue; }
@@ -105,7 +104,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   // --- Components and the edges between them -------------------------------------------------------
   const compEdges = (S: Snapshot) => {
     const m = new Map<string, FileEdge[]>();
-    for (const e of S.edges) {
+    for (const e of S.fileEdges) {
       if (S.files[e.from]?.test) continue;
       const a = S.owner[e.from], b = S.owner[e.to];
       if (!a || !b || a === b) continue;
@@ -140,7 +139,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const users = new Map<string, Set<string>>();
   const link = (to: string, from: string) => { if (!users.has(to)) users.set(to, new Set()); users.get(to)!.add(from); };
   for (const r of H.graph.refs) if (r.kind !== "type") link(r.to, r.from);
-  for (const e of H.edges) if (!e.typeOnly) link(e.to, e.from);
+  for (const e of H.fileEdges) if (!e.typeOnly) link(e.to, e.from);
   for (const decl of Object.keys(H.graph.decls)) link(decl, decl.split("#")[0]);
   const seeds = [...touched, ...files.filter((f) => H.files[f.path]).map((f) => f.path)];
   const seen = new Set(seeds), queue = [...seeds];
@@ -168,8 +167,8 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   let divergences: { level: string; from: string; to: string; evidence: { file: string; line: number; detail: string }[] }[] | { error: string } | null = null;
   const model = yield* readJSON(atlas.build("likec4-model.json"), null);
   if (model) {
-    const generated = yield* Effect.forEach(yield* listFiles(atlas.content("model"), ".generated.c4"), readText);
-    const rows = (S: Snapshot) => { const r = reflexion(atlas.config, model, { head: S.rev, files: S.files, owner: S.owner, graph: S.graph, units: S.units, generated }); return new Map([...r.levels.container!, ...r.levels.component!].filter((x) => x.class === "divergence" && !x.weak).map((x) => [`${x.level}\t${x.from}\t${x.to}`, x])); };
+    const generated = yield* loadGenerated(atlas);
+    const rows = (S: Snapshot) => { const r = reflexion(atlas.config, model, { ...S, head: S.rev, generated }); return new Map([...r.levels.container!, ...r.levels.component!].filter((x) => x.class === "divergence" && !x.weak).map((x) => [`${x.level}\t${x.from}\t${x.to}`, x])); };
     try { const rb = rows(B); divergences = [...rows(H)].filter(([k]) => !rb.has(k)).map(([, x]) => ({ level: x.level, from: x.from, to: x.to, evidence: x.items.slice(0, 3).map((i) => ({ file: i.file, line: i.line, detail: i.detail })) })); } catch (e) { divergences = { error: (e as Error).message }; }
   }
 
@@ -205,7 +204,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   if (other.length) filesByComp.push({ component: "(not code)", files: other });
 
   const result = {
-    id, base, head, subject: (yield* git("log", "-1", "--format=%s", head)).trim(), date: (yield* git("log", "-1", "--format=%cI", head)).trim(), commits: +(yield* git("rev-list", "--count", `${base}..${head}`)).trim(),
+    id, base, head, subject: (yield* atlas.git("log", "-1", "--format=%s", head)).trim(), date: (yield* atlas.git("log", "-1", "--format=%cI", head)).trim(), commits: +(yield* atlas.git("rev-list", "--count", `${base}..${head}`)).trim(),
     files, decls, components: [...comps.values()], neighbors: [...neighbors].sort(), edgesAdded, edgesRemoved,
     context: [...eH].filter(([k]) => eB.has(k) && k.split(" -> ").some((c) => comps.has(c))).map(([k, l]) => ({ from: k.split(" -> ")[0], to: k.split(" -> ")[1], ...edgeEv(H, l) })),
     blast: { files: reachedFiles.filter((f) => !byPath.has(f)).length, components: blastComps, entries: entries.slice(0, LIMIT) },

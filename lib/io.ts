@@ -3,7 +3,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { AtlasError, type AtlasConfig } from "./util.ts";
+import { AtlasError, ROOT, type AtlasConfig } from "./util.ts";
+import type { FileEdge, Files, Graph, Units } from "./facts.ts";
 
 export type Io<A> = Effect.Effect<A, AtlasError, FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner>;
 export type Atlas = Effect.Success<ReturnType<typeof loadAtlas>>;
@@ -31,7 +32,7 @@ export const readJSON = (p: string, fallback?: unknown): Io<any> =>
     : fallback !== undefined ? Effect.succeed(fallback) : Effect.fail(new AtlasError({ message: `missing ${p}` })));
 export const writeJSON = (p: string, v: unknown) => writeText(p, JSON.stringify(v, null, 1) + "\n");
 export const readJSONL = (p: string): Io<any[]> =>
-  Effect.flatMap(exists(p), (has) => (has ? Effect.map(readText(p), (t) => t.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l))) : Effect.succeed([])));
+  Effect.flatMap(exists(p), (has) => (has ? Effect.flatMap(readText(p), (t) => Effect.try({ try: () => t.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l)), catch: (e) => new AtlasError({ message: (e as Error).message }) })) : Effect.succeed([])));
 export const writeJSONL = (p: string, rows: unknown[]) => writeText(p, rows.map((r) => JSON.stringify(r)).join("\n") + (rows.length ? "\n" : ""));
 
 export const listFiles = (dir: string, ext?: string): Io<string[]> =>
@@ -56,11 +57,11 @@ export const run = (cmd: string, args: readonly string[], options: { cwd?: strin
     return { code: Number(code), stdout, stderr };
   })).pipe(Effect.mapError(failed));
 
+export const likec4 = (args: readonly string[]) => run(path.join(ROOT, "node_modules/.bin/likec4"), args, { env: { OPENAI_API_KEY: undefined, ANTHROPIC_API_KEY: undefined } });
+
 export const exec = (cmd: string, args: readonly string[], options: { cwd?: string } = {}): Io<string> =>
   Effect.flatMap(run(cmd, args, options), (r) =>
     r.code === 0 ? Effect.succeed(r.stdout) : Effect.fail(new AtlasError({ message: `Command failed: ${[cmd, ...args].join(" ")}${r.stderr ? `\n${r.stderr}` : ""}` })));
-
-export const have = (cmd: string) => Effect.map(run("sh", ["-c", `command -v ${cmd}`]), (r) => r.code === 0).pipe(Effect.orElseSucceed(() => false));
 
 export const gitIn = (repo: string): Git => (...args) => exec("git", ["-C", repo, ...args]);
 
@@ -76,16 +77,11 @@ export const revReader = (git: Git, rev: string): Lines => {
         );
 };
 
-export const renderUntilLinesLoaded = <A>(read: Lines, render: (lines: (key: string) => string[] | null) => A): Io<A> =>
-  Effect.gen(function* () {
-    const got = new Map<string, string[] | null>();
-    for (;;) {
-      const missing = new Set<string>();
-      const out = render((k) => (got.has(k) ? got.get(k)! : (missing.add(k), null)));
-      if (!missing.size) return out;
-      yield* Effect.forEach(missing, (k) => Effect.map(read(k), (L) => void got.set(k, L)), { concurrency: 16, discard: true });
-    }
-  });
+export const loadLines = (git: Git, rev: string, paths: Iterable<string>) =>
+  Effect.map(
+    Effect.forEach(new Set(paths), (p) => git("show", `${rev}:${p}`).pipe(Effect.map((t) => [p, t.split("\n")] as const), Effect.orElseSucceed(() => [p, null] as const)), { concurrency: 16 }),
+    (rows) => { const m = new Map(rows); return (p: string) => m.get(p) ?? null; },
+  );
 
 export const trackedFiles = (git: Git) => Effect.map(git("ls-files", "-z"), (t) => t.split("\0").filter(Boolean));
 
@@ -110,5 +106,22 @@ export const loadAtlas = (dir = ".") =>
       build: (...a: string[]) => p("build", ...a),
       git: gitIn(target),
       save: () => writeJSON(p("atlas.json"), config),
+    };
+  });
+
+export type Facts = Effect.Success<ReturnType<typeof loadFacts>>;
+export const loadFacts = (atlas: Atlas) =>
+  Effect.gen(function* () {
+    const owner: Record<string, string> = yield* readJSON(atlas.facts("model-map.json"), {});
+    const custom = (atlas.config.model?.components ?? []).some((r) => r.id) ? Object.fromEntries(Object.entries(owner).filter(([, k]) => k.includes("."))) : {};
+    return {
+      head: (yield* readText(atlas.facts("head.txt"))).trim(),
+      files: (yield* readJSON(atlas.facts("files.json"), {})) as Files,
+      graph: (yield* readJSON(atlas.facts("graph.json"), { decls: {}, refs: [] })) as Graph,
+      units: (yield* readJSON(atlas.facts("units.json"), null)) as Units | null,
+      fileEdges: (yield* readJSON(atlas.facts("edges.json"), [])) as FileEdge[],
+      owner,
+      components: Object.keys(custom).length ? custom : null,
+      moduleOrder: (yield* exists(atlas.facts("module-order.txt"))) ? (yield* readText(atlas.facts("module-order.txt"))).split("\n").filter(Boolean) : [],
     };
   });

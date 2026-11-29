@@ -1,7 +1,7 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { CITE_RE, GRAPH_BUDGET, ROOT, esc, linker, type CitedMap } from "./util.ts";
-import { readJSON, readText, renderUntilLinesLoaded, revReader, type Atlas } from "./io.ts";
+import { loadLines, readJSON, readText, type Atlas } from "./io.ts";
 import type { Change } from "./diff.ts";
 import { siteScript } from "./site-script.ts";
 
@@ -12,21 +12,24 @@ const MAX_HUNK_LINES = 240;
 
 export const changePage = (atlas: Atlas, r: Change) =>
   Effect.gen(function* () {
-    const at = { base: revReader(atlas.git, r.base), head: revReader(atlas.git, r.head) };
     const story: Story | null = yield* readJSON(atlas.content("changes", `${r.id}.json`), null);
     const hunks = new Map(yield* Effect.forEach(r.files.filter((f) => !f.binary), (f) =>
       atlas.git("diff", "-M", "--no-color", "-U2", r.base, r.head, "--", ...(f.from ? [f.from, f.path] : [f.path])).pipe(Effect.orElseSucceed(() => ""), Effect.map((t) => [f.path, t] as const))));
-    return yield* renderUntilLinesLoaded((k) => at[k.slice(0, 4) as Rev](k.slice(5)), (lines) => renderChange(atlas, r, story, hunks, lines));
+    const { body, ev, cited } = renderChange(atlas, r, story, hunks);
+    const at = { base: yield* loadLines(atlas.git, r.base, cited.filter((c) => c.rev === "base").map((c) => c.p)), head: yield* loadLines(atlas.git, r.head, cited.filter((c) => c.rev === "head").map((c) => c.p)) };
+    for (const { k, rev, p } of cited) ev[k].lines = (at[rev](p) ?? []).slice(ev[k].start - 1, ev[k].end);
+    return { body, ev };
   });
 
-function renderChange(atlas: Atlas, r: Change, story: Story | null, hunks: Map<string, string>, lines: (key: string) => string[] | null) {
+function renderChange(atlas: Atlas, r: Change, story: Story | null, hunks: Map<string, string>) {
   const ev: CitedMap = {};
+  const cited: { k: string; rev: Rev; p: string }[] = [];
   const links = { base: linker(atlas.config, r.base), head: linker(atlas.config, r.head) };
   const evKey = (rev: Rev, p: string, a: number, b = a) => {
     const k = `${rev}:${p}#L${a}-L${b}`;
     if (!ev[k]) {
-      const L = (lines(`${rev}:${p}`) ?? []).slice(a - 1, b);
-      ev[k] = { path: `${p} (${rev === "base" ? r.base.slice(0, 7) : r.head.slice(0, 7)})`, start: a, end: b, lines: L, cut: 0, gh: links[rev].file(p, a, b), claims: [], sha: "" };
+      cited.push({ k, rev, p });
+      ev[k] = { path: `${p} (${rev === "base" ? r.base.slice(0, 7) : r.head.slice(0, 7)})`, start: a, end: b, lines: [], cut: 0, gh: links[rev].file(p, a, b), claims: [], sha: "" };
     }
     return k;
   };
@@ -97,7 +100,7 @@ ${r.blast.entries.length ? `<ul class="entries">${r.blast.entries.slice(0, 15).m
 <p class="pagemeta"><span><code>${r.base.slice(0, 8)}..${r.head.slice(0, 8)}</code></span><span>${n(r.commits, "commit")}</span><span>${n(r.files.length, "file")} <span class="ui-num">+${plus} −${minus}</span></span><span>${n(r.decls.length, "declaration")} changed</span></p>
 ${diagram}${risks}${blast}${review}
 <p class="ui-caption">${story ? "The intent, chapters and callouts were written by an agent (<code>atlas check</code> verifies their citations at the head commit); everything else was computed" : "Computed"} by <code>atlas diff</code> from the code at both commits${story ? "" : "; no model wrote any of it"}.</p></article>`;
-  return { body, ev };
+  return { body, ev, cited };
 }
 
 export const CHANGE_CSS = `.change .intent { font-size: 15px; max-width: 76ch; } .change .risks { list-style: none; padding: 0; } .change .risks .ui-chip { white-space: nowrap; } .change .risks li { display: flex; gap: 8px; align-items: baseline; margin: 6px 0; }

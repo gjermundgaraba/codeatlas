@@ -12,27 +12,11 @@
 // (billing/outbox.ts), a module (apps/api/src/billing), an external service (SqlClient), or an
 // explicit group: module:<m>, file:<f>, component:<container.id>, unit:<service id>.
 import * as Effect from "effect/Effect";
-import { exists, readJSON, readText, type Atlas } from "./io.ts";
+import { loadFacts, type Atlas } from "./io.ts";
 import { fail } from "./util.ts";
-import { QUESTION, answerText, ask, buildIndex, levels, matrix, matrixText, type Index, type IndexFacts, type Params, type QueryOpts, type QuestionArg } from "./query-core.ts";
+import { QUESTION, answerText, ask, buildIndex, levels, matrix, matrixText, type Index, type Params, type QueryOpts, type QuestionArg } from "./query-core.ts";
 
 export interface QueryFlags extends QueryOpts, Partial<Record<QuestionArg, string>> { level?: string }
-
-export const loadFacts = (atlas: Atlas) =>
-  Effect.gen(function* () {
-    const order = (yield* exists(atlas.facts("module-order.txt"))) ? (yield* readText(atlas.facts("module-order.txt"))).split("\n").filter(Boolean) : [];
-    const owner: Record<string, string> = (atlas.config.model?.components ?? []).some((r) => r.id) ? yield* readJSON(atlas.facts("model-map.json"), {}) : {};
-    const custom = Object.fromEntries(Object.entries(owner).filter(([, k]) => k.includes(".")));
-    const facts: Required<IndexFacts> = {
-      graph: yield* readJSON(atlas.facts("graph.json"), { decls: {}, refs: [] }),
-      units: yield* readJSON(atlas.facts("units.json"), null),
-      files: yield* readJSON(atlas.facts("files.json"), {}),
-      fileEdges: yield* readJSON(atlas.facts("edges.json"), []),
-      components: Object.keys(custom).length ? custom : null,
-      moduleOrder: order,
-    };
-    return facts;
-  });
 
 /** CLI arguments to the named parameters of a question: positional in order, or as flags named like
  *  the `query:` embed parameters (`--thing`, `--to`), so `path A --to B` works as `path A B` does. */

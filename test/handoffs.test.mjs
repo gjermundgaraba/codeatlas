@@ -184,7 +184,17 @@ test("the component views analyze writes stay within the view budget for a dense
   assert.equal(c.code, 0, c.out);
 });
 
-test("the Invariants page keeps audit badges aligned across fenced code", () => {
+test("audit badges stay aligned across fenced code on pages and the Invariants page", () => {
+  f.write("content/pages/fenced.md", `# Fenced
+
+The API imports the store. ⟦packages/api/src/server.ts#L1⟧
+
+\`\`\`text
+Example citation: ⟦not-a-file.ts#L99⟧
+\`\`\`
+
+The store keeps the orders. ⟦packages/store/src/orders.ts#L1⟧
+`);
   f.write("content/rules.md", `The API imports the store. ⟦packages/api/src/server.ts#L1⟧
 
 \`\`\`text
@@ -201,8 +211,9 @@ Reason: the store imports its own database. ⟦packages/store/src/orders.ts#L1�
 forbid: path:packages/store -> path:packages/api
 \`\`\`
 `);
-  f.write("content/audits/invariants.jsonl", JSON.stringify({ id: "invariants#2", verdict: "confirmed", note: "Store boundary audit" }) + "\n");
+  f.write("content/audits/invariants.jsonl", [{ id: "invariants#2", verdict: "confirmed", note: "Store boundary audit" }, { id: "fenced#2", verdict: "confirmed", note: "Page fence audit" }].map((r) => JSON.stringify(r)).join("\n") + "\n");
   const b = f.atlas("build", "--no-model");
   assert.equal(b.code, 0, b.out);
   assert.match(f.read("build/site/invariants.html"), /<p>Reason:[^\n]*<span class="badge confirmed"[^>]*Store boundary audit/);
+  assert.match(f.read("build/site/fenced.html"), /The store keeps the orders\.[^\n]*<span class="badge confirmed"[^>]*Page fence audit/);
 });

@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 import { AtlasError, ROOT } from "../lib/util.ts";
-import { exists, have, listFiles, loadAtlas, makeDirectory, readJSON, readText, run, writeJSON, writeText, type Atlas } from "../lib/io.ts";
+import { loadFacts, exists, listFiles, loadAtlas, makeDirectory, readJSON, readText, run, writeJSON, writeText, type Atlas } from "../lib/io.ts";
 import { analyzeGraph } from "../lib/analyze/graph.ts";
 import { writeSummary } from "../lib/analyze/summary.ts";
 import { generateModel } from "../lib/analyze/model.ts";
@@ -18,7 +18,7 @@ import { refresh } from "../lib/refresh.ts";
 import { buildSite } from "../lib/site.ts";
 import { query } from "../lib/query.ts";
 import { QUESTIONS } from "../lib/query-core.ts";
-import { loadRuleFacts, runRules, type RuleSection } from "../lib/rules.ts";
+import { ruleFacts, runRules, type RuleSection } from "../lib/rules.ts";
 import { exportModel, reflexionText, writeReflexion } from "../lib/reflexion.ts";
 import { flow, writeFlow } from "../lib/flow.ts";
 import { diff, diffText } from "../lib/diff.ts";
@@ -58,10 +58,9 @@ const analyze = Command.make("analyze", {}, () => withAtlas((atlas) => Effect.ge
     console.log(`graph: ${g.files} files, ${g.edges} import edges, ${g.modules} modules; adapters ${JSON.stringify(g.adapters)}`);
     const py = yield* run("python3", ["-I", path.join(ROOT, "lib/analyze/git_signals.py"), atlas.target, atlas.facts(), String(atlas.config.gitMonths ?? 12)]);
     console.log(py.code === 0 ? `git: ${py.stdout.trim()}` : `git: FAILED ${py.stderr.slice(-400)}`);
-    if (yield* have("uv")) {
-      const c = yield* run("uv", ["run", "-q", "--with", "igraph", "--with", "leidenalg", "--with", "scikit-learn", "python", "-I", path.join(ROOT, "lib/analyze/cluster.py"), atlas.facts()]);
-      console.log(c.code === 0 ? `clusters: ${c.stdout.trim()}` : `clusters: FAILED ${c.stderr.slice(-400)}`);
-    } else console.log("clusters: skipped (uv not found)");
+    const c = yield* Effect.option(run("uv", ["run", "-q", "--with", "igraph", "--with", "leidenalg", "--with", "scikit-learn", "python", "-I", path.join(ROOT, "lib/analyze/cluster.py"), atlas.facts()]));
+    if (Option.isNone(c)) console.log("clusters: skipped (uv not found)");
+    else console.log(c.value.code === 0 ? `clusters: ${c.value.stdout.trim()}` : `clusters: FAILED ${c.value.stderr.slice(-400)}`);
     yield* writeSummary(atlas);
     const m = yield* generateModel(atlas);
     console.log(`model: ${m.components} generated components, ${m.relations} relations -> content/model/components.generated.c4`);
@@ -98,19 +97,19 @@ const build = Command.make("build", { model, warnings: bool("warnings"), force: 
 const status = Command.make("status", {}, () => withAtlas((atlas) => Effect.gen(function* () {
     const has = (p: string, yes: string, no: string) => Effect.map(exists(p), (x) => (x ? yes : no));
     const n = (d: string, e?: string) => Effect.map(listFiles(d, e), (fs) => fs.length);
-    const rows = yield* Effect.all([
-      Effect.map(has(atlas.facts("SUMMARY.md"), "yes", "MISSING"), (v) => ["facts (atlas analyze)", v] as const),
-      Effect.map(n(atlas.content("model"), ".c4"), (v) => ["model (.c4 files)", v] as const),
-      Effect.map(n(atlas.content("pages"), ".md"), (v) => ["pages", v] as const),
-      Effect.map(n(atlas.content("pages", "wiki"), ".md"), (v) => ["  wiki pages", v] as const),
-      Effect.map(n(atlas.content("walkthroughs"), ".json"), (v) => ["walkthroughs", v] as const),
-      Effect.map(n(atlas.content("views"), ".html"), (v) => ["views", v] as const),
-      Effect.map(n(atlas.content("audits"), ".jsonl"), (v) => ["audits", v] as const),
-      Effect.map(n(atlas.content("agent-files")), (v) => ["agent files", v] as const),
-      Effect.map(has(atlas.content("rules.md"), "yes", "no"), (v) => ["rules (rules.md)", v] as const),
-      Effect.map(n(atlas.content("evals"), ".json"), (v) => ["evals", v] as const),
-      Effect.map(has(atlas.build("site", "index.html"), "yes", "no"), (v) => ["built site", v] as const),
-    ]);
+    const rows: [string, string | number][] = [
+      ["facts (atlas analyze)", yield* has(atlas.facts("SUMMARY.md"), "yes", "MISSING")],
+      ["model (.c4 files)", yield* n(atlas.content("model"), ".c4")],
+      ["pages", yield* n(atlas.content("pages"), ".md")],
+      ["  wiki pages", yield* n(atlas.content("pages", "wiki"), ".md")],
+      ["walkthroughs", yield* n(atlas.content("walkthroughs"), ".json")],
+      ["views", yield* n(atlas.content("views"), ".html")],
+      ["audits", yield* n(atlas.content("audits"), ".jsonl")],
+      ["agent files", yield* n(atlas.content("agent-files"))],
+      ["rules (rules.md)", yield* has(atlas.content("rules.md"), "yes", "no")],
+      ["evals", yield* n(atlas.content("evals"), ".json")],
+      ["built site", yield* has(atlas.build("site", "index.html"), "yes", "no")],
+    ];
     for (const [k, v] of rows) console.log(`${k.padEnd(24)} ${v}`);
     console.log("\nPipeline: skills/codebase-atlas/SKILL.md lists the stages and what each one writes.");
 }))).pipe(described("what exists, what is missing, what to do next"));
@@ -144,8 +143,8 @@ const rules = Command.make("rules", { try: opt(Flag.String("try")), json: bool("
     // --try "forbid: a -> b; edges: runtime" evaluates one draft rule block; `;` separates its lines.
     const only = c.try ? [{ id: "try", line: 0, statement: "(draft)", reason: "(draft)", block: { lines: c.try.split(/;|\n/).map((text) => ({ text, line: 0 })) } }] as RuleSection[] : undefined;
     if (!only && !(yield* exists(file))) return yield* new AtlasError({ message: `no ${file}; write one (see \`atlas brief rules\`) or pass --try "<rule>"` });
-    const head = (yield* readText(atlas.facts("head.txt"))).trim();
-    const r = runRules(yield* loadRuleFacts(atlas), head, only ? "" : yield* readText(file), { only });
+    const facts = yield* loadFacts(atlas);
+    const r = runRules(ruleFacts(facts), facts.head, only ? "" : yield* readText(file), { only });
     if (c.json) { process.stdout.write(JSON.stringify(r.rules, null, 2) + "\n"); return; }
     for (const p of r.problems.filter((p) => p.startsWith("rules.md:") && !/^rules\.md:\d+: [a-z0-9-]+: exception/.test(p))) console.log(p);
     for (const x of r.rules) {
@@ -163,7 +162,7 @@ const rules = Command.make("rules", { try: opt(Flag.String("try")), json: bool("
 }))).pipe(described("evaluates content/rules.md (or one draft rule with --try \"<rule>\") and lists every violation"));
 
 const reflexion = Command.make("reflexion", { level: opt(Flag.String("level")), class: opt(Flag.String("class")), evidence: Flag.Int("evidence").pipe(Flag.withDefault(5)), json: bool("json") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
-    const r = yield* writeReflexion(atlas, yield* exportModel(atlas));
+    const r = yield* writeReflexion(atlas, yield* exportModel(atlas), yield* loadFacts(atlas));
     process.stdout.write((c.json ? JSON.stringify(r, null, 2) : reflexionText(r, { level: c.level, cls: c.class, evidence: c.evidence })) + "\n");
 }))).pipe(described("declared model vs actual dependencies: convergences, divergences, absences (--level container|component, --class divergence)"));
 
@@ -223,7 +222,7 @@ const atlas = Command.make("atlas").pipe(
 );
 readJSON(path.join(ROOT, "package.json")).pipe(
   Effect.flatMap((pkg) => Command.run(atlas, { version: pkg.version })),
-  Effect.catchDefect((e) => Effect.fail(new AtlasError({ message: e instanceof Error ? e.message : String(e) }))),
+  Effect.catchDefect((e) => (e instanceof AtlasError ? Effect.fail(e) : Effect.die(e))),
   Effect.catchTag("AtlasError", (e) => Effect.sync(() => { console.error(`atlas: ${e.message}`); process.exitCode = 1; })),
   Effect.provide(NodeServices.layer),
   NodeRuntime.runMain,
