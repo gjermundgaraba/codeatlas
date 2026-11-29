@@ -37,7 +37,7 @@ export function unitsSpec(handC4: string[]) {
 
 export function unitsModel(config: AtlasConfig, { units, graph, owner, comp, files, q, ident }: { units: Units | null; graph: Graph; owner: Record<string, string>; comp: Record<string, { id: string; container: string }>; files: Files; q: (s: unknown) => string; ident: (s: string) => string }) {
   if (!units) return { note: "no framework units in facts/units.json (no adapter for this code); components come from folders" };
-  const cfgExt = config.units?.externals ?? {};
+  const cfgExt = config.model?.externals ?? {};
   const declOf = (id: string) => id.replace(/(#[^.#]+)\..*$/, "$1");
   const areaOfFile = (f: string): string | undefined => owner[f];
   const containerOf = (key: string | undefined) => key?.split(".")[0];

@@ -17,8 +17,8 @@ export interface AtlasConfig {
   gitMonths?: number;
   reader?: string;
   repoMapChars?: number;
-  units?: { entryCalls?: { call: string; kind?: string }[]; externals?: Record<string, false | { element?: string; title?: string }> };
-  model?: { containers?: Container[]; components?: ComponentRule[]; componentsFrom?: "folders" | "units" };
+  units?: { entryCalls?: { call: string; kind?: string }[] };
+  model?: { containers?: Container[]; components?: ComponentRule[]; componentsFrom?: "folders" | "units"; externals?: Record<string, false | { element?: string; title?: string }> };
   reflexion?: { strict?: boolean | string[]; bind?: ReflexionBind[]; weak?: "warn" | "allow" };
 }
 export type CitedMap = Record<string, Cited>;
