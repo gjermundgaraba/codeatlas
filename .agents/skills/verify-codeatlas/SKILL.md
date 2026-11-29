@@ -1,0 +1,42 @@
+---
+name: verify-codeatlas
+description: "Check a codeatlas change end to end the way an atlas author meets it: the CLI on a disposable atlas, the built site in a browser, and a stage run for changes to the codebase-atlas skill or its briefs, and capture proof. Use when a change to bin/, lib/, site/ or skills/codebase-atlas/ needs evidence beyond npm test, and for landing-a-change's first step."
+---
+
+# Verify codeatlas
+
+An atlas author meets codeatlas through the `atlas` CLI, the stage briefs their agent follows, and the static site `atlas build` writes. Prove a change on the surface it changes, from the repository root after `npm install`.
+
+## Tests
+
+Run `npm test` for every change. It passing is necessary, not proof: it shows the handoffs and `check` cases it covers still hold, not that the change does what was asked.
+
+## A disposable atlas
+
+`test/fixture.mjs` builds a small TypeScript monorepo with git history and an initialized atlas for it in a fresh temp directory. Use it for CLI and site changes:
+
+```sh
+ATLAS=$(node --input-type=module -e 'const { makeFixture } = await import("./test/fixture.mjs"); console.log(makeFixture().dir)')
+A="node $PWD/bin/atlas.mjs"
+(cd "$ATLAS" && $A analyze && $A check && $A build)
+```
+
+`check` must print `no problems`. Add the content the change affects, such as a page under `content/pages/`, a view under `content/views/` or `content/rules.md`, citing the fixture's files (`packages/api/src/server.ts`, `packages/store/src/orders.ts`), then rerun `check` and `build`. For a change to what `check` rejects, also write content it must reject and show the problem it prints.
+
+Delete the fixture when done: `rm -rf "$(dirname "$ATLAS")"`.
+
+## A real repository
+
+The fixture is small and TypeScript only. When a change depends on scale, on another language's analysis, or on a real history, run it on a real repository too, such as a clone of one the requester named, or on an atlas someone already built: `atlas check` there must print no problems, then `build`.
+
+## Stage briefs and the skill
+
+A change to `skills/codebase-atlas/` changes what an agent does, which no test runs. Run each affected stage the way the skill says, with `atlas brief <stage>` handed to a subagent, on the disposable atlas or a real one, then `atlas check` and `build`. Compare its output with what the change meant it to produce.
+
+## The site
+
+Serve `build/site` with any static server, such as `python3 -m http.server -d "$ATLAS/build/site" <port>`, and open the changed pages with agent-browser at a 2x viewport. Screenshot each state the change affects and inspect every screenshot before citing it.
+
+## Evidence
+
+Save screenshots and command output under `.amp/in/artifacts/verify-codeatlas/`. Report the commands you ran with their decisive output, the screenshots, and what you could not run and why.
