@@ -1,3 +1,5 @@
+import * as Schema from "effect/Schema";
+
 export interface Def { name: string; kind: string; start: number; end: number; exported: boolean }
 export interface Import {
   spec: string;
@@ -57,3 +59,35 @@ export type Modules = Record<string, ModuleRecord>;
 export interface ModuleEdge { from: string; to: string; imports: number; example: string }
 
 export interface Cited { path: string; start: number; end: number; lines: string[]; cut: number; gh: string; claims: string[]; sha: string; hl?: number }
+
+const WtNode = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  sub: Schema.String,
+  ref: Schema.String,
+  gh: Schema.String,
+  text: Schema.String,
+  code: Schema.Array(Schema.NullOr(Schema.Tuple([Schema.Number, Schema.String]))),
+  boundary: Schema.optional(Schema.Struct({ kind: Schema.String, note: Schema.String })),
+});
+export type WtNode = typeof WtNode.Type;
+/** The walkthrough page's `#wt-data` island. */
+export const WalkthroughSpec = Schema.Struct({
+  title: Schema.String,
+  sub: Schema.String,
+  background: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
+  intuition: Schema.Array(Schema.String),
+  omits: Schema.String,
+  default: Schema.String,
+  steps: Schema.Array(Schema.Struct({ ...WtNode.fields, out: Schema.String, branches: Schema.Array(WtNode) })),
+  quiz: Schema.Array(Schema.Struct({ q: Schema.String, options: Schema.Array(Schema.String), answer: Schema.Number, why: Schema.String, node: Schema.String })),
+});
+export type WalkthroughSpec = typeof WalkthroughSpec.Type;
+
+export const REFLEXION_CLASSES = ["convergence", "divergence", "absence"] as const;
+/** One level of the reflexion page's `#rx-data` island, keyed by level. */
+export const ReflexionLevel = Schema.Struct({
+  nodes: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String, title: Schema.String })),
+  arrows: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String, cls: Schema.Literals(REFLEXION_CLASSES), total: Schema.Number, weak: Schema.Boolean, row: Schema.String })),
+});
+export type ReflexionLevel = typeof ReflexionLevel.Type;

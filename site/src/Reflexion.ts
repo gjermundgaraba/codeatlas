@@ -4,14 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-const CLASSES = ["convergence", "divergence", "absence"] as const;
-const Arrow = Schema.Struct({ from: Schema.String, to: Schema.String, cls: Schema.Literals(CLASSES), total: Schema.Number, weak: Schema.Boolean, row: Schema.String });
-export const ReflexionLevel = Schema.Struct({
-  level: Schema.String,
-  nodes: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String, title: Schema.String })),
-  arrows: Schema.Array(Arrow),
-});
-export type ReflexionLevel = typeof ReflexionLevel.Type;
+import { REFLEXION_CLASSES as CLASSES, ReflexionLevel } from "../../lib/facts.ts";
 
 const OpenRow = Command.make("OpenRow", { args: { row: Schema.String } }, ({ row }) => Effect.sync(() => {
   const tr = document.getElementById(row);
@@ -34,7 +27,7 @@ const group = (id: string) => id.split(".").slice(0, id.startsWith("system.") ? 
 
 export const ReflexionView = Html.component({
   name: "ReflexionView",
-  props: ReflexionLevel,
+  props: Schema.Struct({ level: Schema.String, ...ReflexionLevel.fields }),
   model: Schema.Struct({ focus: Schema.NullOr(Schema.String) }),
   message: ViewMessage,
 }).make({
@@ -70,13 +63,13 @@ export const ReflexionView = Html.component({
       const on = model.focus !== null && (a.from === model.focus || a.to === model.focus);
       return h.path
         .class(`rx-arrow ${a.cls}${a.weak ? " weak" : ""}${on ? " on" : ""}`)
-        .attrs({ d: `M${sx},${sy} Q${qx},${qy} ${ex},${ey}`, "stroke-width": (1 + 3 * Math.sqrt(a.total / max)).toFixed(2), "marker-end": `url(#rx-head-${level}-${a.cls})`, "data-row": a.row, "aria-label": `${a.cls}: ${a.from.replace(/^system\./, "")} → ${a.to.replace(/^system\./, "")}${a.total ? ` (${a.total})` : ""}` })
+        .attrs({ d: `M${sx},${sy} Q${qx},${qy} ${ex},${ey}`, "stroke-width": (1 + 3 * Math.sqrt(a.total / max)).toFixed(2), "marker-end": `url(#rx-head-${level}-${a.cls})` })
         .on("click", ViewMessage.ClickedArrow({ row: a.row }));
     });
     const dots = sorted.map((n) => {
       const p = pos.get(n.id)!;
       const right = Math.cos(p.a) >= 0, deg = (p.a * 180) / Math.PI + (right ? 0 : 180);
-      return h.g.class("rx-node").attrs({ tabindex: "0", "aria-label": n.title })
+      return h.g.class("rx-node").attr("tabindex", "0")
         .on("mouseenter", ViewMessage.EnteredNode({ id: n.id })).on("mouseleave", ViewMessage.LeftNode())
         .on("focus", ViewMessage.EnteredNode({ id: n.id })).on("blur", ViewMessage.LeftNode())
         .children(
@@ -84,27 +77,30 @@ export const ReflexionView = Html.component({
           h.svgText.attrs({ x: String(right ? 12 : -12), y: "4", transform: `translate(${p.x},${p.y}) rotate(${deg})`, "text-anchor": right ? "start" : "end" }).children(n.label),
         );
     });
-    return h.svg.class(model.focus ? "focus" : "").attrs({ role: "img", "aria-label": `Reflexion arrows between ${level}s`, viewBox: `0 0 ${W} ${H}` }).children(
+    const short = (id: string) => id.replace(/^system\./, "");
+    const focused = nodes.find((n) => n.id === model.focus);
+    const caption = focused
+      ? `${focused.title}: ${arrows.filter((a) => a.from === focused.id || a.to === focused.id).map((a) => `${a.cls} ${short(a.from)} → ${short(a.to)}${a.total ? ` (${a.total})` : ""}`).join("; ") || "no arrows"}`
+      : "Hover or focus an element to isolate its arrows; select an arrow for its evidence.";
+    return h.div.children(h.svg.class(model.focus ? "focus" : "").attrs({ role: "img", "aria-label": `Reflexion arrows between ${level}s`, viewBox: `0 0 ${W} ${H}` }).children(
       h.defs.children(...CLASSES.map((c) =>
         h.marker.attrs({ id: `rx-head-${level}-${c}`, viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "9", markerHeight: "9", markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" })
           .children(h.path.class(`rx-head ${c}`).attr("d", "M0,0 L10,5 L0,10 z")))),
       h.g.children(...lines),
       h.g.children(...dots),
-    );
+    ), h.p.class("ui-caption rx-caption").children(caption));
   },
 });
 
 const Filter = Schema.Struct({ convergence: Schema.Boolean, divergence: Schema.Boolean, absence: Schema.Boolean, weak: Schema.Boolean, query: Schema.String });
-type Filter = typeof Filter.Type;
 
-const FilterArrows = Mount.make("FilterArrows", { args: Filter.fields }, (node: HTMLElement, _args, changes) =>
+const FilterPage = Mount.make("FilterPage", { args: Filter.fields }, (node: HTMLElement, _args, changes) =>
   Stream.runForEach(changes, (f) => Effect.sync(() => {
-    const doc = node.ownerDocument, text = f.query.toLowerCase();
-    for (const tr of doc.querySelectorAll<HTMLElement>(".rx-table tbody tr")) {
-      const show = f[tr.dataset.class as (typeof CLASSES)[number]] && (f.weak || tr.dataset.weak !== "1") && (tr.textContent ?? "").toLowerCase().includes(text);
-      tr.style.display = show ? "" : "none";
-      for (const arrow of doc.querySelectorAll<SVGPathElement>(`.rx-arrow[data-row="${CSS.escape(tr.id)}"]`)) arrow.style.display = show ? "" : "none";
-    }
+    const article = node.closest("article")!;
+    for (const cls of CLASSES) article.classList.toggle(`rx-hide-${cls}`, !f[cls]);
+    article.classList.toggle("rx-hide-weak", !f.weak);
+    const text = f.query.toLowerCase();
+    for (const tr of article.querySelectorAll<HTMLElement>(".rx-table tbody tr")) tr.style.display = (tr.textContent ?? "").toLowerCase().includes(text) ? "" : "none";
   })).pipe(Effect.as(Component.noop)));
 
 const FilterMessage = UiSchema.TaggedEnum({
@@ -120,14 +116,14 @@ export const ReflexionFilter = Html.component({
 }).make({
   init: () => ({ convergence: true, divergence: true, absence: true, weak: true, query: "" }),
   update: {
-    ToggledClass: ($, { cls, on }) => $.evolve({ [cls]: on } as Partial<Record<(typeof CLASSES)[number], boolean>>),
+    ToggledClass: ($, { cls, on }) => $.set({ ...$.model, [cls]: on }),
     ToggledWeak: ($, { on }) => $.evolve({ weak: on }),
     TypedFilter: ($, { query }) => $.evolve({ query }),
   },
   view: (h, model) =>
-    h.div.class("filter rx-controls").onMount(FilterArrows(model)).children(
+    h.div.class("filter rx-controls").onMount(FilterPage(model)).children(
       ...CLASSES.map((cls) => h.label.children(h.input.attrs({ type: "checkbox" }).checked(model[cls]).on("change", ({ checked }) => FilterMessage.ToggledClass({ cls, on: checked })), ` ${cls}s`)),
       h.label.children(h.input.attrs({ type: "checkbox" }).checked(model.weak).on("change", ({ checked }) => FilterMessage.ToggledWeak({ on: checked })), " weak arrows"),
-      h.input.attrs({ type: "search", placeholder: "Filter arrows", "aria-label": "Filter arrows" }).value(model.query).on("input", ({ value }) => FilterMessage.TypedFilter({ query: value })),
+      h.input.attrs({ type: "search", placeholder: "Filter rows", "aria-label": "Filter rows" }).value(model.query).on("input", ({ value }) => FilterMessage.TypedFilter({ query: value })),
     ),
 });

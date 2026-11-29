@@ -34,3 +34,8 @@ svg.focus .rx-arrow.on { opacity: 1; }
 .rx-table details summary { cursor: pointer; }
 .rx-ev { margin: 6px 0; padding-left: 16px; max-height: 360px; overflow: auto; }
 .rx-ev li { margin: 2px 0; }
+.rx-caption { margin: 0 12px 10px; }
+.rx-hide-convergence .rx-arrow.convergence, .rx-hide-convergence .rx-table tr[data-class="convergence"] { display: none; }
+.rx-hide-divergence .rx-arrow.divergence, .rx-hide-divergence .rx-table tr[data-class="divergence"] { display: none; }
+.rx-hide-absence .rx-arrow.absence, .rx-hide-absence .rx-table tr[data-class="absence"] { display: none; }
+.rx-hide-weak .rx-arrow.weak, .rx-hide-weak .rx-table tr[data-weak="1"] { display: none; }

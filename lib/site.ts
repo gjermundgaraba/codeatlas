@@ -24,7 +24,7 @@ import { loadFacts, copyFile, exists, listFiles, makeDirectory, readDirectory, r
 import type { Reflexion } from "./reflexion.ts";
 import type { Claim, Evidence } from "./check.ts";
 import type { Change } from "./diff.ts";
-import type { Modules } from "./facts.ts";
+import type { Modules, WalkthroughSpec } from "./facts.ts";
 import type { RulesResult } from "./rules.ts";
 import { citationGroups, loadDiagrams, markdownLines, loadPages, type parseDiagram } from "./content.ts";
 import { invariantsPage } from "./rules.ts";
@@ -37,10 +37,10 @@ const MAX_LINES = 160;
 const MIN_VIEW_SCALE = 0.5;
 
 type Span = [number, number];
-interface WtNode { id: string; label: string; sub?: string; path: string; lines: Span[]; text: string; out?: string; boundary?: { kind: string; note: string } }
+interface WtSource { id: string; label: string; sub?: string; path: string; lines: Span[]; text: string; out?: string; boundary?: { kind: string; note: string } }
 interface WtSpec {
   label?: string; navTitle?: string; order?: number; title: string; sub: string; background?: [string, string][]; intuition?: string[]; omits: string; default?: string;
-  steps: (WtNode & { branches?: WtNode[] })[]; quiz?: { q: string; options: string[]; answer: number; why: string; node: string }[];
+  steps: (WtSource & { branches?: WtSource[] })[]; quiz?: { q: string; options: string[]; answer: number; why: string; node: string }[];
 }
 interface EvalSpec { title?: string; columns?: string[]; rows?: (unknown[] | Record<string, unknown>)[]; notes?: string }
 interface ChartFacts { hot: any[]; coup: any[]; clusters: any; modules: Modules; gs: { months: number; commits: number } | null }
@@ -249,11 +249,9 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
   }
 
   // --- Walkthroughs --------------------------------------------------------------------------
-  const tpl = WALKTHROUGH_BODY;
-  const inline = (s: string | undefined) => esc(s ?? "").replace(/`([^`]+)`/g, "<code>$1</code>");
   for (const w of walkthroughs) {
     const s = w.spec;
-    const snippet = (node: WtNode) => {
+    const snippet = (node: WtSource) => {
       const parts = (node.lines ?? []).map(([a, b]) => (lines(node.path) ?? []).slice(a - 1, b ?? a).map((l, i) => [a + i, l.replace(/\t/g, "  ")] as const));
       const flat = parts.flat().map(([, l]) => l);
       const indent = Math.min(...flat.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length), 99);
@@ -262,15 +260,14 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
       const a = node.lines[0][0], b = node.lines.at(-1)![1] ?? a;
       return { ref: `${node.path}:${a}${b !== a ? `-${b}` : ""}`, code, gh: link.file(node.path, a, b) };
     };
-    const node = (n: WtNode) => ({ id: n.id, label: n.label, sub: n.sub ?? "", ...snippet(n), text: n.text, ...(n.boundary ? { boundary: n.boundary } : {}) });
+    const node = (n: WtSource) => ({ id: n.id, label: n.label, sub: n.sub ?? "", ...snippet(n), text: n.text, boundary: n.boundary });
     const steps = s.steps.map((st) => ({ ...node(st), out: st.out ?? "", branches: (st.branches ?? []).map(node) }));
     const count = steps.length + steps.reduce((n, st) => n + st.branches.length, 0);
-    const data = { title: s.title, omits: s.omits ?? "", default: s.default ?? steps[0].id, steps, quiz: (s.quiz ?? []).map(({ q, options, answer, why, node }) => ({ q, options, answer, why, node })) };
+    const data: WalkthroughSpec = { title: s.title, sub: s.sub ?? "", background: s.background ?? [], intuition: s.intuition ?? [], omits: s.omits ?? "", default: s.default ?? steps[0].id, steps, quiz: s.quiz ?? [] };
     const audited = claims.filter((c) => c.page === `walkthrough/${w.id}` && c.audit);
-    let body = tpl;
-    for (const [k, v] of Object.entries({ TITLE: esc(s.title), SUB: inline(s.sub), BACKGROUND: (s.background ?? []).map(([t, d]) => `<li><span class="term">${inline(t)}</span> ${inline(d)}</li>`).join(""), INTUITION: (s.intuition ?? []).map((p) => `<p class="prose">${inline(p)}</p>`).join(""), SHA: short, REPO: esc(atlas.config.name), COUNT: String(count), AUDIT: audited.length ? ` A verifier audited ${audited.length}: ${audited.filter((c) => c.audit!.verdict === "confirmed").length} confirmed.` : "" })) body = body.split(`%%${k}%%`).join(v);
+    const footer = `<p class="ui-caption" style="margin-top: 16px">Snippets are read from ${esc(atlas.config.name)} at <code>${short}</code>, and each of the ${count} boxes is checked against its lines by <code>atlas check</code>.${audited.length ? ` A verifier audited ${audited.length}: ${audited.filter((c) => c.audit!.verdict === "confirmed").length} confirmed.` : ""}</p>`;
     const rel = `walkthroughs/${w.id}.html`;
-    write(rel, shell(rel, rel, s.label ?? s.title, `<link rel="stylesheet" href="../assets/walkthrough.css"><div class="wt">${body}</div><script type="application/json" id="wt-data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`));
+    write(rel, shell(rel, rel, s.label ?? s.title, `<link rel="stylesheet" href="../assets/walkthrough.css"><div class="wt"><div data-mount="walkthrough"></div>${footer}</div><script type="application/json" id="wt-data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`));
   }
 
   // --- Views ---------------------------------------------------------------------------------
@@ -400,15 +397,3 @@ function evalTable(e: EvalSpec | undefined, name: string) {
   const cols = e.columns ?? Object.keys(e.rows?.[0] ?? {});
   return `<table><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${(e.rows ?? []).map((r) => `<tr>${cols.map((c) => `<td>${esc(Array.isArray(r) ? r[cols.indexOf(c)] : r[c] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table>${e.notes ? `<p class="ui-caption">${esc(e.notes)}</p>` : ""}`;
 }
-
-const WALKTHROUGH_BODY = `<div class="ui-header">
-	<p class="ui-title">%%TITLE%%</p>
-	<p class="ui-sub">%%SUB%%</p>
-</div>
-<p class="h">What you need to know first</p>
-<ul class="bg">%%BACKGROUND%%</ul>
-<p class="h">The idea</p>
-%%INTUITION%%
-<p class="h">The path, step by step</p>
-<div data-mount="walkthrough"></div>
-<p class="ui-caption" style="margin-top: 16px">Snippets are read from %%REPO%% at <code>%%SHA%%</code>, and each of the %%COUNT%% boxes is checked against its lines by <code>atlas check</code>.%%AUDIT%%</p>`;

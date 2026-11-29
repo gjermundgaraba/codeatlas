@@ -1,6 +1,7 @@
 import path from "node:path";
 import { esc, type CitedMap } from "./util.ts";
 import type { Reflexion, ReflexionRow } from "./reflexion.ts";
+import type { ReflexionLevel } from "./facts.ts";
 
 const EVIDENCE_SHOWN = 40;
 const KIND_LABEL: Record<string, string> = { import: "import", "type-import": "type import", ref: "reference", "type-ref": "type reference", service: "Effect service", "external-import": "package import", "external-service": "external service" };
@@ -22,11 +23,11 @@ export function reflexionPage(r: Reflexion, evidencePayload: (ev: CitedMap, p: s
       : `<span class="ui-muted">no dependency in the code</span>`;
     return `<tr id="rx-${row.level}-${n}" data-level="${row.level}" data-class="${row.class}" data-weak="${row.weak && row.total ? 1 : 0}"><td><span class="rx-class ${row.class}">${row.class}</span></td><td><code>${esc(short(row.from))}</code> → <code>${esc(short(row.to))}</code><div class="ui-caption">${esc(row.fromTitle)} → ${esc(row.toTitle)}</div></td><td>${decl}</td><td>${evid}</td></tr>`;
   };
-  const data: Record<string, unknown> = {};
+  const data: Record<string, ReflexionLevel> = {};
   const sections = ["container", "component"].map((level) => {
     const rows = r.levels[level];
     const nodes = [...new Set(rows.flatMap((x) => [x.from, x.to]))].map((id) => ({ id, label: short(id), title: rows.find((x) => x.from === id)?.fromTitle ?? rows.find((x) => x.to === id)?.toTitle ?? id }));
-    data[level] = { level, nodes, arrows: rows.map((x, n) => ({ from: x.from, to: x.to, cls: x.class, total: x.total, weak: !!(x.weak && x.total), row: `rx-${level}-${n}` })) };
+    data[level] = { nodes, arrows: rows.map((x, n) => ({ from: x.from, to: x.to, cls: x.class as ReflexionLevel["arrows"][number]["cls"], total: x.total, weak: !!(x.weak && x.total), row: `rx-${level}-${n}` })) };
     const c = r.counts[level];
     return `<h2>${level === "container" ? "Containers" : "Components"}</h2><p class="ui-muted">${c.convergence} convergences, ${c.divergence} divergences, ${c.absence} absences${c.weak ? `; ${c.weak} weak (only type-only evidence from one file pair)` : ""}.</p>
 <div class="rx-view" data-level="${level}"></div>
