@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // atlas: deterministic facts + grounded content + a static site, for one target repository.
-// `atlas --help` and `atlas <command> --help` list the commands and their flags.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";

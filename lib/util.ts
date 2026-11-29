@@ -31,7 +31,6 @@ export interface Cited { path: string; start: number; end: number; lines: string
 /** The cited lines a page's popover shows, keyed by `path#La-Lb` in the page's `#ev` payload. */
 export type CitedMap = Record<string, Cited>;
 
-/** A failure the CLI reports as `atlas: <message>` with exit code 1. */
 export class AtlasError extends Data.TaggedError("AtlasError")<{ readonly message: string }> {}
 export function fail(message: string): never {
   throw new AtlasError({ message });

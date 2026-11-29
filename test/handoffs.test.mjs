@@ -132,7 +132,12 @@ test("query path takes --to like the query: embeds do", () => {
   const flag = f.atlas("query", "path", "handleRequest", "--to", "saveOrder", "--json");
   assert.equal(flag.code, 0, flag.out);
   assert.deepEqual(JSON.parse(flag.out), JSON.parse(positional.out));
-  assert.match(f.atlas("query", "who-calls", "x").out, /unknown question "who-calls"/);
+});
+
+test("an unknown query prints an atlas error and exits 1", () => {
+  const bad = f.atlas("query", "who-calls", "x");
+  assert.equal(bad.code, 1, bad.out);
+  assert.match(bad.out, /^atlas: unknown question "who-calls"/);
 });
 
 test("atlas flow starts from a file:line inside a declaration, as the walkthrough brief promises", () => {

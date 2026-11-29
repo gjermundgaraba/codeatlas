@@ -15,7 +15,6 @@ import fs from "node:fs";
 import { fail, readJSON, type Atlas } from "./util.ts";
 import { QUESTION, answerText, ask, buildIndex, levels, matrix, matrixText, type IndexFacts, type Params, type QueryOpts } from "./query-core.ts";
 
-/** The question's parameters given as flags (`--thing`, `--to`, `--focus`), the options, and `--level` for `matrix`. */
 export interface QueryFlags extends QueryOpts { thing?: string; to?: string; focus?: string; level?: string }
 
 export function loadFacts(atlas: Atlas): Required<IndexFacts> {
