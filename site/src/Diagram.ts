@@ -28,7 +28,7 @@ export const DiagramSpec = Schema.Struct({
 });
 export type DiagramSpec = typeof DiagramSpec.Type;
 type DiagramNode = typeof DiagramNode.Type;
-type Drawn<M> = { readonly svg: ReadonlyArray<View.Input<M>>; readonly height: number };
+type Drawn<M> = { readonly svg: ReadonlyArray<View.Input<M>>; readonly width: number; readonly height: number };
 
 const MeasureWidth = Mount.makeStream("MeasureWidth", {}, (node: SVGSVGElement) =>
   Stream.callback<number>(Effect.fnUntraced(function* (queue) {
@@ -50,13 +50,13 @@ export const Diagram = Html.component({
   update: { MeasuredWidth: ($, { width }) => $.evolve({ width }) },
   view: (h, model) => {
     const d = h.props;
-    const drawn = model.width ? (d.kind === "sequence" ? sequence : flow)(h, d, model.width) : undefined;
+    const drawn = model.width ? (d.kind === "sequence" ? sequence(h, d) : flow(h, d, model.width)) : undefined;
     return h.svg
       .attrs({
         width: "100%",
         role: "img",
         "aria-label": d.title ?? "",
-        ...(drawn ? { height: String(drawn.height), viewBox: `0 0 ${model.width} ${drawn.height}` } : {}),
+        ...(drawn ? { viewBox: `0 0 ${drawn.width} ${drawn.height}`, style: `max-width:${drawn.width}px` } : {}),
       })
       .onMount(MeasureWidth().pipe(Mount.map((width) => Message.MeasuredWidth({ width }))))
       .children(...(drawn?.svg ?? []));
@@ -72,6 +72,9 @@ const markers = <M>(h: Html.H<M>) =>
       .children(h.path.attrs({ d: "M0,0L6,3L0,6z", fill })),
   ));
 
+const NAME_PX = 7, SMALL_PX = 6.2;
+const textWidth = (s: string, px: number) => s.length * px;
+
 const fit = (t: string | undefined, w: number, px: number) => {
   const s = t ?? "", n = Math.floor((w - 20) / px);
   return s.length > n ? s.slice(0, Math.max(1, n - 1)) + "…" : s;
@@ -80,8 +83,8 @@ const fit = (t: string | undefined, w: number, px: number) => {
 const box = <M>(h: Html.H<M>, x: number, y: number, w: number, hh: number, n: DiagramNode) =>
   cite(h, n.k, n.sub ? `${n.label} · ${n.sub}` : n.label,
     h.rect.attrs({ x: String(x + 0.5), y: String(y + 0.5), width: String(w - 1), height: String(hh - 1), rx: "6", fill: "var(--background)", stroke: n.highlight ? "var(--chart-1)" : "var(--border)", "stroke-width": n.highlight ? "1.5" : "1" }),
-    h.svgText.class("dg-n").attrs({ x: String(x + 10), y: String(y + (n.sub ? 18 : 25)) }).children(fit(n.label, w, 7)),
-    n.sub ? h.svgText.class("dg-s").attrs({ x: String(x + 10), y: String(y + 34) }).children(fit(n.sub, w, 6.2)) : "",
+    h.svgText.class("dg-n").attrs({ x: String(x + 10), y: String(y + (n.sub ? 18 : 25)) }).children(fit(n.label, w, NAME_PX)),
+    n.sub ? h.svgText.class("dg-s").attrs({ x: String(x + 10), y: String(y + 34) }).children(fit(n.sub, w, SMALL_PX)) : "",
   );
 
 const arrow = <M>(h: Html.H<M>, d: string, e: { highlight?: boolean | undefined; dashed?: boolean | undefined }) =>
@@ -152,22 +155,28 @@ function flow<M>(h: Html.H<M>, d: DiagramSpec, w: number): Drawn<M> {
     }
   }
   const boxes = d.nodes.map((n) => { const p = pos.get(n.id)!; return box(h, p.x, p.y, p.w, NH, n); });
-  return { svg: [markers(h), ...paths, ...boxes, ...labels], height: height + (wide ? 24 + 14 * belowBoxLanes : 4) };
+  return { svg: [markers(h), ...paths, ...boxes, ...labels], width: w, height: height + (wide ? 24 + 14 * belowBoxLanes : 4) };
 }
 
-function sequence<M>(h: Html.H<M>, d: DiagramSpec, w: number): Drawn<M> {
-  const colW = w / d.nodes.length, NW = Math.min(150, colW - 8), NH = 44, row = 36, top = NH + 24;
-  const cx = new Map(d.nodes.map((n, i) => [n.id, i * colW + colW / 2]));
+function sequence<M>(h: Html.H<M>, d: DiagramSpec): Drawn<M> {
+  const NH = 44, row = 36, top = NH + 24;
+  const lane = new Map<string, { x: number; w: number }>();
+  let width = 0;
+  for (const n of d.nodes) {
+    const colW = textWidth(n.label, NAME_PX) + 28;
+    lane.set(n.id, { x: width + colW / 2, w: colW - 8 });
+    width += colW;
+  }
   const lanes = d.nodes.flatMap((n) => {
-    const x = cx.get(n.id)!;
-    return [box(h, x - NW / 2, 0, NW, NH, n), h.line.attrs({ x1: String(x), x2: String(x), y1: String(NH), y2: String(top + d.edges.length * row), stroke: "var(--border)" })];
+    const { x, w: nw } = lane.get(n.id)!;
+    return [box(h, x - nw / 2, 0, nw, NH, n), h.line.attrs({ x1: String(x), x2: String(x), y1: String(NH), y2: String(top + d.edges.length * row), stroke: "var(--border)" })];
   });
   const messages = d.edges.flatMap((e, i) => {
-    const y = top + i * row + row / 2, a = cx.get(e.from)!, b = cx.get(e.to)!;
+    const y = top + i * row + row / 2, a = lane.get(e.from)!.x, b = lane.get(e.to)!.x;
     const self = a === b;
     const line = self ? arrow(h, `M${a},${y - 6}h24v12h-22`, { highlight: e.highlight }) : arrow(h, `M${a},${y}H${b + (b > a ? -2 : 2)}`, e);
-    const text = `${i + 1}. ${e.label ?? ""}`;
-    return [line, cite(h, e.k, text, h.svgText.class("dg-e").attrs({ x: String(self ? a + 30 : (a + b) / 2), y: String(y - 5), "text-anchor": self ? "start" : "middle" }).children(text))];
+    const text = `${i + 1}. ${e.label ?? ""}`, half = textWidth(text, SMALL_PX) / 2;
+    return [line, cite(h, e.k, text, h.svgText.class("dg-e").attrs({ x: String(self ? a + 30 : Math.min(Math.max((a + b) / 2, half), width - half)), y: String(y - 5), "text-anchor": self ? "start" : "middle" }).children(text))];
   });
-  return { svg: [markers(h), ...lanes, ...messages], height: top + d.edges.length * row + 4 };
+  return { svg: [markers(h), ...lanes, ...messages], width, height: top + d.edges.length * row + 4 };
 }
