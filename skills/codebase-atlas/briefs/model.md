@@ -25,7 +25,7 @@ The most common error in generated diagrams is an edge to the service that seems
 
 ## Views
 
-Write the views listed in the plan: at least a context view, a containers view and one component view per container with more than five components. In units mode, add views of the units themselves: `include system.<container>.<area>.**` for the areas a question is about, with `exclude * -> * where tag is #wiring` and `exclude * -> * where tag is #imports`, so each edge is a requirement. A container usually needs two or three such views to stay under ~30 nodes. Give each a title and a one-sentence description. Leave edges backed by a single import out of component views when they clutter them; they stay in the model.
+Write the views listed in the plan: at least a context view, a containers view and one component view per container with more than five components. In units mode, add views of the units themselves: `include system.<container>.<area>.**` for the areas a question is about, with `exclude * -> * where tag is #wiring` and `exclude * -> * where tag is #imports`, so each edge is a requirement. `atlas check` fails any view over 20 elements or 30 relations, because larger views are unreadable on the page: split a container into two or three views, leave shared utility components (logging, config, errors) out of views where every component reaches them, and leave the whole picture to the dependency matrix. Views are drawn inline on the pages that embed them, so make each view answer one question. Give each a title and a one-sentence description. Leave edges backed by a single import out of component views when they clutter them; they stay in the model.
 
 ## Done when
 

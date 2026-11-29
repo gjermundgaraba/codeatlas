@@ -49,7 +49,8 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 ## Content conventions
 
 - Pages: `content/pages/<slug>.md`, with optional frontmatter `kind` (overview, guide, wiki, flow, decision, eval, agents, note), `title`, `navTitle`, `group`, `order`, `featured`, `summary`, `requireCitations`. Subfolders become slug prefixes.
-- Embeds, each on its own line: `![cap](view:name)`, `![cap](walkthrough:id)`, `![cap](model:viewId)`, `![cap](chart:hotspots|coupling|clusters|modules)`, `![cap](eval:name)`, `![cap](agentfile:path)`, `![cap](query:who-provides?thing=Outbox)` (one `atlas query` answer, checked by `atlas check`).
+- Diagrams: `content/views/<name>.json`, a `flow` or `sequence` diagram whose every edge cites the line behind it (`lib/content.mjs` `parseDiagram` has the format); the site draws it inline and `atlas check` verifies every edge. LikeC4 views also render inline. `atlas check` fails a diagram over 20 nodes or 30 edges and a model view over 20 elements or 30 relations.
+- Embeds, each on its own line: `![cap](view:name)` (a checked diagram, or `content/views/name.html` in an iframe), `![cap](walkthrough:id)`, `![cap](model:viewId)` (drawn inline), `![cap](chart:hotspots|coupling|clusters|modules)`, `![cap](eval:name)`, `![cap](agentfile:path)`, `![cap](query:who-provides?thing=Outbox)` (one `atlas query` answer, checked by `atlas check`).
 - Links: `[[slug]]`. History: `commit:<sha>`. Unchecked claims: `UNVERIFIED:`.
 - Rules: `content/rules.md`, one `## <id>` section per rule with a statement, a `Reason:` with a citation, and a ```` ```rule ```` block (`forbid: A -> B`, `only: A -> B`, `independent: A, B`, `acyclic: scope`, plus `edges:`, `level:`, `tests:` and `except:` lines). `atlas brief rules` documents the selectors.
 

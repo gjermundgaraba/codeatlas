@@ -85,3 +85,17 @@ iframe.view { width: 100%; border: 0; display: block; margin: 12px 0; min-height
 .claims-table td:first-child { font: 11px var(--font-mono); white-space: nowrap; }
 @media print { nav.side, .menu-toggle, #pop { display: none !important; } .shell { display: block; } }
 nav.side .meta a { display: inline; padding: 0; color: var(--muted-foreground); font-size: 11px; }
+.model-view { margin: 12px 0 20px; }
+.model-view likec4-view { display: block; }
+.model-view figcaption { margin-top: 6px; }
+.diagram { margin: 16px 0 20px; }
+.diagram .dg-title { margin: 0 0 10px; font-weight: 500; }
+.diagram svg { display: block; overflow: visible; }
+.diagram text.dg-n { font-size: 12px; fill: var(--foreground); }
+.diagram text.dg-s, .diagram text.dg-e { font-size: 11px; fill: var(--muted-foreground); }
+.diagram text.dg-e { paint-order: stroke; stroke: var(--background); stroke-width: 3px; }
+.diagram a.dg-cite { cursor: pointer; text-decoration: none; }
+.diagram a.dg-cite:hover text, .diagram a.dg-cite.active text { fill: var(--link); }
+.diagram a.dg-cite:hover rect, .diagram a.dg-cite.active rect { stroke: var(--link); }
+.diagram figcaption { margin-top: 8px; }
+.diagram svg text { font-family: var(--font-sans); }
