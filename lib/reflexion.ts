@@ -145,11 +145,15 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   const build = (level: string, pairs: Map<string, { from: string; to: string; items: Item[] }>, decl: { rel: Declared; from: string; to: string }[], allow: Declared[]) => {
     const found = new Map<string, { from: string; to: string; items: Item[]; declared: Declared[] }>();
     for (const p of pairs.values()) found.set(`${p.from}\t${p.to}`, { ...p, declared: [] });
-    for (const d of decl) {
-      const k = `${d.from}\t${d.to}`;
-      // Present when any dependency below the declared ends exists at this level.
-      if (!found.has(k)) found.set(k, { from: d.from, to: d.to, declared: [], items: [...pairs.values()].filter((p) => covers(d.from, p.from) && covers(d.to, p.to)).flatMap((p) => p.items) });
-      found.get(k)!.declared.push(d.rel);
+    for (const { from, to, rel } of decl) {
+      const k = `${from}\t${to}`;
+      if (!found.has(k)) {
+        const matchingEvidence = [...pairs.values()]
+          .filter((p) => covers(from, p.from) && covers(to, p.to))
+          .flatMap((p) => p.items);
+        found.set(k, { from, to, declared: [], items: matchingEvidence });
+      }
+      found.get(k)!.declared.push(rel);
     }
     for (const { from, to, items, declared } of found.values()) {
       const via = declared.length ? [] : allow.filter((d) => covers(d.from, from) && covers(d.to, to));
