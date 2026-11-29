@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { evidence, type Cited } from "./evidence.ts";
+import { citedBy, evidence, type Cited } from "./evidence.ts";
 
 const HOVER_DELAY = 150, LEAVE_DELAY = 250;
 
@@ -26,10 +26,11 @@ const WatchCitations = Mount.makeStream(
       const doc = node.ownerDocument;
       let touched: HTMLElement | SVGElement | null = null, timer: ReturnType<typeof setTimeout> | undefined;
       const chipOf = (t: EventTarget | null) => (t instanceof Element ? t.closest<HTMLElement | SVGElement>(".cite") : null);
-      const known = (a: HTMLElement | SVGElement | null): a is HTMLElement | SVGElement => !!a && !!evidence[a.dataset.k ?? ""];
+      const known = (a: HTMLElement | SVGElement | null): a is HTMLElement | SVGElement => !!a && (!!evidence[a.dataset.k ?? ""] || !!a.dataset.f);
+      const whenCited = (a: HTMLElement | SVGElement, f: () => void) => void citedBy(a).then((c) => { if (c) f(); });
       const later = (ms: number, f: () => void) => { clearTimeout(timer); timer = setTimeout(f, ms); };
       const emit = (m: Message) => Queue.offerUnsafe(queue, m);
-      const press = (a: HTMLElement | SVGElement) => { clearTimeout(timer); touched = a; emit(Message.PressedCite({ k: a.dataset.k! })); };
+      const press = (a: HTMLElement | SVGElement) => { clearTimeout(timer); touched = a; whenCited(a, () => emit(Message.PressedCite({ k: a.dataset.k! }))); };
       const on = <K extends keyof DocumentEventMap>(type: K, f: (e: DocumentEventMap[K]) => void) =>
         Effect.acquireRelease(
           Effect.sync(() => doc.addEventListener(type, f)),
@@ -44,7 +45,7 @@ const WatchCitations = Mount.makeStream(
       yield* on("pointerover", (e) => {
         if (e.pointerType && e.pointerType !== "mouse") return;
         const a = chipOf(e.target);
-        if (known(a)) later(HOVER_DELAY, () => { touched = a; emit(Message.HoveredCite({ k: a.dataset.k! })); });
+        if (known(a)) later(HOVER_DELAY, () => whenCited(a, () => { touched = a; emit(Message.HoveredCite({ k: a.dataset.k! })); }));
       });
       yield* on("pointerout", (e) => {
         if (chipOf(e.target)) later(LEAVE_DELAY, () => { if (!doc.querySelector("#pop:hover")) emit(Message.LeftCite()); });

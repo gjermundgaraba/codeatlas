@@ -26,7 +26,7 @@ export interface FileRecord {
 /** facts/files.json */
 export type Files = Record<string, FileRecord>;
 /** facts/edges.json */
-export interface FileEdge { from: string; to: string; weight: number; names: string[]; typeOnly?: true }
+export interface FileEdge { from: string; to: string; weight: number; names: string[]; typeOnly?: true | undefined }
 
 export interface Decl extends Def { file: string }
 export interface Ref { from: string; to: string; kind: "type" | "value"; count: number; line: number }
@@ -91,3 +91,11 @@ export const ReflexionLevel = Schema.Struct({
   arrows: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String, cls: Schema.Literals(REFLEXION_CLASSES), total: Schema.Number, weak: Schema.Boolean, row: Schema.String })),
 });
 export type ReflexionLevel = typeof ReflexionLevel.Type;
+
+export function linker(repoUrl: string | undefined, head: string) {
+  const base = (repoUrl || "").replace(/\.git$/, "").replace(/\/$/, "");
+  return {
+    file: (p: string, a?: number | string, b?: number | string) => (base ? `${base}/blob/${head}/${p}${a ? `#L${a}${b && b !== a ? `-L${b}` : ""}` : ""}` : "#"),
+    commit: (sha: string) => (base ? `${base}/commit/${sha}` : "#"),
+  };
+}

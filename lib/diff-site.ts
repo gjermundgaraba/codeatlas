@@ -1,6 +1,7 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { CITE_RE, GRAPH_BUDGET, ROOT, esc, linker, type CitedMap } from "./util.ts";
+import { CITE_RE, GRAPH_BUDGET, ROOT, esc, type CitedMap } from "./util.ts";
+import { linker } from "./facts.ts";
 import { loadLines, readJSON, readText, type Atlas } from "./io.ts";
 import type { Change } from "./diff.ts";
 import { siteScript } from "./site-script.ts";
@@ -24,7 +25,7 @@ export const changePage = (atlas: Atlas, r: Change) =>
 function renderChange(atlas: Atlas, r: Change, story: Story | null, hunks: Map<string, string>) {
   const ev: CitedMap = {};
   const cited: { k: string; rev: Rev; p: string }[] = [];
-  const links = { base: linker(atlas.config, r.base), head: linker(atlas.config, r.head) };
+  const links = { base: linker(atlas.config.repoUrl, r.base), head: linker(atlas.config.repoUrl, r.head) };
   const evKey = (rev: Rev, p: string, a: number, b = a) => {
     const k = `${rev}:${p}#L${a}-L${b}`;
     if (!ev[k]) {

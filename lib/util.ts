@@ -34,14 +34,6 @@ export const hash16 = (text: string) => crypto.createHash("sha256").update(text)
 export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c as "&"]);
 
 /** GitHub-style links; repoUrl may be empty, then links point nowhere useful but still render. */
-export function linker(config: AtlasConfig, head: string) {
-  const base = (config.repoUrl || "").replace(/\.git$/, "").replace(/\/$/, "");
-  return {
-    file: (p: string, a?: number | string, b?: number | string) => (base ? `${base}/blob/${head}/${p}${a ? `#L${a}${b && b !== a ? `-L${b}` : ""}` : ""}` : "#"),
-    commit: (sha: string) => (base ? `${base}/commit/${sha}` : "#"),
-  };
-}
-
 // Citation syntax used everywhere in content: ⟦path#L10-L20⟧, ⟦path#L10⟧, and commit:<sha>.
 export const CITE_RE = /⟦([^⟧#]+)#L(\d+)(?:-L(\d+))?⟧|commit:([0-9a-f]{7,40})\b/g;
 export const citeKey = (p: string, a: number | string, b: number | string) => `${p}#L${a}-L${b}`;

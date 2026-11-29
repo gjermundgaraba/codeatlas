@@ -1,6 +1,5 @@
 //   buildIndex(facts)          facts = { graph, units, files, fileEdges, components?, moduleOrder? }
 //   ask(ix, q, params, opts)   one answer: { q, title, summary, rows, empty, json } or { error, choices }
-//   answerText / answerHtml    render an answer for the terminal or the page
 //   matrix(ix, opts)           the layered dependency structure matrix (module, component or unit level)
 //   catalog(ix)                every thing a question can be about, for pickers
 //   packFacts / unpackFacts    the compact form the site ships as data/explore.json
@@ -25,11 +24,11 @@ export interface Node {
   layer?: Layer; service?: Service; entry?: Entry;
 }
 export type EdgeKind = "ref" | "type" | "member" | "composes" | "provides" | "provided-by" | "yields" | "runs";
-export interface Edge { from: string; to: string; kind: EdgeKind; file?: string; line?: number; count?: number; names?: string[] }
+export interface Edge { from: string; to: string; kind: EdgeKind; file?: string | undefined; line?: number | undefined; count?: number | undefined; names?: string[] }
 export type Index = ReturnType<typeof buildIndex>;
 export type QueryOpts = { types?: unknown; tests?: unknown; depth?: unknown; limit?: unknown };
 export type Params = Record<string, string | undefined>;
-export interface Part { node?: string; plain?: boolean; at?: boolean | number; hide?: boolean; pad?: number; thing?: string; label?: string; text?: string; code?: string; ev?: { file: string; line?: number } | null; paren?: boolean; html?: boolean }
+export interface Part { node?: string; plain?: boolean; at?: boolean | number; hide?: boolean; pad?: number; thing?: string; label?: string; text?: string; code?: string; ev?: { file: string; line?: number | undefined } | null; paren?: boolean; html?: boolean }
 export interface Row { parts: (string | Part)[]; depth?: number; detail?: Row[] }
 export type Answer = { q: string; title: string; summary: string; rows: Row[]; json: unknown; empty: boolean; error?: undefined; choices?: undefined } | { q: string; error: string; choices: string[] };
 type Resolved = { ids: string[]; label?: string; group?: string; key?: string; file?: string; module?: string; filesIn?: Set<string>; ambiguous?: undefined } | { ambiguous: string[]; ids?: undefined };
@@ -48,7 +47,6 @@ export const QUESTIONS: { q: string; ask: string; args: QuestionArg[]; opts: str
 export const QUESTION = Object.fromEntries(QUESTIONS.map((x) => [x.q, x]));
 
 const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
-export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c as "&"]);
 
 // --- Index -------------------------------------------------------------------------------------------
 export function buildIndex({ graph, units = null, files = {}, fileEdges = [], components = null, moduleOrder = [] }: IndexFacts) {
@@ -511,42 +509,30 @@ export function answerText(ix: Index, a: Answer) {
   return lines.join("\n");
 }
 
-// cite({file, line, end}) -> HTML for one piece of evidence; href(thing) -> link that asks about a thing.
-export type Cite = (ev: { file: string; line?: number; end?: number; decl?: boolean }, label?: string) => string;
-export function answerHtml(ix: Index, a: Answer, { cite, href }: { cite: Cite; href: (thing: string) => string }): string {
-  if (a.error !== undefined) return `<div class="qa-error"><p>${esc(a.error.split("\n")[0])}</p>${a.choices?.length ? `<ul>${a.choices.map((c) => `<li><a href="${esc(href(c))}">${esc(c)}</a></li>`).join("")}</ul>` : ""}</div>`;
-  const nodeHtml = (p: Part, id: string) => {
-    const n = ix.nodes.get(id);
-    if (!n) return esc(id);
-    const tag = n.service ? "service" : n.kind === "Layer" || n.layer ? "layer" : n.kind === "External" ? "external" : n.kind === "Entry" ? "" : n.kind === "File" ? "" : String(n.kind ?? "").toLowerCase();
-    if (n.kind === "Entry") return `<span class="qa-entry">${esc(n.label)}</span> ${cite({ file: n.file!, line: n.line })}`;
-    const link = `<a class="qa-node" href="${esc(href(id))}" title="${esc(n.kind === "External" ? n.module : `${n.file}:${n.line}`)}">${esc(n.label)}</a>`;
-    if (p.plain) return link;
-    return `${link}${tag ? `<span class="qa-kind">${esc(tag)}</span>` : ""}${n.file ? " " + cite({ file: n.file, line: p.at && typeof p.at === "number" ? p.at : n.line, end: n.end, decl: !(p.at && typeof p.at === "number") }) : ""}`;
-  };
-  const part = (p: string | Part): string => {
-    if (typeof p === "string") return esc(p);
-    if (p.code != null) return `<code>${esc(p.code.trim())}</code>`;
-    if (p.text && !p.ev) return esc(p.text);
-    if (p.node) return nodeHtml(p, p.node);
-    if (p.thing) return `<a class="qa-thing" href="${esc(href(p.thing))}">${esc(p.label)}</a>`;
-    if (p.ev) return p.ev.line ? cite(p.ev, p.label) : cite({ file: p.ev.file, line: 1 }, `import in ${base(p.ev.file)}`);
-    if (p.text) return esc(p.text);
-    return "";
-  };
-  const li = (r: Row): string => `<li${r.depth ? ` style="--d:${r.depth}"` : ""}>${r.parts.map(part).join("")}${r.detail?.length ? `<details><summary>${r.detail.length} declarations</summary><ul>${r.detail.map(li).join("")}</ul></details>` : ""}</li>`;
-  return `${a.summary ? `<p class="qa-sum">${esc(a.summary)}</p>` : ""}${a.rows.length ? `<ul class="qa-rows">${a.rows.map(li).join("")}</ul>` : ""}`;
+// A question as Explore's URL and `query:` embeds spell it, and as the CLI line that asks it.
+export interface Question { q: string; thing: string; to: string; focus: string; types: boolean; tests: boolean; depth: string; limit: string }
+const QUESTION_KEYS = ["q", "thing", "to", "focus", "types", "tests", "depth", "limit"];
+export function readQuestion(u: URLSearchParams): Question {
+  const text = (k: string) => u.get(k) ?? "";
+  const flag = (k: string) => u.has(k) && u.get(k) !== "0" && u.get(k) !== "false";
+  return { q: text("q"), thing: text("thing"), to: text("to"), focus: text("focus"), types: flag("types"), tests: flag("tests"), depth: text("depth"), limit: text("limit") };
+}
+export const unknownKeys = (u: URLSearchParams) => [...u.keys()].filter((k) => !QUESTION_KEYS.includes(k));
+export function exploreHref(s: Partial<Question> & { q: string }) {
+  const u = new URLSearchParams({ q: s.q });
+  for (const k of ["thing", "to", "focus", "depth", "limit"] as const) if (s[k]) u.set(k, s[k]);
+  for (const k of ["types", "tests"] as const) if (s[k]) u.set(k, "1");
+  return `explore.html?${u}`;
+}
+export const askQuestion = (ix: Index, s: Question) =>
+  ask(ix, s.q, { thing: s.thing, to: s.to, focus: s.focus }, { types: s.types, tests: s.tests, depth: s.depth || undefined, limit: s.limit || undefined });
+export function cliLine(s: Question) {
+  const sh = (x: string) => (/^[\w./#:@-]+$/.test(x) ? x : `'${x.replace(/'/g, `'\\''`)}'`);
+  const args = s.q === "map" ? ["--focus", s.focus] : (QUESTION[s.q]?.args ?? []).map((k) => s[k]);
+  const flags = [s.types && "--types", s.tests && "--tests", s.depth && `--depth ${s.depth}`, s.limit && `--limit ${s.limit}`].filter(Boolean);
+  return ["atlas query", s.q, ...args.map(sh), ...flags].join(" ");
 }
 
-// The CLI line that asks the same question.
-export function cliLine(q: string, params: Params = {}, opts: Record<string, unknown> = {}) {
-  const sh = (s: string) => (/^[\w./#:@-]+$/.test(s) ? s : `'${String(s).replace(/'/g, `'\\''`)}'`);
-  const args = q === "map" ? ["--focus", params.focus ?? ""] : (QUESTION[q]?.args ?? []).map((k) => params[k] ?? "");
-  const flags = Object.entries(opts).filter(([k, v]) => v && v !== "0" && ["types", "tests", "depth", "limit"].includes(k)).map(([k, v]) => (v === true || v === "1" ? `--${k}` : `--${k} ${v}`));
-  return ["atlas query", q, ...args.map(sh), ...flags].join(" ");
-}
-
-// --- Things to ask about -----------------------------------------------------------------------------
 export function catalog(ix: Index) {
   const out: { q: string; label: string; kind: string; sub: string | undefined; test?: boolean; service?: boolean; uses?: number }[] = [];
   const mods: Record<string, { files: number; test: boolean }> = {};
