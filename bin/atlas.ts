@@ -114,12 +114,10 @@ const status = Command.make("status", {}, () => withAtlas((atlas) => Effect.gen(
     console.log("\nPipeline: skills/codebase-atlas/SKILL.md lists the stages and what each one writes.");
 }))).pipe(described("what exists, what is missing, what to do next"));
 
-const brief = Command.make("brief", { stage: Argument.Literals("stage", fs.readdirSync(BRIEFS).map((x) => x.replace(/\.md$/, ""))) }, (c) => Effect.gen(function* () {
-    let text = (yield* readText(path.join(BRIEFS, `${c.stage}.md`))).split("<codeatlas>").join(ROOT);
-    const a = yield* AtlasDir.pipe(Effect.orDie, Effect.flatMap(loadAtlas), Effect.orElseSucceed(() => null));
-    if (a) text = text.split("{{ATLAS}}").join(a.dir).split("{{TARGET}}").join(a.target).split("{{READER}}").join(a.config.reader ?? "a new engineer");
-    process.stdout.write(text);
-})).pipe(described("prints the subagent brief for a stage (see skills/)"));
+const brief = Command.make("brief", { stage: Argument.Literals("stage", fs.readdirSync(BRIEFS).map((x) => x.replace(/\.md$/, ""))) }, (c) => withAtlas((a) => Effect.gen(function* () {
+    const text = (yield* readText(path.join(BRIEFS, `${c.stage}.md`))).split("<codeatlas>").join(ROOT);
+    process.stdout.write(text.split("{{ATLAS}}").join(a.dir).split("{{TARGET}}").join(a.target).split("{{READER}}").join(a.config.reader ?? "a new engineer"));
+}))).pipe(described("prints the subagent brief for a stage (see skills/)"));
 
 const queryCmd = Command.make("query", {
   question: Argument.Literals("question", [...QUESTIONS.map((x) => x.q), "matrix"]),

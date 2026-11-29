@@ -6,21 +6,34 @@ import type { Cited } from "./facts.ts";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-export interface Container { id: string; title: string; technology: string; paths: string[] }
-export interface ComponentRule { id?: string; container: string; title?: string; paths: string[] }
-export interface ReflexionBind { element: string; imports: string[] }
-export interface AtlasConfig {
-  name: string;
-  target: string;
-  repoUrl: string;
-  scope?: { include?: string[]; exclude?: string[] };
-  gitMonths?: number;
-  reader?: string;
-  repoMapChars?: number;
-  units?: { entryCalls?: { call: string; kind?: string }[] };
-  model?: { containers?: Container[]; components?: ComponentRule[]; componentsFrom?: "folders" | "units"; externals?: Record<string, false | { element?: string; title?: string }> };
-  reflexion?: { strict?: boolean | string[]; bind?: ReflexionBind[]; weak?: "warn" | "allow" };
-}
+const opt = Schema.optionalKey;
+const Strings = Schema.Array(Schema.String);
+const Container = Schema.Struct({ id: Schema.String, title: Schema.String, technology: Schema.String, paths: Strings });
+export type Container = typeof Container.Type;
+const ComponentRule = Schema.Struct({ container: Schema.String, id: opt(Schema.String), title: opt(Schema.String), technology: opt(Schema.String), description: opt(Schema.String), paths: Strings });
+export type ComponentRule = typeof ComponentRule.Type;
+export const AtlasConfig = Schema.Struct({
+  name: Schema.String,
+  target: Schema.String,
+  repoUrl: Schema.String,
+  scope: opt(Schema.Struct({ include: opt(Strings), exclude: opt(Strings) })),
+  gitMonths: opt(Schema.Number),
+  reader: opt(Schema.String),
+  repoMapChars: opt(Schema.Number),
+  units: opt(Schema.Struct({ entryCalls: opt(Schema.Array(Schema.Struct({ call: Schema.String, kind: opt(Schema.String) }))) })),
+  model: opt(Schema.Struct({
+    containers: opt(Schema.Array(Container)),
+    components: opt(Schema.Array(ComponentRule)),
+    componentsFrom: opt(Schema.Literals(["folders", "units"])),
+    externals: opt(Schema.Record(Schema.String, Schema.Union([Schema.Literal(false), Schema.Struct({ element: opt(Schema.String), title: opt(Schema.String) })]))),
+  })),
+  reflexion: opt(Schema.Struct({
+    strict: opt(Schema.Union([Schema.Boolean, Schema.Array(Schema.Literals(["divergence", "absence"]))])),
+    bind: opt(Schema.Array(Schema.Struct({ element: Schema.String, imports: Strings }))),
+    weak: opt(Schema.Literals(["warn", "allow"])),
+  })),
+});
+export type AtlasConfig = typeof AtlasConfig.Type;
 export type CitedMap = Record<string, Cited>;
 
 export class AtlasError extends Schema.TaggedError<AtlasError>()("AtlasError", { message: Schema.String }) {}
