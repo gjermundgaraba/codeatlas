@@ -68,13 +68,18 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const entryScope = new Map<string, CallEntry[]>();
   for (const e of calls.entries) (entryScope.get(e.unit) ?? entryScope.set(e.unit, []).get(e.unit)!).push(e);
   const entriesReaching = (read: Site) => {
-    const hops = new Map([[read.scope, 0]]), line = new Map([[read.scope, read.line]]), q = [read.scope], found: { e: CallEntry; hops: number }[] = [];
+    const found = new Map<CallEntry, number>();
+    const enter = (scope: string, at: number, n: number) => { for (const up of enclosing(scope)) for (const e of entryScope.get(up) ?? []) if (e.line <= at && at <= e.end && !found.has(e)) found.set(e, n); };
+    const hops = new Map([[read.scope, 0]]), q = [read.scope];
+    enter(read.scope, read.line, 0);
     while (q.length && hops.size < 3000) {
-      const cur = q.shift()!, at = line.get(cur)!;
-      for (const up of enclosing(cur)) for (const e of entryScope.get(up) ?? []) if (e.line <= at && at <= e.end && !found.some((f) => f.e === e)) found.push({ e, hops: hops.get(cur)! });
-      for (const up of [...enclosing(cur), cur]) for (const s of callers.get(up) ?? []) if (!hops.has(s.scope)) { hops.set(s.scope, hops.get(cur)! + 1); line.set(s.scope, s.line); q.push(s.scope); }
+      const cur = q.shift()!, n = hops.get(cur)! + 1;
+      for (const up of [...enclosing(cur), cur]) for (const s of callers.get(up) ?? []) {
+        enter(s.scope, s.line, n);
+        if (!hops.has(s.scope)) { hops.set(s.scope, n); q.push(s.scope); }
+      }
     }
-    return found;
+    return [...found].map(([e, hops]) => ({ e, hops }));
   };
 
   const registrationsByBinding = new Map<string, Site[]>();

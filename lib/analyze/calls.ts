@@ -391,7 +391,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     const reads = [...q.matchAll(/\b(?:FROM|JOIN)\s+["`]?(\w+)/gi)].map((m) => m[1]).filter((t) => !/^(SELECT|\?)$/i.test(t));
     const uniq = (a: string[]) => [...new Set(a.map((t) => t.toLowerCase()))];
     const from = q.match(/\bSELECT\b[\s\S]*?\bFROM\s+["`]?(\w+)/i)?.[1]?.toLowerCase();
-    return { op: writes.length ? "write" : "read", from, writes: uniq(writes), reads: uniq(reads.filter((t) => !writes.some((w) => w.toLowerCase() === t.toLowerCase()) || /\bSELECT\b/i.test(q))), keyword: kw[0], ...(/\bORDER\s+BY\b/i.test(q) ? { ordered: true as const } : {}) };
+    return { op: writes.length ? "write" : "read", from, writes: uniq(writes), reads: uniq(reads.filter((t) => !writes.some((w) => w.toLowerCase() === t.toLowerCase()) || /\bSELECT\b/i.test(q))), keyword: kw[0], ordered: /\bORDER\s+BY\b/i.test(q) };
   };
 
   const sites: Site[] = [];

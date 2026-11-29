@@ -64,8 +64,7 @@ def sql_of(q):
     reads = [m.lower() for m in re.findall(r"\b(?:FROM|JOIN)\s+[\"`]?(\w+)", q, re.I)]
     frm = re.search(r"\bSELECT\b[\s\S]*?\bFROM\s+[\"`]?(\w+)", q, re.I)
     return {"op": "write" if writes else "read", "from": frm.group(1).lower() if frm else None,
-            "writes": sorted(set(writes)), "reads": sorted(set(reads)), "keyword": SQL.search(q).group(0),
-            **({"ordered": True} if re.search(r"\bORDER\s+BY\b", q, re.I) else {})}
+            "writes": sorted(set(writes)), "reads": sorted(set(reads)), "keyword": SQL.search(q).group(0)}
 
 
 def resolve_mod(name):

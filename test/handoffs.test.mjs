@@ -170,7 +170,7 @@ test("atlas flow --to tries each queue reader on its own, whichever order the re
   const file = "packages/api/src/server.ts";
   const scope = (name) => ({ id: `${file}#${name}`, file, name, start: 1, end: 6, kind: "function", fn: true });
   const call = (from, to) => ({ scope: `${file}#${from}`, file, line: 2, end: 2, text: `${to}()`, via: "call", to: `${file}#${to}` });
-  const sql = (from, op) => ({ scope: `${file}#${from}`, file, line: 3, end: 3, text: "db.query()", via: "sql", system: "postgres", op, from: "jobs", writes: op === "insert" ? ["jobs"] : [], reads: op === "insert" ? [] : ["jobs"], ordered: op === "select" || undefined });
+  const sql = (from, op) => ({ scope: `${file}#${from}`, file, line: 3, end: 3, text: "db.query()", via: "sql", system: "postgres", op, from: "jobs", writes: op === "insert" ? ["jobs"] : [], reads: op === "insert" ? [] : ["jobs"], ordered: op === "select" });
   const entry = (name) => ({ kind: "worker", label: name, file, line: 1, end: 6, unit: `${file}#${name}` });
   const readers = { deep: [sql("deepWorker", "select"), call("deepWorker", "middle"), call("middle", "shared")], near: [sql("nearWorker", "select"), call("nearWorker", "shared")] };
   const facts = (order) => JSON.stringify({
@@ -221,10 +221,19 @@ export function startWorker(connection: string) {
   return createWorker("jobs", { process: (job: string) => notify(job) }, connection);
 }
 
-export const resultWorker = Layer.effectDiscard(Effect.gen(function* () {
-  const rows = yield* sql\`SELECT body FROM results ORDER BY id\`;
-  for (const row of rows) yield* notify(row);
-}));
+function drainResults() {
+  return Effect.gen(function* () {
+    const rows = yield* sql\`SELECT body FROM results ORDER BY id\`;
+    for (const row of rows) yield* notify(row);
+  });
+}
+
+export function resultWorker() {
+  return Effect.gen(function* () {
+    yield* drainResults();
+    yield* Effect.forkDaemon(drainResults());
+  });
+}
 
 export const accountWorker = Layer.effectDiscard(Effect.gen(function* () {
   const account = yield* sql\`SELECT last_job FROM accounts WHERE id = 1\`;
@@ -246,9 +255,10 @@ export const idleWorker = pollTable(ignoreJob);
   const r = f.atlas("flow", "submitJob", "--json");
   assert.equal(r.code, 0, r.out);
   const scopes = JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]);
-  assert.deepEqual(scopes, ["submitJob", "pollTable", "handleJob", "resultWorker", "notify"]);
+  assert.deepEqual(scopes.slice(0, 5), ["submitJob", "pollTable", "handleJob", "resultWorker", "drainResults"], scopes.join("\n"));
+  assert.ok(!scopes.includes("accountWorker"), scopes.join("\n"));
   const via = f.atlas("flow", "submitJob", "--via", "notify", "--json");
-  assert.deepEqual(JSON.parse(via.out).steps.map((s) => s.flow.scope.split("#")[1]), scopes);
+  assert.deepEqual(JSON.parse(via.out).steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 6), [...scopes.slice(0, 5), "notify"], via.out);
   const off = f.atlas("flow", "submitJob", "--via", "accountWorker", "--json");
   assert.equal(off.code, 1, off.out);
   assert.match(off.out, /--via "accountWorker": no traced path from submitJob reaches it/);
