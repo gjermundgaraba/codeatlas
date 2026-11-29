@@ -32,7 +32,7 @@ export type Flow = Effect.Success<ReturnType<typeof flow>>;
 export const flow = (atlas: Atlas, entryArg: string, opts: FlowOpts = {}) => Effect.gen(function* () {
   const calls: Calls | null = yield* readJSON(atlas.facts("calls.json"), null);
   if (!calls) return yield* new AtlasError({ message: "no facts/calls.json: call-level facts exist for TypeScript/JavaScript and Python; run `atlas analyze`, or trace this flow by hand with `atlas brief walkthrough`" });
-  const units: Units = yield* readJSON(atlas.facts("units.json"), { services: [], layers: [], entries: [] });
+  const units: Units = yield* readJSON(atlas.facts("units.json"), { services: [], layers: [] });
   const head = (yield* readText(atlas.facts("head.txt"))).trim();
   const traced = trace(calls, units, yield* readJSON(atlas.facts("files.json"), {}), head, entryArg, opts);
   return traced.skeleton(yield* loadLines(atlas.git, head, traced.files));

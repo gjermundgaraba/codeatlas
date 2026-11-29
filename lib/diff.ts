@@ -120,8 +120,8 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const seen = new Set(seeds), queue = [...seeds];
   while (queue.length) for (const u of users.get(queue.shift()!) ?? []) if (!seen.has(u)) { seen.add(u); queue.push(u); }
   const reachedFiles = [...new Set([...seen].map((x) => x.split("#")[0]))].filter((f) => H.files[f] && !H.files[f].test);
-  const entries = H.units?.entries?.length
-    ? H.units.entries.filter((e) => reachedFiles.includes(e.file) || seen.has(e.unit)).map((e) => ({ kind: e.kind, label: e.label, file: e.file, line: e.line }))
+  const entries = H.entries.length
+    ? H.entries.filter((e) => reachedFiles.includes(e.file) || seen.has(e.unit)).map((e) => ({ kind: e.kind, label: e.label, file: e.file, line: e.line }))
     : reachedFiles.filter((f) => !H.files[f].inbound).map((f) => ({ kind: "file", label: f, file: f, line: 1 }));
   const blastComps: Record<string, number> = {};
   for (const f of reachedFiles) if (!byPath.has(f)) blastComps[H.owner[f]] = (blastComps[H.owner[f]] ?? 0) + 1;

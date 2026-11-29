@@ -1,6 +1,6 @@
 import path from "node:path";
 import type { AtlasConfig } from "../util.ts";
-import type { Files, Graph, Layer, Service, Units } from "../facts.ts";
+import type { Entry, Files, Graph, Layer, Service, Units } from "../facts.ts";
 import { providers } from "../facts.ts";
 
 interface EntryUnit { unit: string; kind?: string; label: string; file: string; line: number | undefined; wiring?: boolean }
@@ -21,7 +21,7 @@ const KNOWN: [RegExp, string][] = [
   [/^(Socket|SocketServer)\b/, "Network sockets"],
   [/^CommandExecutor\b/, "Child processes"],
 ];
-const ENTRY_KINDS = ["main", "route", "http", "worker", "process", "background"];
+const ENTRY_KINDS = ["main", "route", "handler", "http", "worker", "process", "background"];
 
 // LikeC4 rejects a second declaration of an element kind or tag.
 export function unitsSpec(handC4: string[]) {
@@ -35,7 +35,7 @@ export function unitsSpec(handC4: string[]) {
   ];
 }
 
-export function unitsModel(config: AtlasConfig, { units, graph, owner, comp, files, q, ident }: { units: Units | null; graph: Graph; owner: Record<string, string>; comp: Record<string, { id: string; container: string }>; files: Files; q: (s: unknown) => string; ident: (s: string) => string }) {
+export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, comp, files, q, ident }: { units: Units | null; entries: Entry[]; graph: Graph; owner: Record<string, string>; comp: Record<string, { id: string; container: string }>; files: Files; q: (s: unknown) => string; ident: (s: string) => string }) {
   if (!units) return { note: "no framework units in facts/units.json (no adapter for this code); components come from folders" };
   const cfgExt = config.model?.externals ?? {};
   const declOf = (id: string) => id.replace(/(#[^.#]+)\..*$/, "$1");
@@ -72,7 +72,7 @@ export function unitsModel(config: AtlasConfig, { units, graph, owner, comp, fil
 
   const inbound = new Set(units.uses.filter((u) => INBOUND_RE.test(u.to.replace(/^external:/, ""))).map((u) => u.from));
   const entryUnits: EntryUnit[] = [
-    ...units.entries.map((e) => ({ unit: e.unit, kind: e.kind, label: e.label, file: e.file, line: e.line })),
+    ...entries.map((e) => ({ unit: e.unit, kind: e.kind, label: e.label, file: e.file, line: e.line })),
     ...[...inbound].map((u) => ({ unit: u, kind: "http", label: `${u.split("#")[1]} handles HTTP requests`, file: u.split("#")[0], line: span(declOf(u))?.start })),
     ...units.layers.filter(isWiring).map((L) => ({ unit: L.id, wiring: true, label: `${L.name} composes ${L.composes.length} layers`, file: L.file, line: L.start })),
   ];

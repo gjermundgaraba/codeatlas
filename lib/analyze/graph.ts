@@ -2,7 +2,7 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import { readText, remove, run, trackedFiles, writeJSON, writeText, fsStatSize, type Atlas } from "../io.ts";
 import { ROOT, type AtlasConfig } from "../util.ts";
-import type { Calls, Files, ModuleEdge, Modules, Units } from "../facts.ts";
+import type { Calls, Entry, Files, ModuleEdge, Modules, Units } from "../facts.ts";
 import { analyzeTs } from "./ts.ts";
 import { effectUnits } from "./effect.ts";
 import { extractCalls, pythonCalls } from "./calls.ts";
@@ -64,15 +64,17 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
   const adapters: Record<string, Record<string, unknown>> = {};
 
   const jsFiles = Object.keys(files).filter((f) => files[f].lang === "typescript" || files[f].lang === "javascript");
-  let tsGraph: ReturnType<typeof analyzeTs> | null = null, units: Units | null = null, calls: Calls | null = null;
+  let tsGraph: ReturnType<typeof analyzeTs> | null = null, units: Units | null = null, calls: Calls | null = null, entries: Entry[] = [];
   if (jsFiles.length) {
     tsGraph = analyzeTs({ target, files, jsFiles, tracked: inScope, manifests });
     adapters.typescript = { files: jsFiles.length, parseErrors: tsGraph.parseErrors, tsconfigs: tsGraph.tsconfigs, declarations: Object.keys(tsGraph.decls).length, references: tsGraph.refs.length };
     if (jsFiles.some((f) => files[f].imports.some((i) => i.external && /^(effect|@effect\/)/.test(i.spec)))) {
-      units = { framework: "effect", ...effectUnits(tsGraph.ctx, { isTest: (f) => files[f]?.test, entryCalls: config.units?.entryCalls }) };
-      adapters.effect = { services: units.services.length, layers: units.layers.length, externals: units.externals.length, entries: units.entries.length };
+      const effect = effectUnits(tsGraph.ctx, { isTest: (f) => files[f]?.test, entryCalls: config.units?.entryCalls });
+      units = { framework: "effect", ...effect.units };
+      entries = effect.entries;
+      adapters.effect = { services: units.services.length, layers: units.layers.length, externals: units.externals.length, entries: entries.length };
     }
-    calls = extractCalls(tsGraph.ctx, units, { isTest: (f) => files[f]?.test });
+    calls = extractCalls(tsGraph.ctx, units, entries, { isTest: (f) => files[f]?.test });
   }
 
   const pyFiles = Object.keys(files).filter((f) => files[f].lang === "python");
