@@ -12,7 +12,7 @@ Keep the system made of small, general, acyclic modules that compose cleanly. In
 Separate concerns into clear layers from low-level I/O and isolated primitives (file, git and parser access) up through standalone capabilities (fact extraction, content parsing, queries), orchestration (stages, `check`, the site build), and thin external surfaces (the `atlas` CLI, the static site's browser code).
 
 - **Dependencies point strictly downward:** Lower layers know nothing about higher layers or specific product flows. Never import upward, never introduce a cycle between modules, and never paper over a cycle with a mutable late-bound link box or service locator.
-- **Thin surfaces:** CLI commands and browser scripts map inputs and outputs onto the modules below. Keep domain rules below the surface layer.
+- **Thin surfaces:** CLI commands and browser code map inputs and outputs onto the modules below. Keep domain rules below the surface layer.
 - **Orchestration sits on top:** Multi-step workflows compose lower primitives from above—never underneath shared capabilities.
 
 ## Code vs agent instructions
@@ -32,4 +32,6 @@ Build core modules around general, composable primitives rather than baking narr
 ## Structural standards
 
 - **Explicit state models:** Prefer tagged unions (an object with a `kind`) over empty-string sentinels, ambiguous nullable combinations, or parallel booleans that must stay in sync.
-- **One owner per fact:** Compute a fact or rule in one place and derive the rest from it, as `citationGroups` in `lib/content.mjs` serves both `check` and the site. Avoid a second copy in another module, file or cache that can drift.
+- **Separate types for distinct kinds of atlas file:** Give each kind of atlas file its own type and share pure helper functions, rather than folding unrelated kinds into one generic shape. Content agents write is judged by `atlas check`; do not add a second validator for it.
+- **One owner and one cache per fact:** Compute a fact or rule in one place and derive the rest from it, as `citationGroups` in `lib/content.mjs` serves both `check` and the site. Avoid a second copy in another module or file that can drift, and keep one cache per lookup (such as `git show` at a revision) instead of layers that each keep their own.
+- **One execution model to the boundary:** Keep domain logic in one execution model all the way to true foreign boundaries (the TypeScript compiler API, marked, the likec4 CLI, the DOM). Avoid Effect-to-Promise-to-Effect round-trips within our own code, which lose typed errors and obscure control flow.
