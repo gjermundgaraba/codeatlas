@@ -134,10 +134,11 @@ test("query path takes --to like the query: embeds do", () => {
   assert.deepEqual(JSON.parse(flag.out), JSON.parse(positional.out));
 });
 
-test("an unknown query prints an atlas error and exits 1", () => {
-  const bad = f.atlas("query", "who-calls", "x");
+test("a failing git command prints an atlas error, not a stack trace, and exits 1", () => {
+  const bad = f.atlas("diff", "nope..HEAD");
   assert.equal(bad.code, 1, bad.out);
-  assert.match(bad.out, /^atlas: unknown question "who-calls"/);
+  assert.match(bad.out, /^atlas: Command failed: git /);
+  assert.doesNotMatch(bad.out, /\n\s+at /);
 });
 
 test("atlas flow starts from a file:line inside a declaration, as the walkthrough brief promises", () => {

@@ -37,7 +37,7 @@ interface Step {
 const STOP_SERVICE = /sql|client|db|database|redis|queue|storage|cache/i; // external Effect services that are systems
 const ERROR_BRANCH = new Set(["handler", "catch"]);
 
-export interface FlowOpts { to?: string; via?: string; then?: string; max?: number; depth?: number; cross?: string; noCross?: boolean; id?: string; tree?: boolean }
+interface FlowOpts { to?: string; via?: string; then?: string; max?: number; depth?: number; cross?: string; noCross?: boolean; id?: string; tree?: boolean }
 export function flow(atlas: Atlas, entryArg: string, opts: FlowOpts = {}) {
   const calls: Calls | null = readJSON(atlas.facts("calls.json"), null);
   if (!calls) fail("no facts/calls.json: call-level facts exist for TypeScript/JavaScript and Python; run `atlas analyze`, or trace this flow by hand with `atlas brief walkthrough`");

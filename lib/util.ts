@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Data } from "effect";
+import * as Schema from "effect/Schema";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -31,7 +31,7 @@ export interface Cited { path: string; start: number; end: number; lines: string
 /** The cited lines a page's popover shows, keyed by `path#La-Lb` in the page's `#ev` payload. */
 export type CitedMap = Record<string, Cited>;
 
-export class AtlasError extends Data.TaggedError("AtlasError")<{ readonly message: string }> {}
+export class AtlasError extends Schema.TaggedError<AtlasError>()("AtlasError", { message: Schema.String }) {}
 export function fail(message: string): never {
   throw new AtlasError({ message });
 }
@@ -58,7 +58,7 @@ export const hash16 = (text: string) => crypto.createHash("sha256").update(text)
 export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c as "&"]);
 
 /** Loads the atlas (the output workspace for one target repo) from a directory, default cwd. */
-export function loadAtlas(dir = process.env.ATLAS_DIR || ".") {
+export function loadAtlas(dir = ".") {
   let d = path.resolve(dir);
   while (!fs.existsSync(path.join(d, "atlas.json"))) {
     const up = path.dirname(d);

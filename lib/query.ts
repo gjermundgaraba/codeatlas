@@ -13,9 +13,9 @@
 // explicit group: module:<m>, file:<f>, component:<container.id>, unit:<service id>.
 import fs from "node:fs";
 import { fail, readJSON, type Atlas } from "./util.ts";
-import { QUESTION, answerText, ask, buildIndex, levels, matrix, matrixText, type IndexFacts, type Params, type QueryOpts } from "./query-core.ts";
+import { QUESTION, answerText, ask, buildIndex, levels, matrix, matrixText, type IndexFacts, type Params, type QueryOpts, type QuestionArg } from "./query-core.ts";
 
-export interface QueryFlags extends QueryOpts { thing?: string; to?: string; focus?: string; level?: string }
+export interface QueryFlags extends QueryOpts, Partial<Record<QuestionArg, string>> { level?: string }
 
 export function loadFacts(atlas: Atlas): Required<IndexFacts> {
   const files = readJSON(atlas.facts("files.json"), {});
@@ -43,13 +43,13 @@ function customComponentsOf(atlas: Atlas) {
 
 /** CLI arguments to the named parameters of a question: positional in order, or as flags named like
  *  the `query:` embed parameters (`--thing`, `--to`), so `path A --to B` works as `path A B` does. */
-export function paramsFrom(cmd: string, args: string[], opts: QueryFlags): Params {
+function paramsFrom(cmd: string, args: string[], opts: QueryFlags): Params {
   if (cmd === "map") return { focus: opts.focus ?? args.join(" ") };
   const pos = [...args];
-  return Object.fromEntries((QUESTION[cmd]?.args ?? []).map((k) => [k, opts[k as "thing" | "to"] ?? pos.shift()]));
+  return Object.fromEntries((QUESTION[cmd]?.args ?? []).map((k) => [k, opts[k] ?? pos.shift()]));
 }
 
-export function query(atlas: Atlas, cmd: string | undefined, args: string[], opts: QueryFlags) {
+export function query(atlas: Atlas, cmd: string, args: string[], opts: QueryFlags) {
   const ix = loadIndex(atlas);
   if (cmd === "matrix") {
     const level = opts.level ?? "module";
@@ -57,7 +57,6 @@ export function query(atlas: Atlas, cmd: string | undefined, args: string[], opt
     const m = matrix(ix, { level, tests: !!opts.tests });
     return { text: matrixText(m), json: m };
   }
-  if (!cmd || !QUESTION[cmd]) fail((cmd ? `unknown question "${cmd}". ` : "") + "usage: atlas query <path|who-provides|uses|blast|why|cycles|entries|map|matrix> … [--json] [--types] [--tests]");
   const a = ask(ix, cmd, paramsFrom(cmd, args, opts), opts);
   if (a.error !== undefined) fail(a.error);
   return { text: answerText(ix, a), json: a.json };

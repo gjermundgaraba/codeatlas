@@ -3,8 +3,11 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Effect, Option } from "effect";
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Config from "effect/Config";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 import { AtlasError, ROOT, fail, have, listFiles, loadAtlas, readJSON, writeJSON, type Atlas } from "../lib/util.ts";
 import { analyzeGraph } from "../lib/analyze/graph.ts";
@@ -24,11 +27,10 @@ import { standalonePage } from "../lib/diff-site.ts";
 const BRIEFS = path.join(ROOT, "skills", "codebase-atlas", "briefs");
 const opt = <A>(f: Flag.Flag<A>) => f.pipe(Flag.optional, Flag.map(Option.getOrUndefined));
 const bool = (name: string) => Flag.Boolean(name).pipe(Flag.withDefault(false));
-const AtlasDir = GlobalFlag.Setting("atlas")({ flag: opt(Flag.String("atlas").pipe(Flag.withDescription("the atlas directory (default: cwd or its parents, or $ATLAS_DIR)"))) });
-const sync = (f: () => void) => Effect.try({ try: f, catch: (e) => { if (e instanceof AtlasError) return e; throw e; } });
+const AtlasDir = GlobalFlag.Setting("atlas")({ flag: opt(Flag.String("atlas").pipe(Flag.withFallbackConfig(Config.String("ATLAS_DIR")), Flag.withDescription("the atlas directory (default: $ATLAS_DIR, else cwd or its parents)"))) });
+const sync = (f: () => void) => Effect.try({ try: f, catch: (e) => (e instanceof AtlasError ? e : new AtlasError({ message: (e as Error).message })) });
 const withAtlas = (f: (atlas: Atlas) => void) => Effect.flatMap(AtlasDir.pipe(Effect.orDie), (dir) => sync(() => f(loadAtlas(dir))));
 const described = (text: string) => Command.withDescription(text);
-const params = Object.fromEntries([...new Set(QUESTIONS.flatMap((x) => x.args))].map((a) => [a, opt(Flag.String(a))])) as Record<"thing" | "to" | "focus", Flag.Flag<string | undefined>>;
 
 const init = Command.make("init", {
   target: Argument.String("target-repo"),
@@ -73,8 +75,9 @@ const analyze = Command.make("analyze", {}, () => withAtlas((atlas) => {
     console.log(`done in ${((Date.now() - t0) / 1000).toFixed(1)}s. Read facts/SUMMARY.md and facts/repo-map.md next.`);
 })).pipe(described("facts/: inventory, import graph, repo map, git signals, clusters, SUMMARY.md, and content/model/components.generated.c4 (atlas.json model.componentsFrom: folders | units)"));
 
-const checkCmd = Command.make("check", { noModel: bool("no-model"), warnings: bool("warnings") }, (c) => withAtlas((atlas) => {
-    const r = check(atlas, { model: !c.noModel });
+const model = Flag.Boolean("model").pipe(Flag.withDefault(true), Flag.withDescription("--no-model skips the LikeC4 model"));
+const checkCmd = Command.make("check", { model, warnings: bool("warnings") }, (c) => withAtlas((atlas) => {
+    const r = check(atlas, { model: c.model });
     report(r, c.warnings);
     if (r.problems.length) process.exitCode = 1;
 })).pipe(described("mechanical gate over content/ -> build/claims.jsonl (exit 1 on problems), including the architecture rules in content/rules.md"));
@@ -86,11 +89,11 @@ const refreshCmd = Command.make("refresh", { rev: Argument.String("rev").pipe(Ar
     if (r.stale.length > 40) console.log(`  … ${r.stale.length - 40} more in build/refresh.json`);
 })).pipe(described("which claims went stale at <rev> (default HEAD of the target)"));
 
-const build = Command.make("build", { noModel: bool("no-model"), warnings: bool("warnings"), force: bool("force") }, (c) => withAtlas((atlas) => {
-    const r = check(atlas, { model: !c.noModel });
+const build = Command.make("build", { model, warnings: bool("warnings"), force: bool("force") }, (c) => withAtlas((atlas) => {
+    const r = check(atlas, { model: c.model });
     report(r, c.warnings);
     if (r.problems.length && !c.force) fail(`${r.problems.length} problems; fix them or pass --force to build anyway`);
-    const s = buildSite(atlas, { model: !c.noModel });
+    const s = buildSite(atlas, { model: c.model });
     console.log(`site: ${s.out} (${s.pages} pages, ${s.walkthroughs} walkthroughs, ${s.views} views, viewer ${s.viewer ? "ok" : "absent"}, ${s.claims} claims)`);
 })).pipe(described("build/site (static); runs check first"));
 
@@ -122,10 +125,17 @@ const brief = Command.make("brief", { stage: Argument.Literals("stage", fs.readd
 }))).pipe(described("prints the subagent brief for a stage (see skills/)"));
 
 const queryCmd = Command.make("query", {
-  question: Argument.String("question").pipe(Argument.optional, Argument.map(Option.getOrUndefined)),
+  question: Argument.Literals("question", [...QUESTIONS.map((x) => x.q), "matrix"]),
   args: Argument.variadic(Argument.String("args")),
-  ...params,
-  types: bool("types"), tests: bool("tests"), depth: opt(Flag.Int("depth")), limit: opt(Flag.Int("limit")), level: opt(Flag.String("level")), json: bool("json"),
+  thing: opt(Flag.String("thing").pipe(Flag.withDescription("the first argument, as a flag"))),
+  to: opt(Flag.String("to").pipe(Flag.withDescription("path and why: the second argument, as a flag"))),
+  focus: opt(Flag.String("focus").pipe(Flag.withDescription("map: the words to rank files toward"))),
+  types: bool("types").pipe(Flag.withDescription("count type-only references")),
+  tests: bool("tests").pipe(Flag.withDescription("include test files")),
+  depth: opt(Flag.Int("depth").pipe(Flag.withDescription("blast: how many hops"))),
+  limit: opt(Flag.Int("limit").pipe(Flag.withDescription("map: how many files"))),
+  level: opt(Flag.String("level").pipe(Flag.withDescription("matrix: module | component | unit"))),
+  json: bool("json"),
 }, (c) => withAtlas((atlas) => {
     const r = query(atlas, c.question, [...c.args], c);
     process.stdout.write((c.json && r.json !== undefined ? JSON.stringify(r.json, null, 2) : r.text) + "\n");
@@ -160,8 +170,15 @@ const reflexion = Command.make("reflexion", { level: opt(Flag.String("level")), 
 
 const flowCmd = Command.make("flow", {
   entry: Argument.String("entry"),
-  to: opt(Flag.String("to")), via: opt(Flag.String("via")), then: opt(Flag.String("then")), max: opt(Flag.Int("max")), depth: opt(Flag.Int("depth")),
-  cross: opt(Flag.String("cross")), noCross: bool("no-cross"), id: opt(Flag.String("id")), tree: bool("tree"), json: bool("json"), out: opt(Flag.String("out")), force: bool("force"),
+  to: opt(Flag.String("to").pipe(Flag.withDescription("stop at this declaration, service, external system or table:<name>"))),
+  via: opt(Flag.String("via").pipe(Flag.withDescription("a,b: declarations the flow must pass through"))),
+  then: opt(Flag.String("then").pipe(Flag.withDescription("e2,e3: entry points that continue the flow, in order"))),
+  max: opt(Flag.Int("max").pipe(Flag.withDescription("steps in the skeleton (default 12)"))),
+  depth: opt(Flag.Int("depth").pipe(Flag.withDescription("call depth to trace (default 10)"))),
+  cross: opt(Flag.String("cross").pipe(Flag.withDescription("queue tables to cross: N for the last hop, or a,b,c per hop"))),
+  noCross: bool("no-cross").pipe(Flag.withDescription("cross no queue tables")),
+  id: opt(Flag.String("id")), tree: bool("tree").pipe(Flag.withDescription("print every traced hop")), json: bool("json"),
+  out: opt(Flag.String("out")), force: bool("force").pipe(Flag.withDescription("replace an existing skeleton")),
 }, (c) => withAtlas((atlas) => {
     const r = flow(atlas, c.entry, c);
     if (c.json) { process.stdout.write(JSON.stringify(r.walkthrough, null, 1) + "\n"); return; }
@@ -206,7 +223,7 @@ const atlas = Command.make("atlas").pipe(
   Command.withSubcommands([init, analyze, checkCmd, rules, refreshCmd, build, status, brief, queryCmd, reflexion, diffCmd, flowCmd]),
   Command.withGlobalFlags([AtlasDir]),
 );
-Command.run(atlas, { version: "0.1.0" }).pipe(
+Command.run(atlas, { version: readJSON(path.join(ROOT, "package.json")).version }).pipe(
   Effect.catchTag("AtlasError", (e) => Effect.sync(() => { console.error(`atlas: ${e.message}`); process.exitCode = 1; })),
   Effect.provide(NodeServices.layer),
   NodeRuntime.runMain,
