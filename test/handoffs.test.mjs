@@ -183,3 +183,26 @@ test("the component views analyze writes stay within the view budget for a dense
   const c = f.atlas("check");
   assert.equal(c.code, 0, c.out);
 });
+
+test("the Invariants page keeps audit badges aligned across fenced code", () => {
+  f.write("content/rules.md", `The API imports the store. ⟦packages/api/src/server.ts#L1⟧
+
+\`\`\`text
+Example citation: ⟦not-a-file.ts#L99⟧
+\`\`\`
+
+## store-not-api
+
+The store does not import the API.
+
+Reason: the store imports its own database. ⟦packages/store/src/orders.ts#L1⟧
+
+\`\`\`rule
+forbid: path:packages/store -> path:packages/api
+\`\`\`
+`);
+  f.write("content/audits/invariants.jsonl", JSON.stringify({ id: "invariants#2", verdict: "confirmed", note: "Store boundary audit" }) + "\n");
+  const b = f.atlas("build", "--no-model");
+  assert.equal(b.code, 0, b.out);
+  assert.match(f.read("build/site/invariants.html"), /<p>Reason:[^\n]*<span class="badge confirmed"[^>]*Store boundary audit/);
+});

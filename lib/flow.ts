@@ -12,7 +12,7 @@
 // verifies them; label, text, out, title, background, intuition and quiz are left for the writer.
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { exists, readJSON, readText, renderWith, revReader, writeJSON, type Atlas } from "./io.ts";
+import { exists, readJSON, readText, renderUntilLinesLoaded, revReader, writeJSON, type Atlas } from "./io.ts";
 import { AtlasError, fail } from "./util.ts";
 import type { Calls, Cond, Entry, Scope, Site, Units } from "./facts.ts";
 
@@ -45,7 +45,7 @@ export const flow = (atlas: Atlas, entryArg: string, opts: FlowOpts = {}) => Eff
   if (!calls) return yield* new AtlasError({ message: "no facts/calls.json: call-level facts exist for TypeScript/JavaScript and Python; run `atlas analyze`, or trace this flow by hand with `atlas brief walkthrough`" });
   const units: Units = yield* readJSON(atlas.facts("units.json"), { services: [], layers: [], entries: [] });
   const head = (yield* readText(atlas.facts("head.txt"))).trim();
-  return yield* renderWith(revReader(atlas.git, head), (read) => trace(calls, units, head, entryArg, opts, read));
+  return yield* renderUntilLinesLoaded(revReader(atlas.git, head), (read) => trace(calls, units, head, entryArg, opts, read));
 });
 
 function trace(calls: Calls, units: Units, head: string, entryArg: string, opts: FlowOpts, read: (f: string) => string[] | null) {

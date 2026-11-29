@@ -20,7 +20,7 @@ import * as Effect from "effect/Effect";
 import { marked } from "marked";
 import { diffLines } from "diff";
 import { ROOT, esc, linker, type CitedMap } from "./util.ts";
-import { copyFile, exists, listFiles, makeDirectory, readDirectory, readJSON, readJSONL, readText, remove, renderWith, revReader, run, writeText, type Atlas } from "./io.ts";
+import { copyFile, exists, listFiles, makeDirectory, readDirectory, readJSON, readJSONL, readText, remove, renderUntilLinesLoaded, revReader, run, writeText, type Atlas } from "./io.ts";
 import type { Reflexion } from "./reflexion.ts";
 import type { Claim, Evidence } from "./check.ts";
 import type { Change } from "./diff.ts";
@@ -90,7 +90,7 @@ export const buildSite = (atlas: Atlas, { model = true } = {}) =>
       reflexion: yield* readJSON(atlas.build("reflexion.json"), null),
       summary: (yield* exists(atlas.facts("SUMMARY.md"))) ? yield* readText(atlas.facts("SUMMARY.md")) : "",
     };
-    const site = yield* renderWith(read, (lines) => renderSite(atlas, input, lines));
+    const site = yield* renderUntilLinesLoaded(read, (lines) => renderSite(atlas, input, lines));
     yield* Effect.forEach(site.files, ([rel, html]) => writeText(path.join(out, rel), html), { concurrency: 16, discard: true });
     yield* input.explore.write(site.shell, read, out);
     return { out, ...site.counts };

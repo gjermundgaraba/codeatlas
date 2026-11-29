@@ -76,8 +76,7 @@ export const revReader = (git: Git, rev: string): Lines => {
         );
 };
 
-/** Runs a pure `render` that reads source lines by key, loading the keys it asked for and rerunning it until it asks for none it lacks. */
-export const renderWith = <A>(read: Lines, render: (lines: (key: string) => string[] | null) => A): Io<A> =>
+export const renderUntilLinesLoaded = <A>(read: Lines, render: (lines: (key: string) => string[] | null) => A): Io<A> =>
   Effect.gen(function* () {
     const got = new Map<string, string[] | null>();
     for (;;) {

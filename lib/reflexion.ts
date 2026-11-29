@@ -50,7 +50,6 @@ export const exportModel = (atlas: Atlas) => Effect.gen(function* () {
 
 interface ReflexionFacts { head: string; files: Files; owner: Record<string, string>; graph: Graph; units: Units | null; generated: string[] }
 
-/** Runs the comparison and writes build/reflexion.json. */
 export const writeReflexion = (atlas: Atlas, model: unknown) => Effect.gen(function* () {
   const owner = yield* readJSON(atlas.facts("model-map.json"), null);
   if (!owner) return yield* new AtlasError({ message: "facts/model-map.json is missing; run `atlas analyze` first" });

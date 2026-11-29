@@ -1,7 +1,7 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { CITE_RE, GRAPH_BUDGET, ROOT, esc, linker, type CitedMap } from "./util.ts";
-import { readJSON, readText, renderWith, revReader, type Atlas } from "./io.ts";
+import { readJSON, readText, renderUntilLinesLoaded, revReader, type Atlas } from "./io.ts";
 import type { Change } from "./diff.ts";
 import { siteScript } from "./site-script.ts";
 
@@ -16,7 +16,7 @@ export const changePage = (atlas: Atlas, r: Change) =>
     const story: Story | null = yield* readJSON(atlas.content("changes", `${r.id}.json`), null);
     const hunks = new Map(yield* Effect.forEach(r.files.filter((f) => !f.binary), (f) =>
       atlas.git("diff", "-M", "--no-color", "-U2", r.base, r.head, "--", ...(f.from ? [f.from, f.path] : [f.path])).pipe(Effect.orElseSucceed(() => ""), Effect.map((t) => [f.path, t] as const))));
-    return yield* renderWith((k) => at[k.slice(0, 4) as Rev](k.slice(5)), (lines) => renderChange(atlas, r, story, hunks, lines));
+    return yield* renderUntilLinesLoaded((k) => at[k.slice(0, 4) as Rev](k.slice(5)), (lines) => renderChange(atlas, r, story, hunks, lines));
   });
 
 function renderChange(atlas: Atlas, r: Change, story: Story | null, hunks: Map<string, string>, lines: (key: string) => string[] | null) {

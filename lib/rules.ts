@@ -386,7 +386,6 @@ export const checkRules = (atlas: Atlas, head: string, { citations, problems, cl
     const f = atlas.content("rules.md");
     if (!(yield* exists(f))) { yield* remove(atlas.build("rules.json")); return null; }
     const text = yield* readText(f);
-    // Claim ids follow the site's renderMarkdown, which skips fenced blocks: invariants#<n>.
     let n = 0, fence = false;
     for (const [i, line] of text.split("\n").entries()) {
       if (/^\s*```/.test(line)) { fence = !fence; continue; }

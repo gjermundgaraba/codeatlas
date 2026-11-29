@@ -9,7 +9,7 @@
 //   content/rules.md               architecture rules, evaluated over facts/ (see rules.ts)
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { exists, listFiles, makeDirectory, readJSON, readJSONL, readText, renderWith, revReader, run, trackedFiles, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
+import { exists, listFiles, makeDirectory, readJSON, readJSONL, readText, renderUntilLinesLoaded, revReader, run, trackedFiles, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
 import { ROOT, hash16, overBudget } from "./util.ts";
 import { citationGroups, loadDiagrams, loadPages } from "./content.ts";
 import { checkRules } from "./rules.ts";
@@ -154,7 +154,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       if (x.code !== 0) problems.push(`model: likec4 export json failed: ${(x.stderr || x.stdout).slice(-600)}`);
       else {
         const exported = yield* readJSON(out);
-        const m = yield* renderWith(lines, (read) => { const found = { problems: [] as string[], warnings: [] as string[], claims: [] as Claim[] }; return { ...found, stats: checkModel(exported, tracked, read, found.problems, found.warnings, found.claims) }; });
+        const m = yield* renderUntilLinesLoaded(lines, (read) => { const found = { problems: [] as string[], warnings: [] as string[], claims: [] as Claim[] }; return { ...found, stats: checkModel(exported, tracked, read, found.problems, found.warnings, found.claims) }; });
         problems.push(...m.problems); warnings.push(...m.warnings); claims.push(...m.claims);
         modelStats = m.stats;
         for (const page of pages) for (const m of page.body.matchAll(/!\[[^\]]*\]\(model:([^)\s]+)\)/g)) if (!exported.views?.[m[1]]) problems.push(`${page.slug}: model:${m[1]} is not a view in content/model`);
