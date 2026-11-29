@@ -7,7 +7,7 @@
 // Each module becomes a component of the first container whose prefix matches it.
 import fs from "node:fs";
 import path from "node:path";
-import { readJSON, writeJSON, type Atlas, type AtlasConfig, type ComponentRule, type Container } from "../util.ts";
+import { GRAPH_BUDGET, readJSON, writeJSON, type Atlas, type AtlasConfig, type ComponentRule, type Container } from "../util.ts";
 import type { FileEdge, Files, ModuleEdge, Modules } from "../facts.ts";
 import { unitsModel, unitsSpec } from "./units-model.ts";
 
@@ -74,7 +74,7 @@ export function generateModel(atlas: Atlas) {
     const s = (names[k] ??= {});
     for (const n of e.names) if (n !== "*" && n !== "default") s[n] = (s[n] ?? 0) + 1;
   }
-  if (!fs.existsSync(views)) fs.writeFileSync(views, starterViews(cfg.containers, comp, pairs));
+  if (!fs.existsSync(views)) fs.writeFileSync(views, STARTER_VIEWS);
   const units = cfg.componentsFrom === "units" ? unitsModel(atlas, { owner, comp, files, q, ident }) : null;
   const unitsOn = units?.children ? units : null;
   const L = [
@@ -108,6 +108,7 @@ export function generateModel(atlas: Atlas) {
     L.push("  }");
   }
   let relations = 0;
+  const drawn: Record<string, number> = {};
   for (const [k, ps] of Object.entries(pairs).sort((a, b) => b[1].length - a[1].length)) {
     const [a, b] = k.split(" -> ");
     const extraTags = unitsOn ? unitsOn.importEdge(a, b) : [];
@@ -116,6 +117,7 @@ export function generateModel(atlas: Atlas) {
     relations++;
     L.push(`  system.${a} -> system.${b} '${q(top.join(", ") || "imports")}' {`);
     if (ps.length < 2) L.push("    #weak");
+    else drawn[k] = ps.length;
     for (const t of extraTags) L.push(`    #${t}`);
     L.push("    metadata {");
     L.push(`      source 'static'`);
@@ -123,8 +125,12 @@ export function generateModel(atlas: Atlas) {
     L.push("    }");
     L.push("  }");
   }
-  if (unitsOn) { L.push(...unitsOn.lines); relations += unitsOn.stats.relations; }
-  L.push("}", "");
+  if (unitsOn) {
+    L.push(...unitsOn.lines);
+    relations += unitsOn.stats.relations;
+    for (const r of unitsOn.areaRelations) drawn[`${r.from} -> ${r.to}`] = (drawn[`${r.from} -> ${r.to}`] ?? 0) + r.count;
+  }
+  L.push("}", "", "views {", ...componentViews(cfg.containers, comp, drawn), "}", "");
   fs.writeFileSync(path.join(dir, "components.generated.c4"), L.join("\n"));
   return { components: Object.keys(comp).length, relations, unmatched, units: units && (units.stats ?? { note: units.note }), generatedContainers: missing.map((c) => c.id), staleContainers: stale };
 }
@@ -241,29 +247,27 @@ ${containers.map((c) => containerBlock(c, inv, "    ")).join("\n")}
 `;
 }
 
-const VIEW_MAX = 12;
-
-function starterViews(containers: Container[], comp: Record<string, Comp>, pairs: Pairs) {
+function componentViews(containers: Container[], comp: Record<string, Comp>, drawn: Record<string, number>) {
   const views: string[] = [];
   for (const c of containers) {
     const ids = Object.values(comp).filter((x) => x.container === c.id).map((x) => x.id).sort();
-    if (ids.length <= VIEW_MAX) {
-      views.push(`  view ${c.id}Components of system.${c.id} {
-    title '${q(c.title)} components'
-    include *
-    exclude * -> * where tag is #weak
-  }`);
-      continue;
-    }
-    groupComponents(c.id, ids, pairs).forEach((g, i) => views.push(`  view ${c.id}Components${i + 1} {
-    title '${q(c.title)} components around ${q(g[0])}'
-    description '${i + 1} of the component groups of ${q(c.title)}; components that import each other are drawn together'
+    const groups = groupComponents(c.id, ids, drawn);
+    groups.forEach((g, i) => {
+      const [suffix, title, description] = groups.length > 1
+        ? [`${i + 1}`, `${q(c.title)} components around ${q(g[0])}`, `\n    description '${i + 1} of the component groups of ${q(c.title)}; components that import each other are drawn together'`]
+        : ["", `${q(c.title)} components`, ""];
+      views.push(`  view ${c.id}Components${suffix} {
+    title '${title}'${description}
     include ${g.map((id) => `system.${c.id}.${id}`).join(", ")}
     exclude * -> * where tag is #weak
-  }`));
+  }`);
+    });
   }
-  return `// Hand-owned views. One question per view, one C4 level per view, at most 20 elements and 30 relations
-// (\`atlas check\` fails a larger view).
+  return views;
+}
+
+const STARTER_VIEWS = `// Hand-owned views. Component views are generated into components.generated.c4; add views here for the
+// questions they don't answer.
 views {
   view context {
     title 'System context'
@@ -272,36 +276,30 @@ views {
   view containers {
     title 'Containers'
     include system, system.*, user
+    exclude * -> * where tag is #weak
   }
-${views.join("\n")}
 }
 `;
-}
 
-/** Splits a container's components into groups of at most VIEW_MAX, growing each group from the most
- *  connected component left along its heaviest import edges. */
-function groupComponents(cid: string, ids: string[], pairs: Pairs) {
-  const w = new Map<string, number>();
-  const bump = (a: string, b: string, n: number) => { w.set(`${a}\t${b}`, (w.get(`${a}\t${b}`) ?? 0) + n); w.set(`${b}\t${a}`, (w.get(`${b}\t${a}`) ?? 0) + n); };
-  for (const [k, ps] of Object.entries(pairs)) {
-    const [a, b] = k.split(" -> ").map((x) => x.split("."));
-    if (a![0] === cid && b![0] === cid && a!.length === 2 && b!.length === 2) bump(a![1], b![1], ps.length);
-  }
-  const weight = (x: string, group: string[]) => group.reduce((n, y) => n + (w.get(`${x}\t${y}`) ?? 0), 0);
-  const left = new Set(ids), groups: string[][] = [], loose: string[] = [];
+function groupComponents(cid: string, ids: string[], drawn: Record<string, number>) {
+  const w = (x: string, y: string) => drawn[`${cid}.${x} -> ${cid}.${y}`] ?? 0;
+  const weight = (x: string, group: string[]) => group.reduce((n, y) => n + w(x, y) + w(y, x), 0);
+  const edges = (x: string, group: string[]) => group.reduce((n, y) => n + Number(w(x, y) > 0) + Number(w(y, x) > 0), 0);
+  const left = new Set(ids), groups: string[][] = [];
   while (left.size) {
     const seed = [...left].sort((a, b) => weight(b, ids) - weight(a, ids) || a.localeCompare(b))[0];
     const g = [seed];
+    let e = 0;
     left.delete(seed);
-    while (g.length < VIEW_MAX) {
-      const next = [...left].map((x): [string, number] => [x, weight(x, g)]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+    while (g.length < GRAPH_BUDGET.nodes) {
+      const room = GRAPH_BUDGET.edgesPerNode * (g.length + 1) - e;
+      const next = [...left].map((x): [string, number, number] => [x, weight(x, g), edges(x, g)]).filter(([, n, de]) => n > 0 && de <= room).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
       if (!next) break;
       g.push(next[0]);
+      e += next[2];
       left.delete(next[0]);
     }
     if (g.length > 1) groups.push(g);
-    else loose.push(seed);
   }
-  for (let i = 0; i < loose.length; i += VIEW_MAX) groups.push(loose.slice(i, i + VIEW_MAX));
   return groups;
 }

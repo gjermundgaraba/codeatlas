@@ -55,8 +55,12 @@ test("reflexion warnings fold into one count line", () => {
   assert.match(f.atlas("check", "--warnings").out, /warning: reflexion divergence \(container\): system\.api -> system\.store/);
 });
 
-test("renaming a container in atlas.json keeps the model valid", () => {
-  setConfig((c) => (c.model.containers.find((x) => x.id === "store").id = "backend"));
+test("renaming a container and component in atlas.json keeps the model valid", () => {
+  const original = f.read("atlas.json");
+  setConfig((c) => {
+    c.model.containers.find((x) => x.id === "store").id = "backend";
+    c.model.components = [{ container: "backend", id: "orders", title: "Orders", paths: ["^packages/store/src/"] }];
+  });
   const a = f.atlas("analyze");
   assert.match(a.out, /containers backend are in atlas.json but not in the hand-owned/);
   assert.match(a.out, /containers store are declared in the hand-owned .c4 files but not in atlas.json/);
@@ -64,7 +68,7 @@ test("renaming a container in atlas.json keeps the model valid", () => {
   const c = f.atlas("check");
   assert.equal(c.code, 0, c.out);
   assert.match(c.out, /system\.api -> system\.backend|1 divergence \(container\)/);
-  setConfig((c) => (c.model.containers.find((x) => x.id === "backend").id = "store"));
+  f.write("atlas.json", original);
   assert.equal(f.atlas("analyze").code, 0);
 });
 
@@ -153,4 +157,23 @@ export function batchOrder(body: string) { return [auditOrder(), handleRequest(b
   assert.ok(scopes.includes(`${server}#handleRequest`), scopes.join("\n"));
   assert.ok(scopes.includes("packages/store/src/orders.ts#saveOrder"), scopes.join("\n"));
   assert.equal(new Set(scopes).size, scopes.length, scopes.join("\n"));
+});
+
+test("the component views analyze writes stay within the view budget for a densely coupled container", () => {
+  const mods = [0, 1, 2, 3, 4, 5, 6, 7];
+  for (const i of mods) for (const file of ["a", "b"]) {
+    const imports = mods.filter((j) => j !== i).map((j) => `import { ${file}${j} } from "../m${j}/${file}.js";`).join("\n");
+    fs.mkdirSync(path.join(f.repo, `packages/hub/src/m${i}`), { recursive: true });
+    fs.writeFileSync(path.join(f.repo, `packages/hub/src/m${i}/${file}.ts`), `${imports}\nexport const ${file}${i} = [${mods.filter((j) => j !== i).map((j) => `${file}${j}`).join(", ")}];\n`);
+  }
+  f.git("add", ".");
+  f.git("commit", "-qm", "hub");
+  setConfig((c) => {
+    c.model.containers.push({ id: "hub", title: "packages/hub", paths: ["packages/hub/"] });
+    c.model.components = mods.map((i) => ({ container: "hub", id: `m${i}`, title: `m${i}`, paths: [`^packages/hub/src/m${i}/`] }));
+  });
+  const a = f.atlas("analyze");
+  assert.equal(a.code, 0, a.out);
+  const c = f.atlas("check");
+  assert.equal(c.code, 0, c.out);
 });

@@ -4,13 +4,13 @@
 // and `standalonePage` inlines the assets into one file for CI artifacts and PR links.
 import fs from "node:fs";
 import path from "node:path";
-import { CITE_RE, ROOT, esc, linker, readJSON, revReader, type Atlas, type CitedMap } from "./util.ts";
+import { CITE_RE, GRAPH_BUDGET, ROOT, esc, linker, readJSON, revReader, type Atlas, type CitedMap } from "./util.ts";
 import type { Change } from "./diff.ts";
 
 type Rev = "base" | "head";
 interface Story { intent?: string; callouts?: { text: string }[]; chapters?: { title: string; text?: string; files?: string[] }[] }
 
-const MAX_NODES = 20, MAX_EDGES = 30, MAX_HUNK_LINES = 240;
+const MAX_HUNK_LINES = 240;
 
 export function changePage(atlas: Atlas, r: Change) {
   const ev: CitedMap = {};
@@ -36,20 +36,21 @@ export function changePage(atlas: Atlas, r: Change) {
 
   // --- Architecture delta -------------------------------------------------------------------------
   const touched = r.components.filter((c) => !c.id.startsWith("("));
-  const shown = [...touched.map((c) => c.id), ...r.neighbors].slice(0, MAX_NODES);
+  const moved = [...r.edgesAdded, ...r.edgesRemoved].flatMap((e) => [e.from, e.to]);
+  const shown = [...new Set([...touched.map((c) => c.id), ...r.neighbors.filter((x) => moved.includes(x))])].slice(0, GRAPH_BUDGET.nodes);
   const inView = new Set(shown);
+  const budget = GRAPH_BUDGET.edgesPerNode * shown.length;
   const edges: { from: string; to: string; label: string; highlight?: boolean; dashed?: boolean; k: string }[] = [];
   for (const e of r.edgesAdded) if (inView.has(e.from) && inView.has(e.to)) edges.push({ from: e.from, to: e.to, label: `new: ${e.count > 1 ? `${e.count} imports` : "imports"}`, highlight: true, k: evKey("head", e.file, e.line) });
   for (const e of r.edgesRemoved) if (inView.has(e.from) && inView.has(e.to)) edges.push({ from: e.from, to: e.to, label: "removed", dashed: true, k: evKey("base", e.file, e.line) });
-  const delta = new Set(edges.map((e) => `${e.from} -> ${e.to}`));
-  for (const e of r.context ?? []) if (edges.length < MAX_EDGES && inView.has(e.from) && inView.has(e.to) && !delta.has(`${e.from} -> ${e.to}`)) edges.push({ from: e.from, to: e.to, label: "imports", k: evKey("head", e.file, e.line) });
+  for (const e of [...(r.context ?? [])].sort((a, b) => b.count - a.count)) if (edges.length < budget && inView.has(e.from) && inView.has(e.to)) edges.push({ from: e.from, to: e.to, label: "imports", k: evKey("head", e.file, e.line) });
   const comp = new Map<string, (typeof r.components)[number]>(r.components.map((c) => [c.id, c]));
   const nodes = shown.map((id) => { const c = comp.get(id); return { id, label: short(id), sub: c ? `${c.change === "edited" ? "" : c.change + " · "}+${c.added} −${c.removed}, ${n(c.files, "file")}` : "unchanged", highlight: !!c }; });
   const title = r.edgesAdded.length || r.edgesRemoved.length
     ? `This change ${[r.edgesAdded.length && `adds ${n(r.edgesAdded.length, "dependency")}`, r.edgesRemoved.length && `removes ${r.edgesRemoved.length}`].filter(Boolean).join(" and ")} between components, across ${n(touched.length, "touched component")}`
     : `This change stays inside the existing dependencies of ${n(touched.length, "component")}`;
   const diagram = nodes.length && edges.length
-    ? `<figure class="diagram"><p class="dg-title">${esc(title)}</p><script type="application/json">${JSON.stringify({ title, kind: "flow", nodes, edges: edges.slice(0, MAX_EDGES) }).replace(/</g, "\\u003c")}</script><figcaption class="ui-caption">Blue boxes changed; gray boxes are their unchanged neighbors. Blue arrows are dependencies the change adds, dashed arrows ones it removes. Select an arrow for the import behind it.</figcaption></figure>`
+    ? `<figure class="diagram"><p class="dg-title">${esc(title)}</p><script type="application/json">${JSON.stringify({ title, kind: "flow", nodes, edges: edges.slice(0, budget) }).replace(/</g, "\\u003c")}</script><figcaption class="ui-caption">Blue boxes changed; gray boxes are unchanged components on a dependency the change adds or removes. Blue arrows are dependencies the change adds, dashed arrows ones it removes. Select an arrow for the import behind it.</figcaption></figure>`
     : `<p class="dg-title">${esc(title)}</p><div class="chips">${touched.map((c) => `<span class="ui-chip">${esc(short(c.id))} +${c.added} −${c.removed}</span>`).join(" ")}</div>`;
 
   // --- Blast radius ---------------------------------------------------------------------------------

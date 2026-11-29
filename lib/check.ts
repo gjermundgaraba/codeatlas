@@ -10,7 +10,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, hash16, listFiles, readJSON, readJSONL, revReader, trackedFiles, writeJSONL, type Atlas, type Lines } from "./util.ts";
+import { ROOT, hash16, listFiles, overBudget, readJSON, readJSONL, revReader, trackedFiles, writeJSONL, type Atlas, type Lines } from "./util.ts";
 import { citationGroups, parseDiagram, parsePage } from "./content.ts";
 import { checkRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./explore.ts";
@@ -239,13 +239,10 @@ function checkModel(model: any, tracked: Set<string>, lines: Lines, problems: st
     }
     claims.push({ id: `model/${kind}/${label}`, key: hash16(`model\n${kind}\n${label}`), kind: "model", page: "model", claim: `${item.title ?? label}${item.description ? ": " + (item.description.txt ?? item.description) : ""}`, source, evidenceText: evidence, evidence: evs });
   }
-  // View budget: a structural view past ~20 boxes or ~30 arrows is unreadable at page width.
   for (const v of Object.values<any>(model.views ?? {})) {
     if (!v.sourcePath) continue;
-    const n = (v.nodes ?? []).length, e = (v.edges ?? []).length;
-    if (n > VIEW_BUDGET.nodes || e > VIEW_BUDGET.edges) problems.push(`model view ${v.id}: ${n} elements and ${e} relations; keep a view to ${VIEW_BUDGET.nodes} elements and ${VIEW_BUDGET.edges} relations (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
+    const over = overBudget(v._type, (v.nodes ?? []).length, (v.edges ?? []).length);
+    if (over) problems.push(`model view ${v.id}: ${over} (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
   }
   return { items: items.length, sources, paths };
 }
-
-export const VIEW_BUDGET = { nodes: 20, edges: 30 };

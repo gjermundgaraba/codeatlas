@@ -59,10 +59,13 @@ test("pages draw diagrams and model views inline instead of linking them", () =>
   assert.ok(fs.existsSync(path.join(f.dir, "build/site/assets/likec4-views.js")));
 });
 
-test("a model view over the size budget fails check", () => {
-  const extra = Array.from({ length: 21 }, (_, i) => `  ext${i} = person 'Person ${i}' {\n    metadata {\n      source 'docs'\n      evidence 'README.md'\n    }\n  }`).join("\n");
-  f.write("content/model/crowd.c4", `model {\n${extra}\n}\nviews {\n  view crowd {\n    include *\n  }\n}\n`);
-  assert.match(f.atlas("check").out, /model view crowd: 2[0-9] elements and 0 relations; keep a view to 20 elements/);
+test("a model view with more than 2 relations per element fails check", () => {
+  const meta = "    metadata {\n      source 'docs'\n      evidence 'README.md'\n    }";
+  const people = [0, 1, 2, 3].map((i) => `  p${i} = person 'Person ${i}' {\n${meta}\n  }`);
+  const pairs = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3], [1, 0], [2, 0], [3, 0]];
+  const rels = pairs.map(([a, b]) => `  p${a} -> p${b} 'talks to' {\n${meta}\n  }`);
+  f.write("content/model/crowd.c4", `model {\n${[...people, ...rels].join("\n")}\n}\nviews {\n  view crowd {\n    include p0, p1, p2, p3\n  }\n}\n`);
+  assert.match(f.atlas("check").out, /model view crowd: 4 nodes and 9 edges/);
   fs.rmSync(path.join(f.dir, "content/model/crowd.c4"));
 });
 

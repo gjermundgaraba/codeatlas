@@ -12,7 +12,7 @@
 //   content/evals/<name>.json       Eval tables: {title, columns, rows, notes}.
 import fs from "node:fs";
 import path from "node:path";
-import { CITE_RE, type Atlas } from "./util.ts";
+import { CITE_RE, overBudget, type Atlas } from "./util.ts";
 
 const KINDS = ["overview", "guide", "wiki", "flow", "decision", "eval", "agents", "note"];
 
@@ -70,7 +70,6 @@ function defaultGroup(kind: string): string | undefined {
  *      "edges": [{ "from", "to", "label", "evidence": "path#La-Lb", "highlight"?, "dashed"? }] }
  *  Every edge needs a label and evidence; `atlas check` verifies each evidence range like a citation.
  *  Sequence edges are messages in order; flow nodes are laid out in layers along the edges. */
-export const DIAGRAM_BUDGET = { nodes: 20, edges: 30, lanes: 8 };
 export interface DiagramRef { where: string; path: string; start: number; end: number; text: string }
 export function parseDiagram(file: string): { name: string; spec?: any; errors: string[]; refs: DiagramRef[] } {
   const name = path.basename(file, ".json");
@@ -83,8 +82,8 @@ export function parseDiagram(file: string): { name: string; spec?: any; errors: 
   const ids = new Set();
   for (const n of nodes) { if (!n.id || !n.label) errors.push(`node ${JSON.stringify(n.id ?? n)} needs an id and a label`); if (ids.has(n.id)) errors.push(`node ${n.id} is listed twice`); ids.add(n.id); }
   if (!edges.length) errors.push("has no edges; a diagram without arrows is a list");
-  const max = d.kind === "sequence" ? DIAGRAM_BUDGET.lanes : DIAGRAM_BUDGET.nodes;
-  if (nodes.length > max || edges.length > DIAGRAM_BUDGET.edges) errors.push(`${nodes.length} nodes and ${edges.length} edges; keep a ${d.kind ?? "flow"} diagram to ${max} nodes and ${DIAGRAM_BUDGET.edges} edges, or split it`);
+  const over = overBudget(d.kind ?? "flow", nodes.length, edges.length);
+  if (over) errors.push(`${over}, or split it`);
   const refs: DiagramRef[] = [];
   const ref = (where: string, ev: unknown, text: string) => {
     const m = String(ev ?? "").match(/^(.+?)#L(\d+)(?:-L(\d+))?$/);
