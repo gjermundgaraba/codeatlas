@@ -1,36 +1,15 @@
-// facts/calls.json holds:
-//   scopes   code regions a flow can enter: top-level declarations (ids as in graph.json), class members
-//            (`path#Class.member`), local functions (`path#Outer.inner`) and object-literal members
-//            (`path#Layer.accept`). The tracer visits `inline` scopes with their parent.
-//   sites    hops a flow can take or stop at:
-//              call      a call or value reference to an in-repo scope
-//              service   `svc.m` where `svc` came from `yield* Service` (or a parameter typed with it); `impls`
-//                        maps it to the layer code that implements `m`
-//              dynamic   a call with runtime dispatch, with candidate scopes in `ifaceImpls`: a method of an interface
-//                        or of a parameter, a call to a function parameter (member `()`), or a client call on a
-//                        contract (an in-repo declaration a library builds both the client and its handlers from)
-//              sql       detected SQL, with the tables it reads and writes, and `from` for the table a SELECT
-//                        reads rows from (not one it only joins)
-//              external  a call into an outside system, such as a client method or global fetch
-//              register  a call that hands in-repo functions to such a client (`chat.onMessage(handler)`): a
-//                        callback. `bind` identifies the client binding so the tracer can match it to later calls.
-//            `cond` describes a detected branch or error handler enclosing the site.
-//   impls    service id -> member -> implementing scopes
-//   ifaceImpls  dispatch key (`path#Name` for an interface, type alias or class, `param:<function>#<index>`, or
-//               `contract:<declaration>`) -> member
-//               -> candidate scopes
-//   entries  Effect entries with call spans, plus Python entries such as routes and console scripts
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import type ts from "typescript";
 import { readText, remove, run, writeText } from "../io.ts";
 import { ROOT } from "../util.ts";
-import type { Calls, Cond, Scope, Site, Units } from "../facts.ts";
+import { FUNCTION_PARAMETER_MEMBER, type Calls, type Cond, type Scope, type Site, type Units } from "../facts.ts";
 import type { TsContext } from "./ts.ts";
 
 type Binding = { service: string; client?: undefined; imported?: undefined; key?: undefined; store?: undefined; made?: undefined } | { client: string; key: string; store?: boolean; service?: undefined; imported?: undefined; made?: undefined } | { imported: string; service?: undefined; client?: undefined; key?: undefined; store?: undefined; made?: undefined } | { made: string; service?: undefined; client?: undefined; imported?: undefined; key?: undefined; store?: undefined }
   | { contract: string; library: string; service?: undefined; client?: undefined; imported?: undefined; key?: undefined; store?: undefined; made?: undefined };
 
+const CONTRACT_DISPATCH_PREFIX = "contract:";
 const FRAMEWORK = /^(effect|@effect\/|node:|react$|react-dom|@types\/|tslib$)/;
 const STORE = /sql|\bdb\b|database|redis|\bkv\b|mongo|prisma|drizzle|knex|kysely|postgres|\bpg\b|mysql|sqlite|dynamo|firestore|storage|cache/i;
 const CLIENT_TYPE = /(Client|Adapter|Harness|Runtime|Api|API|Sdk|SDK|Connection|Pool|Session|Conversation|Bus|Queue|Broker|Bot|Server|Socket|Transport|Store|Database|Db|Cache|Octokit|Agent)$/;
@@ -135,7 +114,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
       let s = x && ts.isIdentifier(x) ? sym(x) : undefined;
       if (s && s.flags & ts.SymbolFlags.Alias) { try { s = checker.getAliasedSymbol(s); } catch { continue; } }
       const t = symbolTarget(s);
-      if (t && !services.has(t) && !layerIds.has(t)) return { contract: `contract:${t}` };
+      if (t && !services.has(t) && !layerIds.has(t)) return { contract: `${CONTRACT_DISPATCH_PREFIX}${t}` };
     }
     return null;
   };
@@ -418,13 +397,13 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
         if (tcall) (n.arguments ?? []).forEach((a: any, i: number) => {
           a = unwrap(a);
           const fnArg = ts.isIdentifier(a) || ts.isPropertyAccessExpression(a) ? scopeTarget(ts.isIdentifier(a) ? a : a.name) : null;
-          if (fnArg && scopes[fnArg]?.fn) ((ifaceImpls[`param:${tcall}#${i}`] ??= {})["()"] ??= []).push(fnArg);
+          if (fnArg && scopes[fnArg]?.fn) ((ifaceImpls[`param:${tcall}#${i}`] ??= {})[FUNCTION_PARAMETER_MEMBER] ??= []).push(fnArg);
           if (!ts.isObjectLiteralExpression(a)) return;
           for (const p of a.properties) if (scopeOfNode.has(p) && nameOf(p.name)) (((ifaceImpls[`param:${tcall}#${i}`] ??= {})[nameOf(p.name)!] ??= [])).push(scopeOfNode.get(p)!);
         });
         if (ts.isIdentifier(callee)) {
           const t = scopeTarget(callee);
-          const pm = t ? null : paramMember(callee, "()");
+          const pm = t ? null : paramMember(callee, FUNCTION_PARAMETER_MEMBER);
           if (t) add(callee, owner, scopeNode, { via: "call", to: t, text: callee.text });
           else if (pm) add(callee, owner, scopeNode, { via: "dynamic", ...pm, text: callee.text });
           else if (callee.text === "fetch" && !sym(callee)?.declarations?.length) add(n, owner, scopeNode, { via: "external", system: "fetch (HTTP)", text: "fetch(" });
@@ -438,10 +417,12 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
           const pm = !t && !iface && !b && member ? paramMember(root, member) : null;
           const made = !t && b?.made && member && scopes[`${b.made}.${member}`] ? `${b.made}.${member}` : null;
           const contract = !t && b && "contract" in b && member ? b : null;
-          const contractDecl = contract ? scopes[contract.contract.slice(9)] : null;
           if (t) add(callee, owner, scopeNode, { via: "call", to: t, text: chain });
-          else if (contract) add(callee, owner, scopeNode, { via: "dynamic", iface: `${contractDecl?.name ?? contract.contract.slice(9)} (served through ${contract.library})`, ifaceKey: contract.contract, member: member!, decl: contractDecl ? `${contractDecl.file}:${contractDecl.start}` : "", text: chain });
-          else if (made) add(callee, owner, scopeNode, { via: "call", to: made, text: chain });
+          else if (contract) {
+            const contractId = contract.contract.slice(CONTRACT_DISPATCH_PREFIX.length);
+            const contractDecl = scopes[contractId];
+            add(callee, owner, scopeNode, { via: "dynamic", iface: `${contractDecl?.name ?? contractId} (served through ${contract.library})`, ifaceKey: contract.contract, member: member!, decl: contractDecl ? `${contractDecl.file}:${contractDecl.start}` : "", text: chain });
+          } else if (made) add(callee, owner, scopeNode, { via: "call", to: made, text: chain });
           else if (pm) add(callee, owner, scopeNode, { via: "dynamic", ...pm, text: chain });
           else if (b?.service && (member || iface?.service)) add(callee, owner, scopeNode, { via: "service", service: b.service, member: member ?? callee.name.text, text: chain });
           else if (iface?.service) add(callee, owner, scopeNode, { via: "service", service: iface.service, member: callee.name.text, text: chain });
@@ -483,9 +464,12 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
   });
   for (const m of Object.values(impls)) for (const [k, v] of Object.entries(m)) m[k] = [...new Set(v.map((x) => (typeof x === "string" ? x : x.node ? scopeOfNode.get(x.node) : scopeTarget(ts.isPropertyAccessExpression(x.callee) ? x.callee.name : x.callee))).filter((x): x is string => !!x))];
   for (const m of Object.values(ifaceImpls)) for (const k of Object.keys(m)) m[k] = [...new Set(m[k])];
-  for (let i = sites.length - 1; i >= 0; i--) { const s = sites[i]; if (/^(param|contract):/.test(s.ifaceKey ?? "") && !ifaceImpls[s.ifaceKey!]?.[s.member!]) sites.splice(i, 1); }
+  for (let i = sites.length - 1; i >= 0; i--) {
+    const { ifaceKey, member } = sites[i];
+    if ((ifaceKey?.startsWith("param:") || ifaceKey?.startsWith(CONTRACT_DISPATCH_PREFIX)) && !ifaceImpls[ifaceKey]?.[member!]) sites.splice(i, 1);
+  }
   const called = new Set(sites.map((s) => s.ifaceKey));
-  for (const k of Object.keys(ifaceImpls)) if (k.startsWith("contract:") && !called.has(k)) delete ifaceImpls[k];
+  for (const k of Object.keys(ifaceImpls)) if (k.startsWith(CONTRACT_DISPATCH_PREFIX) && !called.has(k)) delete ifaceImpls[k];
   return { scopes, sites, impls, ifaceImpls, entries };
 }
 

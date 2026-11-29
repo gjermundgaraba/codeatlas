@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import { exists, loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
 import { AtlasError, fail } from "./util.ts";
 import type { Calls, Cond, Entry, Files, Scope, Site, Units } from "./facts.ts";
-import { providers as providersOf } from "./facts.ts";
+import { FUNCTION_PARAMETER_MEMBER, providers as providersOf } from "./facts.ts";
 
 interface Reader { e: Entry; at: string; hops: number }
 interface Stop { kind: string; site: Site; system?: string; note?: string; tables?: { writes: string[]; reads: string[] }; table?: string; readers?: Reader[] }
@@ -145,7 +145,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
         const named = cand.filter((t) => leadsToVia.has(t));
         const near = cand.length > 1 && !named.length ? nearest(cand, node) : null;
         const go = near ? [near.id] : cand.length > 1 ? named : cand;
-        node.stops.push({ kind: "dynamic", site: s, note: `\`${s.text}\` calls ${s.iface}${s.member === "()" ? "" : `.${s.member}`} (declared at ${s.decl}), which is bound at runtime; ${!cand.length ? "nothing in the repository is bound to it" : cand.length === 1 ? `the only candidate in the repository, ${shortId(cand[0])}, is followed` : `${cand.length} candidates (${cand.slice(0, 4).map(shortId).join(", ")}); followed: ${go.map(shortId).join(", ")}, ${!near ? "named with --via" : near.passed ? "passed in by the code on this path" : "nearest the code this flow has run; name another with --via"}`}` });
+        node.stops.push({ kind: "dynamic", site: s, note: `\`${s.text}\` calls ${s.iface}${s.member === FUNCTION_PARAMETER_MEMBER ? "" : `.${s.member}`} (declared at ${s.decl}), which is bound at runtime; ${!cand.length ? "nothing in the repository is bound to it" : cand.length === 1 ? `the only candidate in the repository, ${shortId(cand[0])}, is followed` : `${cand.length} candidates (${cand.slice(0, 4).map(shortId).join(", ")}); followed: ${go.map(shortId).join(", ")}, ${!near ? "named with --via" : near.passed ? "passed in by the code on this path" : "nearest the code this flow has run; name another with --via"}`}` });
         for (const t of go) follow(t, cand.length > 1 ? { ...s, cond: { kind: "dynamic", test: s.text, line: s.line } } : s, { kind: "dynamic", iface: s.iface!, member: s.member!, candidates: cand.length });
       } else if (s.via === "register") node.stops.push({ kind: "register", system: s.system, site: s, note: `\`${s.text}\` hands ${s.handlers!.map(shortId).join(", ")} to ${s.system}, which calls it later` });
     }

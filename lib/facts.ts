@@ -44,6 +44,7 @@ export interface Units { framework: string; services: Service[]; layers: Layer[]
 
 export interface Cond { kind: string; test?: string; line: number }
 export interface Scope { id: string; file: string; name: string; start: number; end: number; kind: string; parent?: string; fn?: true; inline?: boolean; callable?: boolean; implements?: string }
+export const FUNCTION_PARAMETER_MEMBER = "()";
 export interface Site {
   scope: string; file: string; line: number; end: number; text: string; via: string; cond?: Cond;
   to?: string; ref?: boolean; service?: string; member?: string; system?: string; bind?: string; store?: boolean;
