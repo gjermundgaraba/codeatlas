@@ -1,4 +1,3 @@
-"""Run with: python3 -m unittest discover -s scripts -v."""
 import os
 from pathlib import Path
 import stat
