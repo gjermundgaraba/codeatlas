@@ -26,19 +26,19 @@ export function reflexionPage(r: Reflexion, evidencePayload: (ev: CitedMap, p: s
   const sections = ["container", "component"].map((level) => {
     const rows = r.levels[level];
     const nodes = [...new Set(rows.flatMap((x) => [x.from, x.to]))].map((id) => ({ id, label: short(id), title: rows.find((x) => x.from === id)?.fromTitle ?? rows.find((x) => x.to === id)?.toTitle ?? id }));
-    data[level] = { nodes, arrows: rows.map((x, n) => ({ from: x.from, to: x.to, cls: x.class, total: x.total, weak: !!(x.weak && x.total), row: `rx-${level}-${n}` })) };
+    data[level] = { level, nodes, arrows: rows.map((x, n) => ({ from: x.from, to: x.to, cls: x.class, total: x.total, weak: !!(x.weak && x.total), row: `rx-${level}-${n}` })) };
     const c = r.counts[level];
     return `<h2>${level === "container" ? "Containers" : "Components"}</h2><p class="ui-muted">${c.convergence} convergences, ${c.divergence} divergences, ${c.absence} absences${c.weak ? `; ${c.weak} weak (only type-only evidence from one file pair)` : ""}.</p>
-<div class="rx-view" data-level="${level}"><svg role="img" aria-label="Reflexion arrows between ${level}s"></svg></div>
+<div class="rx-view" data-level="${level}"></div>
 <table class="rx-table" id="rx-table-${level}"><thead><tr><th>Class</th><th>Arrow</th><th>Declared</th><th>Evidence</th></tr></thead><tbody>${rows.map(rowHtml).join("")}</tbody></table>`;
   });
   const body = `<link rel="stylesheet" href="assets/reflexion.css"><article class="prose" style="max-width:none"><h1>Reflexion: declared vs actual dependencies</h1>
 <p style="max-width:76ch">The declared architecture is the hand-owned relations in <code>content/model/*.c4</code>; the generated relations are what the code has, so they are not declarations. Files map to containers and components by the <code>model</code> rules in <code>atlas.json</code>. Each arrow is a <b class="rx-c convergence">convergence</b> (declared and in the code), a <b class="rx-c divergence">divergence</b> (in the code, not declared) or an <b class="rx-c absence">absence</b> (declared, not in the code). Evidence is file imports, declaration references and, for Effect code, services: code that yields a service depends on the layer that provides it. A relation declared between parents allows the arrows below it. Open any row for the lines behind it; <code>atlas reflexion</code> prints the same.</p>
 <div class="stats"><div class="stat"><div class="v">${r.declared}</div><div class="l">declared relations checked</div></div><div class="stat"><div class="v">${r.unchecked.length}</div><div class="l">declared, not checkable</div></div>${["convergence", "divergence", "absence"].map((k) => `<div class="stat"><div class="v rx-c ${k}">${r.counts.component![k]}</div><div class="l">component ${k}s</div></div>`).join("")}</div>
-<div class="filter rx-controls"><label><input type="checkbox" data-cls="convergence" checked> convergences</label><label><input type="checkbox" data-cls="divergence" checked> divergences</label><label><input type="checkbox" data-cls="absence" checked> absences</label><label><input type="checkbox" data-weak checked> weak arrows</label><input type="search" placeholder="Filter arrows" data-rx-filter aria-label="Filter arrows"></div>
+<div data-mount="rx-filter"></div>
 ${sections.join("")}
 ${r.unchecked.length ? `<h2>Declared but not checkable</h2><p class="ui-muted" style="max-width:76ch">One end is neither mapped to code nor bound to an external package or service. Bind it in <code>atlas.json</code> under <code>reflexion.bind</code> to check it.</p><ul>${r.unchecked.map((u) => `<li><code>${esc(short(u.from))} → ${esc(short(u.to))}</code> '${esc(u.title)}'</li>`).join("")}</ul>` : ""}
 <p class="ui-caption">Weak edges ${r.weakRule === "allow" ? "count as present, and weak divergences do not warn" : "warn like any other divergence"}. ${r.strict.length ? `atlas check fails on: ${r.strict.join(", ")}.` : "atlas check reports divergences and absences as warnings."}</p></article>
-<script type="application/json" id="rx-data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script><script src="assets/reflexion.js" defer></script>`;
+<script type="application/json" id="rx-data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
   return { body, ev };
 }

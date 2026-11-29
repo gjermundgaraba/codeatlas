@@ -4,6 +4,8 @@ import * as Layer from "effect/Layer";
 import { BadgeToggle, MenuToggle, savedTheme, TableFilter, ThemeSwitch } from "./Chrome.ts";
 import { CitePopover } from "./CitePopover.ts";
 import { Diagram, type DiagramSpec } from "./Diagram.ts";
+import { ReflexionFilter, ReflexionView, type ReflexionLevel } from "./Reflexion.ts";
+import { Walkthrough, type WalkthroughSpec } from "./Walkthrough.ts";
 import { evidence, readIsland, type Cited } from "./evidence.ts";
 
 Object.assign(evidence, readIsland<Record<string, Cited>>(document.getElementById("ev")));
@@ -24,6 +26,9 @@ Effect.runFork(Layer.launch(Layer.mergeAll(
   ...each('[data-mount="menu"]').map((el) => BrowserHost.mount(MenuToggle, {}, el)),
   ...each('[data-mount="badges"]').map((el) => BrowserHost.mount(BadgeToggle, {}, el)),
   ...each('[data-mount="filter"]').map((el) => BrowserHost.mount(TableFilter, { table: el.dataset.table ?? "", placeholder: el.dataset.placeholder ?? "" }, el)),
+  ...each('[data-mount="walkthrough"]').map((el) => BrowserHost.mount(Walkthrough, readIsland<WalkthroughSpec>(document.getElementById("wt-data"))!, el)),
+  ...each('[data-mount="rx-filter"]').map((el) => BrowserHost.mount(ReflexionFilter, {}, el)),
+  ...each(".rx-view").map((el) => BrowserHost.mount(ReflexionView, readIsland<Record<string, ReflexionLevel>>(document.getElementById("rx-data"))![el.dataset.level!], el)),
   ...each("figure.diagram").map((fig) => {
     const host = fig.insertBefore(document.createElement("div"), fig.querySelector("figcaption"));
     return BrowserHost.mount(Diagram, readIsland<DiagramSpec>(fig.querySelector('script[type="application/json"]'))!, host);

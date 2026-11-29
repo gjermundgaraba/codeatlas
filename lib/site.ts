@@ -262,15 +262,15 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
       const a = node.lines[0][0], b = node.lines.at(-1)![1] ?? a;
       return { ref: `${node.path}:${a}${b !== a ? `-${b}` : ""}`, code, gh: link.file(node.path, a, b) };
     };
-    const bound = (n: WtNode) => (n.boundary ? { boundary: { kind: n.boundary.kind, note: inline(n.boundary.note) } } : {});
-    const steps = s.steps.map((st) => ({ id: st.id, label: st.label, sub: st.sub ?? "", ...snippet(st), text: inline(st.text), out: st.out ?? "", ...bound(st), branches: (st.branches ?? []).map((b) => ({ id: b.id, label: b.label, sub: b.sub ?? "", ...snippet(b), text: inline(b.text), ...bound(b) })) }));
+    const node = (n: WtNode) => ({ id: n.id, label: n.label, sub: n.sub ?? "", ...snippet(n), text: n.text, ...(n.boundary ? { boundary: n.boundary } : {}) });
+    const steps = s.steps.map((st) => ({ ...node(st), out: st.out ?? "", branches: (st.branches ?? []).map(node) }));
     const count = steps.length + steps.reduce((n, st) => n + st.branches.length, 0);
-    const data = { steps, quiz: (s.quiz ?? []).map((q) => ({ q: inline(q.q), options: q.options.map(inline), answer: q.answer, why: inline(q.why), node: q.node })), default: s.default ?? steps[0].id };
+    const data = { title: s.title, omits: s.omits ?? "", default: s.default ?? steps[0].id, steps, quiz: (s.quiz ?? []).map(({ q, options, answer, why, node }) => ({ q, options, answer, why, node })) };
     const audited = claims.filter((c) => c.page === `walkthrough/${w.id}` && c.audit);
     let body = tpl;
-    for (const [k, v] of Object.entries({ TITLE: esc(s.title), SUB: inline(s.sub), BACKGROUND: (s.background ?? []).map(([t, d]) => `<li><span class="term">${inline(t)}</span> ${inline(d)}</li>`).join(""), INTUITION: (s.intuition ?? []).map((p) => `<p class="prose">${inline(p)}</p>`).join(""), OMITS: inline(s.omits), SHA: short, REPO: esc(atlas.config.name), COUNT: String(count), AUDIT: audited.length ? ` A verifier audited ${audited.length}: ${audited.filter((c) => c.audit!.verdict === "confirmed").length} confirmed.` : "" })) body = body.split(`%%${k}%%`).join(v);
+    for (const [k, v] of Object.entries({ TITLE: esc(s.title), SUB: inline(s.sub), BACKGROUND: (s.background ?? []).map(([t, d]) => `<li><span class="term">${inline(t)}</span> ${inline(d)}</li>`).join(""), INTUITION: (s.intuition ?? []).map((p) => `<p class="prose">${inline(p)}</p>`).join(""), SHA: short, REPO: esc(atlas.config.name), COUNT: String(count), AUDIT: audited.length ? ` A verifier audited ${audited.length}: ${audited.filter((c) => c.audit!.verdict === "confirmed").length} confirmed.` : "" })) body = body.split(`%%${k}%%`).join(v);
     const rel = `walkthroughs/${w.id}.html`;
-    write(rel, shell(rel, rel, s.label ?? s.title, `<link rel="stylesheet" href="../assets/walkthrough.css"><div class="wt">${body}</div><script type="application/json" id="wt-data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script><script src="../assets/walkthrough.js" defer></script>`));
+    write(rel, shell(rel, rel, s.label ?? s.title, `<link rel="stylesheet" href="../assets/walkthrough.css"><div class="wt">${body}</div><script type="application/json" id="wt-data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`));
   }
 
   // --- Views ---------------------------------------------------------------------------------
@@ -410,20 +410,5 @@ const WALKTHROUGH_BODY = `<div class="ui-header">
 <p class="h">The idea</p>
 %%INTUITION%%
 <p class="h">The path, step by step</p>
-<div class="ui-row controls">
-	<button class="ui-btn outline sm" id="prev" aria-label="Previous step"><i data-icon="chevron-left" class="sm"></i>Prev</button>
-	<button class="ui-btn outline sm" id="next" aria-label="Next step">Next<i data-icon="chevron-right" class="sm"></i></button>
-	<span class="ui-label ui-num" id="pos"></span>
-</div>
-<div id="flow" role="group" aria-label="%%TITLE%%">
-	<svg id="wires" aria-hidden="true"></svg>
-	<div id="rows"></div>
-</div>
-<p class="ui-caption cap">Solid boxes are the main path, in order. Dashed boxes are side branches. Select a box for its explanation and the real code. %%OMITS%%</p>
-<p class="h">Check yourself</p>
-<div id="quiz"></div>
-<div class="ui-row" style="margin-top: 12px">
-	<span class="ui-label ui-num" id="score"></span>
-	<button class="ui-btn outline sm" id="reset">Reset quiz</button>
-</div>
+<div data-mount="walkthrough"></div>
 <p class="ui-caption" style="margin-top: 16px">Snippets are read from %%REPO%% at <code>%%SHA%%</code>, and each of the %%COUNT%% boxes is checked against its lines by <code>atlas check</code>.%%AUDIT%%</p>`;
