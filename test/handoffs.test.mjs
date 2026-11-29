@@ -119,3 +119,9 @@ test("query path takes --to like the query: embeds do", () => {
   assert.deepEqual(JSON.parse(flag.out), JSON.parse(positional.out));
   assert.match(f.atlas("query", "who-calls", "x").out, /unknown question "who-calls"/);
 });
+
+test("atlas flow starts from a file:line inside a declaration, as the walkthrough brief promises", () => {
+  const r = f.atlas("flow", "packages/api/src/server.ts:5", "--json");
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.path), ["packages/api/src/server.ts", "packages/store/src/orders.ts"]);
+});

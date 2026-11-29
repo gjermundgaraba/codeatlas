@@ -65,3 +65,12 @@ test("a model view over the size budget fails check", () => {
   assert.match(f.atlas("check").out, /model view crowd: 2[0-9] elements and 0 relations; keep a view to 20 elements/);
   fs.rmSync(path.join(f.dir, "content/model/crowd.c4"));
 });
+
+test("the guide must stay short and carry at least three diagrams", () => {
+  const prose = Array.from({ length: 260 }, () => "The API hands each order to the store and returns its id. ⟦packages/api/src/server.ts#L3-L6⟧").join("\n");
+  f.write("content/pages/guide.md", `# Guide\n\n${prose}\n\n![Flow](view:order)\n`);
+  const r = f.atlas("check", "--no-model");
+  assert.match(r.out, /guide: \d+ words to read; keep it to 2500/);
+  assert.match(r.out, /guide: 1 diagrams; embed at least 3/);
+  fs.rmSync(path.join(f.dir, "content/pages/guide.md"));
+});
