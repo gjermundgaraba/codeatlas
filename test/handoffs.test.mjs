@@ -170,6 +170,7 @@ test("atlas flow --to tries each queue reader on its own, whichever order the re
     impls: {}, ifaceImpls: {},
     entries: [{ ...entry("enqueue"), kind: "http" }, ...order.map((r) => entry(`${r}Worker`))],
   });
+  const analyzed = f.read("facts/calls.json");
   for (const order of [["deep", "near"], ["near", "deep"]]) {
     f.write("facts/calls.json", facts(order));
     const r = f.atlas("flow", "enqueue", "--to", "target", "--depth", "2", "--json");
@@ -178,6 +179,7 @@ test("atlas flow --to tries each queue reader on its own, whichever order the re
   const none = f.atlas("flow", "enqueue", "--to", "target", "--depth", "1", "--json");
   assert.equal(none.code, 1, none.out);
   assert.match(none.out, /no traced path from enqueue reaches target/);
+  f.write("facts/calls.json", analyzed);
 });
 
 test("the component views analyze writes stay within the view budget for a densely coupled container", () => {
