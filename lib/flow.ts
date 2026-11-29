@@ -3,9 +3,9 @@ import * as Effect from "effect/Effect";
 import { exists, loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
 import { AtlasError, fail } from "./util.ts";
 import type { Calls, Cond, Entry, Files, Scope, Site, Units } from "./facts.ts";
-import { providers as providersOf } from "./facts.ts";
+import { FUNCTION_PARAMETER_MEMBER, providers as providersOf } from "./facts.ts";
 
-interface Reader { e: Entry; at: string }
+interface Reader { e: Entry; at: string; hops: number }
 interface Stop { kind: string; site: Site; system?: string; note?: string; tables?: { writes: string[]; reads: string[] }; table?: string; readers?: Reader[] }
 interface Via {
   kind: string; site?: Site; entry?: Entry; named?: string; service?: string; member?: string; layer?: string;
@@ -27,7 +27,7 @@ interface Step {
 const STOP_SERVICE = /sql|client|db|database|redis|queue|storage|cache/i;
 const ERROR_BRANCH = new Set(["handler", "catch"]);
 
-interface FlowOpts { to?: string; via?: string; then?: string; max?: number; depth?: number; cross?: string; noCross?: boolean; id?: string; tree?: boolean }
+interface FlowOpts { to?: string; via?: string; then?: string; max?: number; depth?: number; noCross?: boolean; id?: string; tree?: boolean }
 export type Flow = Effect.Success<ReturnType<typeof flow>>;
 export const flow = (atlas: Atlas, entryArg: string, opts: FlowOpts = {}) => Effect.gen(function* () {
   const calls: Calls | null = yield* readJSON(atlas.facts("calls.json"), null);
@@ -68,11 +68,11 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const entryScope = new Map<string, Entry[]>();
   for (const e of calls.entries) (entryScope.get(e.unit) ?? entryScope.set(e.unit, []).get(e.unit)!).push(e);
   const entriesReaching = (id: string) => {
-    const seen = new Set([id]), q = [id], found: Entry[] = [];
-    while (q.length && seen.size < 3000) {
+    const hops = new Map([[id, 0]]), q = [id], found: { e: Entry; hops: number }[] = [];
+    while (q.length && hops.size < 3000) {
       const cur = q.shift()!;
-      for (const up of enclosing(cur)) for (const e of entryScope.get(up) ?? []) if (!found.includes(e)) found.push(e);
-      for (const up of [...enclosing(cur), cur]) for (const s of callers.get(up) ?? []) if (!seen.has(s.scope)) { seen.add(s.scope); q.push(s.scope); }
+      for (const up of enclosing(cur)) for (const e of entryScope.get(up) ?? []) if (!found.some((f) => f.e === e)) found.push({ e, hops: hops.get(cur)! });
+      for (const up of [...enclosing(cur), cur]) for (const s of callers.get(up) ?? []) if (!hops.has(s.scope)) { hops.set(s.scope, hops.get(cur)! + 1); q.push(s.scope); }
     }
     return found;
   };
@@ -98,17 +98,21 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
 
   let visited = new Set<string>();
   let budget = 0;
+  const nearness = (file: string) => { let n = 0; for (const v of visited) if (path.posix.dirname(scopeOf(v)?.file ?? "") === path.posix.dirname(file)) n++; return n; };
+  const nearest = (ids: string[], from: TraceNode) => {
+    const passed = (id: string) => { for (let p: TraceNode | undefined = from; p; p = p.parent) if (id.startsWith(p.scope + ".")) return true; return false; };
+    return ids.map((id, i) => ({ id, i, passed: passed(id), n: nearness(scopeOf(id)?.file ?? "") })).sort((a, b) => +b.passed - +a.passed || b.n - a.n || a.i - b.i)[0];
+  };
   const isHit = (scopeId: string) => !!target && (target.scopes.has(scopeId) || enclosing(scopeId).some((x) => target.scopes.has(x)));
-  const visit = (scopeId: string, via: Via | undefined, depth: number, range?: Span): TraceNode => {
+  const visit = (scopeId: string, via: Via | undefined, depth: number, range?: Span, parent?: TraceNode): TraceNode => {
     const sc = scopeOf(scopeId);
-    const node: TraceNode = { scope: scopeId, file: sc?.file!, start: sc?.start!, end: sc?.end!, via, depth, kids: [], stops: [], keys: [], hit: isHit(scopeId) };
+    const node: TraceNode = { scope: scopeId, file: sc?.file!, start: sc?.start!, end: sc?.end!, via, depth, kids: [], stops: [], keys: [], hit: isHit(scopeId), parent };
     visited.add(scopeId);
     if (node.hit || !sc || budget-- <= 0) return node;
     const follow = (to: string, s: Site, how: Via) => {
       if (visited.has(to)) { node.seen = [...new Set([...(node.seen ?? []), to])]; return; }
       if (depth >= maxDepth) { node.deeper = true; return; }
-      const k = visit(to, { ...how, site: s }, depth + 1);
-      k.parent = node;
+      const k = visit(to, { ...how, site: s }, depth + 1, undefined, node);
       node.kids.push(k);
       k.from = s;
     };
@@ -138,8 +142,10 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
         }
       } else if (s.via === "dynamic") {
         const cand = (calls.ifaceImpls?.[s.ifaceKey!]?.[s.member!] ?? []).filter((x) => scopes[x]);
-        node.stops.push({ kind: "dynamic", site: s, note: `\`${s.text}\` calls ${s.iface}.${s.member} (declared at ${s.decl}) on an object passed in at runtime${cand.length ? `; ${cand.length === 1 ? "the one object" : `${cand.length} objects`} written against ${s.iface}: ${cand.slice(0, 4).map(shortId).join(", ")}${cand.length === 1 ? " is followed" : ", followed only when named with --via"}` : "; no object in the repository is typed with it"}` });
-        const go = cand.length === 1 ? cand : cand.filter((t) => leadsToVia.has(t));
+        const named = cand.filter((t) => leadsToVia.has(t));
+        const near = cand.length > 1 && !named.length ? nearest(cand, node) : null;
+        const go = near ? [near.id] : cand.length > 1 ? named : cand;
+        node.stops.push({ kind: "dynamic", site: s, note: `\`${s.text}\` calls ${s.iface}${s.member === FUNCTION_PARAMETER_MEMBER ? "" : `.${s.member}`} (declared at ${s.decl}), which is bound at runtime; ${!cand.length ? "nothing in the repository is bound to it" : cand.length === 1 ? `the only candidate in the repository, ${shortId(cand[0])}, is followed` : `${cand.length} candidates (${cand.slice(0, 4).map(shortId).join(", ")}); followed: ${go.map(shortId).join(", ")}, ${!near ? "named with --via" : near.passed ? "passed in by the code on this path" : "nearest the code this flow has run; name another with --via"}`}` });
         for (const t of go) follow(t, cand.length > 1 ? { ...s, cond: { kind: "dynamic", test: s.text, line: s.line } } : s, { kind: "dynamic", iface: s.iface!, member: s.member!, candidates: cand.length });
       } else if (s.via === "register") node.stops.push({ kind: "register", system: s.system, site: s, note: `\`${s.text}\` hands ${s.handlers!.map(shortId).join(", ")} to ${s.system}, which calls it later` });
     }
@@ -150,15 +156,15 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const walkNodes = (n: TraceNode, f: (n: TraceNode) => void): void => { f(n); n.kids.forEach((k) => walkNodes(k, f)); };
   const trace = (scope: string, via: Via, range: Span | undefined, entry: Entry | undefined) => { budget = 800; const r = visit(scope, via, 0, range); r.entry = entry; return r; };
 
-  const prefix = (a: string, b: string) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return a.slice(0, i).lastIndexOf("/"); };
+  const byReader = (x: Reader, y: Reader) => (leadsToVia.get(y.e.unit) ?? 0) - (leadsToVia.get(x.e.unit) ?? 0) || +(x.e.kind === "background") - +(y.e.kind === "background") || x.hops - y.hops || nearness(y.e.file) - nearness(x.e.file);
   const annotateQueues = (root: TraceNode) => walkNodes(root, (n) => {
     for (const st of [...n.stops]) {
       if (st.kind !== "store" || !st.tables?.writes.length) continue;
       for (const t of st.tables.writes) {
         const readers = sites.filter((s) => s.via === "sql" && s.from === t && !visited.has(s.scope) && !/migrat/i.test(s.scope))
-          .flatMap((s) => entriesReaching(s.scope).filter((e) => e.unit !== root.scope && ["worker", "process", "background"].includes(e.kind)).map((e) => ({ e, at: `${s.file}:${s.line}` })))
+          .flatMap((s) => entriesReaching(s.scope).filter(({ e }) => e.unit !== root.scope && ["worker", "process", "background"].includes(e.kind)).map(({ e, hops }) => ({ e, hops, at: `${s.file}:${s.line}` })))
           .filter((r, i, a) => a.findIndex((x) => x.e.unit === r.e.unit) === i)
-          .sort((x, y) => (leadsToVia.get(y.e.unit) ?? 0) - (leadsToVia.get(x.e.unit) ?? 0) || prefix(root.file ?? "", y.e.file) - prefix(root.file ?? "", x.e.file) || +(x.e.kind === "background") - +(y.e.kind === "background"));
+          .sort(byReader);
         if (readers.length) n.stops.push({ kind: "queue", table: t, site: st.site, readers, note: `writes table \`${t}\`, which ${readers.slice(0, 3).map((r) => `${r.e.kind} ${r.e.label} (reads at ${r.at})`).join(", ")} picks up later; static tracing cannot follow the row, so the flow continues at the reader` });
       }
     }
@@ -176,15 +182,12 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const first = segments.length;
   segments.push(root);
   const guided = viaScopes.size > 0 && !toTarget;
-  const perHop = (opts.cross ?? "").split(",");
-  const given = perHop.length > 1 ? perHop[hi] : isLast ? perHop[0] : "";
-  const crossings = given !== "" && given !== undefined ? +given : isLast ? (target || guided ? 4 : hops.length > 1 ? 0 : 2) : 0;
-  for (let i = 0; !opts.noCross && i < crossings; i++) {
+  while (!opts.noCross) {
     const seg = segments.at(-1)!;
     if (toTarget && reached(seg)) break;
     const queues: { n: TraceNode; st: Stop }[] = [];
     walkNodes(seg, (n) => { for (const st of n.stops) if (st.kind === "queue" && !crossed.has(st.table!)) queues.push({ n, st }); });
-    queues.sort((a, b) => +throughVia(b.n) - +throughVia(a.n));
+    queues.sort((a, b) => +throughVia(b.n) - +throughVia(a.n) || byReader(a.st.readers![0], b.st.readers![0]));
     const tries = queues.flatMap((q) => q.st.readers!.filter((r) => !guided || leadsToVia.has(r.e.unit)).map((r) => ({ q, r }))).slice(0, toTarget ? 8 : 1);
     const before = visited;
     let pick: { q: (typeof queues)[number]; tr: TraceNode; visited: Set<string> } | null = null;
@@ -200,7 +203,6 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     pick.q.n.crossed = true;
     annotateQueues(pick.tr);
     segments.push(pick.tr);
-    if (target && !reached(pick.tr) && i === crossings - 1) break;
   }
   if (isLast) for (let i = first; i < segments.length; i++) lastHop.push(segments[i]);
   });
@@ -247,7 +249,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     n.through = through;
     if (branchRec) { branchRec.hops.push(n); n.kids.forEach((k) => emit(k, parentStep, branchRec, [])); return; }
     const c = n.via?.site?.cond?.kind;
-    const branch = !!parentStep && !!c && (ERROR_BRANCH.has(c) || !below(n));
+    const branch = !!parentStep && !!c && !spine.has(n) && (ERROR_BRANCH.has(c) || !below(n));
     const rec: StepRec = { n, branch, parentStep, hops: [] };
     all.push(rec);
     n.kids.forEach((k) => emit(k, branch ? parentStep : rec, branch ? rec : null, []));
