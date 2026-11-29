@@ -255,11 +255,13 @@ export function unitsModel(atlas: Atlas, { owner, comp, files, q, ident }: { own
   }
   // An import edge between areas stays only where no unit edge already connects them in that direction.
   const areaOfRef = (ref: string) => ref.replace(/^system\./, "").split(".").slice(0, -1).join(".");
-  const explained = new Set(Object.values(rel).filter((r) => r.to.startsWith("system.")).map((r) => `${areaOfRef(r.from)} -> ${areaOfRef(r.to)}`));
+  const areaRelations = Object.values(rel).filter((r) => r.to.startsWith("system.")).map((r) => ({ from: areaOfRef(r.from), to: areaOfRef(r.to), count: r.count }));
+  const explained = new Set(areaRelations.map((r) => `${r.from} -> ${r.to}`));
   return {
     spec,
     children,
     lines,
+    areaRelations,
     importEdge: (a: string, b: string) => (explained.has(`${a} -> ${b}`) ? null : ["imports"]),
     stats: { services: Object.values(comps).filter((c) => c.kind === "service").length, entries: Object.values(comps).filter((c) => c.kind === "entry").length, externals: Object.values(externals).filter((x) => x.own && x.users.length).length, relations, unattributed },
   };

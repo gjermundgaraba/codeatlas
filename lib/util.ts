@@ -151,3 +151,12 @@ export function parseArgs(argv: string[]) {
   }
   return { pos, opts };
 }
+
+export const GRAPH_BUDGET = { nodes: 12, edgesPerNode: 2 };
+const STEP_BUDGET: Record<string, { nodes: number; steps: number }> = { sequence: { nodes: 8, steps: 30 }, dynamic: { nodes: 20, steps: 30 } };
+export function overBudget(kind: string, nodes: number, edges: number): string | null {
+  const s = STEP_BUDGET[kind];
+  if (s) return nodes > s.nodes || edges > s.steps ? `${nodes} nodes and ${edges} steps; keep it to ${s.nodes} nodes and ${s.steps} steps` : null;
+  const max = GRAPH_BUDGET.edgesPerNode * nodes;
+  return nodes > GRAPH_BUDGET.nodes || edges > max ? `${nodes} nodes and ${edges} edges; keep it to ${GRAPH_BUDGET.nodes} nodes and ${GRAPH_BUDGET.edgesPerNode} edges per node (${max} for ${nodes} nodes)` : null;
+}
