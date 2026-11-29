@@ -126,7 +126,7 @@ test("atlas flow starts from a file:line inside a declaration, as the walkthroug
   assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.path), ["packages/api/src/server.ts", "packages/store/src/orders.ts"]);
 });
 
-test("atlas flow reserves steps for later --then hops before spending the rest of --max", () => {
+test("atlas flow traces each --then hop even when an earlier hop reached it, without repeating a step", () => {
   const server = "packages/api/src/server.ts";
   fs.appendFileSync(path.join(f.repo, server), `
 function auditOrder() { return "logged"; }
@@ -136,11 +136,10 @@ export function batchOrder(body: string) { return [auditOrder(), handleRequest(b
   const a = f.atlas("analyze");
   assert.equal(a.code, 0, a.out);
 
-  const r = f.atlas("flow", "batchOrder", "--then", "handleRequest", "--via", "auditOrder,handleRequest", "--max", "4", "--json");
+  const r = f.atlas("flow", "batchOrder", "--then", "handleRequest", "--json");
   assert.equal(r.code, 0, r.out);
-  const { steps } = JSON.parse(r.out);
-  assert.equal(steps[2]?.boundary?.kind, "handoff");
-  assert.deepEqual(steps.slice(2).map((s) => s.flow.scope), [
-    `${server}#handleRequest`, "packages/store/src/orders.ts#saveOrder",
-  ]);
+  const scopes = JSON.parse(r.out).steps.map((s) => s.flow.scope);
+  assert.ok(scopes.includes(`${server}#handleRequest`), scopes.join("\n"));
+  assert.ok(scopes.includes("packages/store/src/orders.ts#saveOrder"), scopes.join("\n"));
+  assert.equal(new Set(scopes).size, scopes.length, scopes.join("\n"));
 });

@@ -66,25 +66,18 @@ test("a model view over the size budget fails check", () => {
   fs.rmSync(path.join(f.dir, "content/model/crowd.c4"));
 });
 
-test("the guide allows 2500 prose words and needs at least three diagrams", () => {
+test("the guide needs at least three diagrams, and a model: embed must name a view", () => {
   f.write("content/views/guide-order.json", diagram([{ from: "api", to: "store", label: "calls", evidence: "packages/api/src/server.ts#L5" }]));
   const guide = "content/pages/guide.md";
-  const atLimit = [
-    "# Guide",
-    '<span title="editor note">The API hands each order to the store and returns its id.</span> ⟦packages/api/src/server.ts#L3-L6⟧',
-    "order ".repeat(2487).trim(),
-    "```ts\nreturn saveOrder(order);\n```",
-    "<details>\n<summary>Answer</summary>\nThe store keeps orders in memory.\n</details>",
-    "![Order flow](view:guide-order)",
-  ].join("\n\n");
-  f.write(guide, `${atLimit}\n\n![System context](model:context)\n\n![Containers](model:containers)\n`);
-  const ok = f.atlas("check", "--no-model");
+  const intro = "# Guide\n\nThe API hands each order to the store and returns its id. ⟦packages/api/src/server.ts#L3-L6⟧\n\n![Order flow](view:guide-order)\n";
+  f.write(guide, `${intro}\n![System context](model:context)\n\n![Containers](model:containers)\n`);
+  const ok = f.atlas("check");
   assert.equal(ok.code, 0, ok.out);
 
-  f.write(guide, `${atLimit}\n\nMore.\n`);
-  const r = f.atlas("check", "--no-model");
+  f.write(guide, `${intro}\n![Lost](model:nosuch)\n`);
+  const r = f.atlas("check");
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /guide: 2501 words to read; keep it to 2500/);
-  assert.match(r.out, /guide: 1 diagrams; embed at least 3/);
+  assert.match(r.out, /guide: 2 diagrams; embed at least 3/);
+  assert.match(r.out, /guide: model:nosuch is not a view in content\/model/);
   fs.rmSync(path.join(f.dir, guide));
 });
