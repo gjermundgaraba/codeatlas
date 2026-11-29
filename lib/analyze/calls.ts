@@ -379,15 +379,19 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     return scopeOfNode.get(d) ?? (ts.isVariableDeclaration(d) && ts.isVariableDeclarationList(d.parent) ? scopeOfNode.get(d.parent.parent) : undefined) ?? null;
   };
 
-  const sqlOf = (tpl: string) => {
-    const q = tpl.replace(/\$\{[^}]*\}/g, "?");
+  const sqlText = (t: ts.TemplateLiteral): string => ts.isNoSubstitutionTemplateLiteral(t) ? t.text : t.head.text + t.templateSpans.map((span) => {
+    const d = ts.isIdentifier(span.expression) ? sym(span.expression)?.valueDeclaration : undefined;
+    const fragment = d && ts.isVariableDeclaration(d) && d.initializer && ts.isTaggedTemplateExpression(d.initializer) ? d.initializer.template : undefined;
+    return (fragment ? sqlText(fragment) : "?") + span.literal.text;
+  }).join("");
+  const sqlOf = (q: string) => {
     const kw = q.match(/\b(INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|SELECT|WITH|CREATE|REPLACE\s+INTO)\b/i);
     if (!kw) return null;
     const writes = [...q.matchAll(/\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+["`]?(\w+)/gi)].map((m) => m[1]);
     const reads = [...q.matchAll(/\b(?:FROM|JOIN)\s+["`]?(\w+)/gi)].map((m) => m[1]).filter((t) => !/^(SELECT|\?)$/i.test(t));
     const uniq = (a: string[]) => [...new Set(a.map((t) => t.toLowerCase()))];
     const from = q.match(/\bSELECT\b[\s\S]*?\bFROM\s+["`]?(\w+)/i)?.[1]?.toLowerCase();
-    return { op: writes.length ? "write" : "read", from, writes: uniq(writes), reads: uniq(reads.filter((t) => !writes.some((w) => w.toLowerCase() === t.toLowerCase()) || /\bSELECT\b/i.test(q))), keyword: kw[0] };
+    return { op: writes.length ? "write" : "read", from, writes: uniq(writes), reads: uniq(reads.filter((t) => !writes.some((w) => w.toLowerCase() === t.toLowerCase()) || /\bSELECT\b/i.test(q))), keyword: kw[0], ...(/\bORDER\s+BY\b/i.test(q) ? { ordered: true as const } : {}) };
   };
 
   const sites: Site[] = [];
@@ -466,7 +470,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
       } else if (ts.isTaggedTemplateExpression(n)) {
         const r = rootOf(n.tag);
         const b = r && ts.isIdentifier(r) ? bindingOf(r) : null;
-        const q = sqlOf(n.template.getText());
+        const q = sqlOf(sqlText(n.template));
         if (q && (b?.kind === "client" || b?.kind === "imported")) add(n, owner, scopeNode, { via: "sql", system: b.kind === "client" ? b.client : b.imported, ...q, end: lineOf(sf, n.getEnd()), text: q.keyword });
       } else if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && !(ts.isCallExpression(n.parent) && unwrap(n.parent.expression) === n)) {
         const b = bindingOf(n.expression);

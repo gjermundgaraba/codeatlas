@@ -67,12 +67,12 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const enclosing = (id: string) => { const out: string[] = []; for (let p = scopes[id]; p; p = scopes[p.parent!]) out.push(p.id); return out; };
   const entryScope = new Map<string, Entry[]>();
   for (const e of calls.entries) (entryScope.get(e.unit) ?? entryScope.set(e.unit, []).get(e.unit)!).push(e);
-  const entriesReaching = (id: string) => {
-    const hops = new Map([[id, 0]]), q = [id], found: { e: Entry; hops: number }[] = [];
+  const entriesReaching = (read: Site) => {
+    const hops = new Map([[read.scope, 0]]), line = new Map([[read.scope, read.line]]), q = [read.scope], found: { e: Entry; hops: number }[] = [];
     while (q.length && hops.size < 3000) {
-      const cur = q.shift()!;
-      for (const up of enclosing(cur)) for (const e of entryScope.get(up) ?? []) if (!found.some((f) => f.e === e)) found.push({ e, hops: hops.get(cur)! });
-      for (const up of [...enclosing(cur), cur]) for (const s of callers.get(up) ?? []) if (!hops.has(s.scope)) { hops.set(s.scope, hops.get(cur)! + 1); q.push(s.scope); }
+      const cur = q.shift()!, at = line.get(cur)!;
+      for (const up of enclosing(cur)) for (const e of entryScope.get(up) ?? []) if (e.line <= at && at <= e.end! && !found.some((f) => f.e === e)) found.push({ e, hops: hops.get(cur)! });
+      for (const up of [...enclosing(cur), cur]) for (const s of callers.get(up) ?? []) if (!hops.has(s.scope)) { hops.set(s.scope, hops.get(cur)! + 1); line.set(s.scope, s.line); q.push(s.scope); }
     }
     return found;
   };
@@ -81,7 +81,8 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   for (const s of sites) if (s.via === "register" && s.bind) (registrationsByBinding.get(s.bind) ?? registrationsByBinding.set(s.bind, []).get(s.bind)!).push(s);
   const start = resolveStart(calls, entryArg);
   const target = opts.to ? resolveTarget(calls, units, opts.to) : null;
-  const viaScopes = new Set((opts.via ?? "").split(",").map((v) => v.trim()).filter(Boolean).flatMap((v) => { const xs = findScopes(calls, v); if (!xs.length) fail(`--via "${v}" matches no declaration`); return xs; }));
+  const viaNamed = (opts.via ?? "").split(",").map((v) => v.trim()).filter(Boolean).map((v) => { const xs = findScopes(calls, v); if (!xs.length) fail(`--via "${v}" matches no declaration`); return { v, xs }; });
+  const viaScopes = new Set(viaNamed.flatMap((x) => x.xs));
   const followTargets = (s: Site): string[] => s.via === "call" ? [s.to!] : s.via === "service" ? impls[s.service!]?.[s.member!] ?? []
     : s.via === "dynamic" ? calls.ifaceImpls?.[s.ifaceKey!]?.[s.member!] ?? []
     : s.via === "external" && s.bind ? (registrationsByBinding.get(s.bind) ?? []).flatMap((r) => r.handlers!) : [];
@@ -161,8 +162,8 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     for (const st of [...n.stops]) {
       if (st.kind !== "store" || !st.tables?.writes.length) continue;
       for (const t of st.tables.writes) {
-        const readers = sites.filter((s) => s.via === "sql" && s.from === t && !visited.has(s.scope) && !/migrat/i.test(s.scope))
-          .flatMap((s) => entriesReaching(s.scope).filter(({ e }) => e.unit !== root.scope && ["worker", "process", "background"].includes(e.kind)).map(({ e, hops }) => ({ e, hops, at: `${s.file}:${s.line}` })))
+        const readers = sites.filter((s) => s.via === "sql" && s.from === t && s.ordered && !visited.has(s.scope) && !/migrat/i.test(s.scope))
+          .flatMap((s) => entriesReaching(s).filter(({ e }) => e.unit !== root.scope && ["worker", "process", "background"].includes(e.kind)).map(({ e, hops }) => ({ e, hops, at: `${s.file}:${s.line}` })))
           .filter((r, i, a) => a.findIndex((x) => x.e.unit === r.e.unit) === i)
           .sort(byReader);
         if (readers.length) n.stops.push({ kind: "queue", table: t, site: st.site, readers, note: `writes table \`${t}\`, which ${readers.slice(0, 3).map((r) => `${r.e.kind} ${r.e.label} (reads at ${r.at})`).join(", ")} picks up later; static tracing cannot follow the row, so the flow continues at the reader` });
@@ -215,6 +216,10 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     if (target && lastHop.includes(segRoot)) return n.hit || n.crossed || n.kids.length > 0;
     return n.hit || n.crossed || n.kids.length > 0 || n.stops.some(matters) || leafWorthShowing(n);
   };
+  const traced = new Set<string>();
+  segments.forEach((s) => walkNodes(s, (n) => traced.add(n.scope)));
+  const unreached = viaNamed.filter(({ xs }) => !xs.some((x) => traced.has(x))).map(({ v }) => `"${v}"`);
+  if (unreached.length) fail(`--via ${unreached.join(", ")}: no traced path from ${entryArg} reaches it; a queue crossing guided by --via only takes readers whose calls reach a --via name, so add the reader of each queue on the way to --via, or name it with --then`);
   segments.forEach((s) => keep(s, s));
   if (target && !lastHop.some(reached)) fail(`no traced path from ${entryArg} reaches ${opts.to} (calls, services, callbacks${opts.noCross ? "" : " and queues"}; try a larger --depth, or \`atlas query path\`)`);
   if (target) { const last = segments.indexOf(lastHop.find(reached)!); segments.splice(last + 1); }
@@ -227,6 +232,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   for (const seg of segments) {
     const ends: TraceNode[] = [];
     walkNodes(seg, (n) => { if (n.hit || n.crossed || viaScopes.has(n.scope)) ends.push(n); });
+    if (!ends.length) walkNodes(seg, (n) => { if (!ends.length || n.depth > ends[0].depth) ends[0] = n; });
     const preferred = ends.filter(throughVia);
     for (const n of preferred.length ? preferred : ends) for (let p: TraceNode | undefined = n; p; p = p.parent) spine.add(p);
   }
