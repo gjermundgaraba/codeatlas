@@ -182,6 +182,49 @@ test("atlas flow --to tries each queue reader on its own, whichever order the re
   f.write("facts/calls.json", analyzed);
 });
 
+test("atlas flow follows a handler a worker factory is given and every queue after it, without steering flags", () => {
+  f.writeRepo("packages/jobs/src/jobs.ts", `import { Effect, Layer } from "effect";
+import { sql } from "some-db";
+
+export function submitJob(body: string) {
+  return sql\`INSERT INTO jobs (body) VALUES (\${body})\`;
+}
+
+const pollTable = (handle: (row: string) => Effect.Effect<void>) =>
+  Layer.effectDiscard(Effect.gen(function* () {
+    const rows = yield* sql\`SELECT body FROM jobs\`;
+    for (const row of rows) yield* handle(row);
+  }));
+
+function handleJob(row: string) {
+  return sql\`INSERT INTO results (body) VALUES (\${row})\`;
+}
+
+function ignoreJob(row: string) {
+  return Effect.log(row);
+}
+
+export const jobWorker = pollTable(handleJob);
+export const idleWorker = pollTable(ignoreJob);
+
+function notify(body: string) {
+  return Effect.log(body);
+}
+
+export const resultWorker = Layer.effectDiscard(Effect.gen(function* () {
+  const rows = yield* sql\`SELECT body FROM results\`;
+  for (const row of rows) yield* notify(row);
+}));
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "jobs");
+  assert.equal(f.atlas("analyze").code, 0);
+  const r = f.atlas("flow", "submitJob", "--json");
+  assert.equal(r.code, 0, r.out);
+  const scopes = JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]);
+  assert.deepEqual(scopes, ["submitJob", "pollTable", "handleJob", "resultWorker", "notify"]);
+});
+
 test("the component views analyze writes stay within the view budget for a densely coupled container", () => {
   const mods = [0, 1, 2, 3, 4, 5, 6, 7];
   for (const i of mods) for (const file of ["a", "b"]) {
