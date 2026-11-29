@@ -1,6 +1,5 @@
 //   buildIndex(facts)          facts = { graph, units, files, fileEdges, components?, moduleOrder? }
 //   ask(ix, q, params, opts)   one answer: { q, title, summary, rows, empty, json } or { error, choices }
-//   answerText                 render an answer for the terminal (lib/answer-view.ts renders it for the page)
 //   matrix(ix, opts)           the layered dependency structure matrix (module, component or unit level)
 //   catalog(ix)                every thing a question can be about, for pickers
 //   packFacts / unpackFacts    the compact form the site ships as data/explore.json

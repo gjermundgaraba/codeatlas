@@ -44,7 +44,6 @@ const Message = UiSchema.TaggedEnum({
 });
 type Message = typeof Message.Type;
 
-// Links inside answers and the start chips ask about another thing without reloading the page; back and forward reread the URL.
 const WatchNavigation = Mount.makeStream("WatchNavigation", { args: {} }, (node: HTMLElement) =>
   Stream.callback<Message>(Effect.fnUntraced(function* (queue) {
     const win = node.ownerDocument.defaultView!;
@@ -66,7 +65,6 @@ const WatchNavigation = Mount.makeStream("WatchNavigation", { args: {} }, (node:
 const KIND_RANK: Record<string, number> = { service: 0, external: 1, layer: 2, module: 3, component: 3, class: 4, function: 5, variable: 5, file: 6, interface: 7, typealias: 8 };
 const Option = Html.ref("ExploreOption", "div");
 
-/** The Explore page: pick a thing, pick a question, read the answer. The state lives in the URL, so every answer is a link. */
 export const Explore = ({ data, ix, cite }: ExploreFacts) => {
   const things = catalog(ix);
   const byQ = new Map(things.map((x) => [x.q, x]));

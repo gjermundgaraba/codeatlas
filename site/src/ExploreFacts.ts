@@ -20,7 +20,6 @@ export const loadExploreFacts = Effect.tryPromise({
   const ix = buildIndex(unpackFacts(data));
   const repo = data.repoUrl.replace(/\.git$/, "").replace(/\/$/, "");
   const gh = (p: string, a: number, b: number) => (repo ? `${repo}/blob/${data.head}/${p}#L${a}${b !== a ? `-L${b}` : ""}` : "#");
-  // A reference shows a few lines around its line; a declaration its head.
   const cite: Cite = ({ file, line = 1, end, decl }) => {
     const loc = ix.files[file]?.loc ?? line + 5;
     const [s, t] = decl ? [line, Math.min(end ?? line, line + 40, loc)] : [Math.max(1, line - 3), Math.min(loc, line + 5)];

@@ -29,7 +29,6 @@ const MeasureWidth = Mount.makeStream("MeasureWidth", { args: {} }, (node: HTMLE
     ro.observe(node);
   })));
 
-// Crosshair: highlight the hovered cell's row and column with one stylesheet, so hovering re-renders nothing.
 const Crosshair = Mount.make("Crosshair", { args: {} }, (node: HTMLElement) =>
   Effect.acquireRelease(Effect.sync(() => {
     const style = node.ownerDocument.head.appendChild(node.ownerDocument.createElement("style"));
@@ -49,8 +48,7 @@ const Cell = Html.ref("MatrixCell", "td");
 const fmt = (n: number) => (n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k` : String(n));
 const exploreUses = (thing: string) => `explore.html?q=uses&thing=${encodeURIComponent(thing)}`;
 
-// Shortest unique tail of each path ("apps/api/src/billing" -> "billing", or "api/billing" when needed).
-const shortLabels = (level: string, rows: MatrixData["rows"]) => {
+const shortestUniqueLabels = (level: string, rows: MatrixData["rows"]) => {
   if (level === "unit") return rows.map((r) => r.label);
   const segs = rows.map((r) => r.label.split(/[/.]/).filter((s) => s !== "src"));
   const tail = (s: string[], k: number) => s.slice(-k).join("/");
@@ -60,7 +58,6 @@ const shortLabels = (level: string, rows: MatrixData["rows"]) => {
   });
 };
 
-/** The dependency structure matrix: rows and columns ordered by layer, value references as shade, type-only ones as a corner, upward cells outlined and cycles as tinted squares. A cell opens the `why` answer for its pair. */
 export const Matrix = ({ data, ix, cite }: ExploreFacts) => {
   const groupOf = (level: string, r: MatrixData["rows"][number]) => {
     if (level === "component") return r.key.split(".")[0];
@@ -88,12 +85,11 @@ export const Matrix = ({ data, ix, cite }: ExploreFacts) => {
     view: (h, { level, tests, sel, width }) => {
       const m = matrix(ix, { level, tests });
       const n = m.rows.length;
-      const short = shortLabels(level, m.rows);
+      const short = shortestUniqueLabels(level, m.rows);
       const groups = [...new Set(m.rows.map((r) => groupOf(level, r)))];
       const at = new Map(m.cells.map((c) => [c.i * n + c.j, c]));
       const max = Math.max(1, ...m.cells.map((c) => c.value));
-      // Fit the matrix to the page: 16 to 30 px cells, scrolling past that.
-      const cs = Math.max(16, Math.min(30, Math.floor((width - 230) / Math.max(n, 1))));
+      const cellSize = Math.max(16, Math.min(30, Math.floor((width - 230) / Math.max(n, 1))));
       const open = (i: number, j: number) => Message.Opened({ i, j });
 
       const head = h.tr.children(
@@ -163,7 +159,7 @@ export const Matrix = ({ data, ix, cite }: ExploreFacts) => {
         ),
         stats,
         h.div.class("dsm-scroll").onMount(MeasureWidth({})).children(
-          h.div.class(`dsm${cs < 21 ? " tight" : ""}`).attrs({ id: "dsm", style: `--cs:${cs}px` }).onMount(Crosshair({})).children(
+          h.div.class(`dsm${cellSize < 21 ? " tight" : ""}`).attrs({ id: "dsm", style: `--cs:${cellSize}px` }).onMount(Crosshair({})).children(
             h.table.class("dsm-t").children(h.thead.children(head), h.tbody.children(...body)),
           ),
         ),
