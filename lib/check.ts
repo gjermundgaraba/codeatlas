@@ -10,29 +10,37 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, hash16, listFiles, readJSON, readJSONL, revReader, trackedFiles, writeJSONL } from "./util.ts";
+import { ROOT, hash16, listFiles, readJSON, readJSONL, revReader, trackedFiles, writeJSONL, type Atlas, type Lines } from "./util.ts";
 import { citationGroups, parseDiagram, parsePage } from "./content.ts";
 import { checkRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./explore.ts";
 import { writeReflexion } from "./reflexion.ts";
 
-export function check(atlas, { model = true } = {}) {
+export type Evidence =
+  | { path: string; start: number; end: number; ok: boolean; sha256?: string; error?: string }
+  | { commit: string; ok: boolean; path?: undefined };
+export interface Claim {
+  id: string; key: string; kind: "page" | "walkthrough" | "view" | "model"; page: string; line?: number; claim: string;
+  evidence: Evidence[]; source?: string; evidenceText?: string; head?: string;
+  audit?: { verdict: string; note?: string; by: string; fixed?: boolean };
+}
+export function check(atlas: Atlas, { model = true } = {}) {
   const head = fs.readFileSync(atlas.facts("head.txt"), "utf8").trim();
   const lines = revReader(atlas.git, head);
   const tracked = new Set(trackedFiles(atlas.git));
-  const commits = new Map();
-  const hasCommit = (sha) => {
+  const commits = new Map<string, boolean>();
+  const hasCommit = (sha: string) => {
     if (!commits.has(sha)) {
       try { atlas.git("cat-file", "-e", `${sha}^{commit}`); commits.set(sha, true); } catch { commits.set(sha, false); }
     }
-    return commits.get(sha);
+    return commits.get(sha)!;
   };
-  const problems = [], warnings = [];
-  const claims = [];
-  const stats = {};
+  const problems: string[] = [], warnings: string[] = [];
+  const claims: Claim[] = [];
+  const stats: Record<string, { claims: number; cites: number; bad: number; unverified: number; inferred: number }> = {};
 
-  const evidenceFor = (p, a, b, where, read = lines) => {
-    const ev = { path: p, start: a, end: b, ok: false };
+  const evidenceFor = (p: string, a: number, b: number, where: string, read: Lines = lines) => {
+    const ev: Extract<Evidence, { start: number }> = { path: p, start: a, end: b, ok: false };
     if (read === lines && !tracked.has(p)) ev.error = "untracked path";
     else {
       const L = read(p);
@@ -57,13 +65,13 @@ export function check(atlas, { model = true } = {}) {
       for (const m of line.matchAll(/\[\[([a-z0-9][a-z0-9/-]*)\]\]/g)) if (!slugs.has(m[1])) problems.push(`${page.slug}:${li + 1}: dangling [[${m[1]}]]`);
       for (const g of citationGroups(line)) {
         const evidence = g.items.map((m) => {
-          let ev;
+          let ev: Evidence;
           if (m[4]) {
             ev = { commit: m[4], ok: hasCommit(m[4]) };
             if (!ev.ok) problems.push(`${page.slug}:${li + 1 + page.bodyOffset}: unknown commit ${m[4]}`);
           } else {
             s.cites++;
-            ev = evidenceFor(m[1].trim(), +m[2], +(m[3] ?? m[2]), `${page.slug}:${li + 1 + page.bodyOffset}`);
+            ev = evidenceFor(m[1]!.trim(), +m[2]!, +(m[3] ?? m[2]!), `${page.slug}:${li + 1 + page.bodyOffset}`);
           }
           if (!ev.ok) s.bad++;
           return ev;
@@ -84,8 +92,8 @@ export function check(atlas, { model = true } = {}) {
   for (const f of listFiles(atlas.content("walkthroughs"), ".json")) {
     const slug = "walkthrough/" + path.basename(f, ".json");
     let spec;
-    try { spec = JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { problems.push(`${slug}: invalid JSON ${e.message}`); continue; }
-    const nodes = (spec.steps ?? []).flatMap((s) => [s, ...(s.branches ?? [])]);
+    try { spec = JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { problems.push(`${slug}: invalid JSON ${(e as Error).message}`); continue; }
+    const nodes: any[] = (spec.steps ?? []).flatMap((s: any) => [s, ...(s.branches ?? [])]);
     const steps = spec.steps?.length ?? 0;
     if (steps < 3 || steps > 12) problems.push(`${slug}: ${steps} main steps (keep 5-12; branches do not count)`);
     const ids = new Set(nodes.map((n) => n.id));
@@ -95,10 +103,10 @@ export function check(atlas, { model = true } = {}) {
       if (!(q.answer >= 0 && q.answer < (q.options?.length ?? 0))) problems.push(`${slug}: quiz answer out of range: ${q.q}`);
     }
     nodes.forEach((node, i) => {
-      const ranges = node.lines ?? [];
+      const ranges: [number, number?][] = node.lines ?? [];
       if (!node.path || !ranges.length) { problems.push(`${slug}/${node.id}: needs path and lines`); return; }
       const evs = ranges.map(([a, b]) => evidenceFor(node.path, a, b ?? a, `${slug}/${node.id}`));
-      const text = evs.filter((e) => e.ok).flatMap((e) => lines(node.path).slice(e.start - 1, e.end)).join("\n");
+      const text = evs.filter((e) => e.ok).flatMap((e) => lines(node.path)!.slice(e.start - 1, e.end)).join("\n");
       for (const x of node.expect ?? []) if (evs.every((e) => e.ok) && !text.includes(x)) problems.push(`${slug}/${node.id}: expected ${JSON.stringify(x)} not in ${node.path} ${JSON.stringify(ranges)}`);
       if (!(node.expect ?? []).length) problems.push(`${slug}/${node.id}: add at least one expect string so the snippet is checked`);
       if (!node.label || !node.text) problems.push(`${slug}/${node.id}: write its label and text (a skeleton from \`atlas flow\` leaves them empty)`);
@@ -125,13 +133,13 @@ export function check(atlas, { model = true } = {}) {
     const facts = readJSON(atlas.facts("changes", `${id}.json`), null);
     if (!facts) { problems.push(`${slug}: no facts/changes/${id}.json; run \`atlas diff <base>..<head> --id ${id}\` first`); continue; }
     let n;
-    try { n = JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { problems.push(`${slug}: invalid JSON ${e.message}`); continue; }
+    try { n = JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { problems.push(`${slug}: invalid JSON ${(e as Error).message}`); continue; }
     const atHead = revReader(atlas.git, facts.head);
-    for (const x of (n.chapters ?? []).flatMap((c) => c.files ?? [])) if (!facts.files.some((y) => y.path === x)) problems.push(`${slug}: chapter file ${x} is not in the change`);
-    const texts = [["intent", n.intent], ...(n.chapters ?? []).map((c, i) => [`chapter ${i + 1}`, c.text]), ...(n.callouts ?? []).map((c, i) => [`callout ${i + 1}`, c.text])];
+    for (const x of (n.chapters ?? []).flatMap((c: any) => c.files ?? [])) if (!facts.files.some((y: { path: string }) => y.path === x)) problems.push(`${slug}: chapter file ${x} is not in the change`);
+    const texts: [string, unknown][] = [["intent", n.intent], ...(n.chapters ?? []).map((c: any, i: number) => [`chapter ${i + 1}`, c.text]), ...(n.callouts ?? []).map((c: any, i: number) => [`callout ${i + 1}`, c.text])];
     for (const [where, text] of texts) for (const g of citationGroups(String(text ?? ""))) for (const m of g.items) {
       if (m[4]) { if (!hasCommit(m[4])) problems.push(`${slug} ${where}: unknown commit ${m[4]}`); }
-      else evidenceFor(m[1].trim(), +m[2], +(m[3] ?? m[2]), `${slug} ${where} at ${facts.head.slice(0, 8)}`, atHead);
+      else evidenceFor(m[1]!.trim(), +m[2]!, +(m[3] ?? m[2]!), `${slug} ${where} at ${facts.head.slice(0, 8)}`, atHead);
     }
   }
 
@@ -140,7 +148,7 @@ export function check(atlas, { model = true } = {}) {
   const mdir = atlas.content("model");
   if (model && fs.existsSync(mdir) && listFiles(mdir, ".c4").length) {
     const bin = path.join(ROOT, "node_modules/.bin/likec4");
-    const env = { ...process.env, OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "" };
+    const env: NodeJS.ProcessEnv = { ...process.env, OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "" };
     delete env.OPENAI_API_KEY;
     const v = spawnSync(bin, ["validate", mdir], { encoding: "utf8", env });
     if (v.status !== 0) problems.push(`model: likec4 validate failed:\n${(v.stdout + v.stderr).trim().split("\n").slice(-25).join("\n")}`);
@@ -151,7 +159,7 @@ export function check(atlas, { model = true } = {}) {
       if (x.status !== 0) problems.push(`model: likec4 export json failed: ${(x.stderr || x.stdout).slice(-600)}`);
       else {
         const exported = readJSON(out);
-        modelStats = checkModel(exported, atlas, tracked, lines, problems, warnings, claims);
+        modelStats = checkModel(exported, tracked, lines, problems, warnings, claims);
         for (const page of pages) for (const m of page.body.matchAll(/!\[[^\]]*\]\(model:([^)\s]+)\)/g)) if (!exported.views?.[m[1]]) problems.push(`${page.slug}: model:${m[1]} is not a view in content/model`);
         if (fs.existsSync(atlas.facts("model-map.json"))) {
           const rx = writeReflexion(atlas, exported);
@@ -167,9 +175,9 @@ export function check(atlas, { model = true } = {}) {
   // --- Audits ----------------------------------------------------------------------------------
   const byKey = new Map(claims.map((c) => [c.key, c]));
   const byId = new Map(claims.map((c) => [c.id, c]));
-  const norm = (t) => String(t ?? "").replace(/[`*_]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  const norm = (t: unknown) => String(t ?? "").replace(/[`*_]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
   const byText = new Map(claims.map((c) => [`${c.page}\n${norm(c.claim)}`, c]));
-  const verdicts = { confirmed: 0, partial: 0, wrong: 0, unsupported: 0 };
+  const verdicts: Record<string, number> = { confirmed: 0, partial: 0, wrong: 0, unsupported: 0 };
   for (const f of listFiles(atlas.content("audits"), ".jsonl")) {
     for (const row of readJSONL(f)) {
       // Match by key, then by the claim's text on its page, then by id (ids renumber when a page changes).
@@ -191,13 +199,13 @@ export function check(atlas, { model = true } = {}) {
 
 const PATH_IN_EVIDENCE = /(?<![\w/.-])((?:[\w.-]+\/)+[\w.-]*\w|[\w-]+\.(?:md|json|toml|ya?ml|tf|lock|txt|cfg|ini|mod))(?::(\d+)(?:-(\d+))?)?/g;
 
-function checkModel(model, atlas, tracked, lines, problems, warnings, claims) {
-  const items = [
-    ...Object.entries(model.elements ?? {}).map(([k, v]) => ["element", k, v]),
-    ...Object.entries(model.relations ?? {}).map(([k, v]) => ["relation", k, v]),
-    ...Object.entries(model.deployments?.elements ?? {}).filter(([, v]) => v.kind || v.metadata).map(([k, v]) => ["deployment", k, v]),
+function checkModel(model: any, tracked: Set<string>, lines: Lines, problems: string[], warnings: string[], claims: Claim[]) {
+  const items: [string, string, any][] = [
+    ...Object.entries<any>(model.elements ?? {}).map(([k, v]): [string, string, any] => ["element", k, v]),
+    ...Object.entries<any>(model.relations ?? {}).map(([k, v]): [string, string, any] => ["relation", k, v]),
+    ...Object.entries<any>(model.deployments?.elements ?? {}).filter(([, v]) => v.kind || v.metadata).map(([k, v]): [string, string, any] => ["deployment", k, v]),
   ];
-  const sources = {};
+  const sources: Record<string, number> = {};
   let paths = 0;
   // A token is a path claim only when its first segment is a top-level entry of the repo, so npm
   // names (@scope/pkg) and prose fragments (server/platform) are not mistaken for missing files.
@@ -213,9 +221,9 @@ function checkModel(model, atlas, tracked, lines, problems, warnings, claims) {
     sources[source] = (sources[source] ?? 0) + 1;
     if (!["config", "static", "runtime", "docs", "inferred"].includes(source)) problems.push(`model ${kind} ${label}: source '${source}' is not config|static|runtime|docs|inferred`);
     if (source === "inferred" && !(item.tags ?? []).includes("inferred") && item.kind !== "inferred") problems.push(`model ${kind} ${label}: source inferred but not tagged #inferred`);
-    const evs = [];
+    const evs: Evidence[] = [];
     for (const m of String(evidence).matchAll(PATH_IN_EVIDENCE)) {
-      const p = m[1].replace(/\.$/, "");
+      const p = m[1]!.replace(/\.$/, "");
       const before = evidence[m.index - 1];
       if (!top.has(p.split("/")[0]) || before === "@") continue;
       if (!tracked.has(p) && ![...tracked].some((t) => t.startsWith(p + "/"))) {
@@ -232,7 +240,7 @@ function checkModel(model, atlas, tracked, lines, problems, warnings, claims) {
     claims.push({ id: `model/${kind}/${label}`, key: hash16(`model\n${kind}\n${label}`), kind: "model", page: "model", claim: `${item.title ?? label}${item.description ? ": " + (item.description.txt ?? item.description) : ""}`, source, evidenceText: evidence, evidence: evs });
   }
   // View budget: a structural view past ~20 boxes or ~30 arrows is unreadable at page width.
-  for (const v of Object.values(model.views ?? {})) {
+  for (const v of Object.values<any>(model.views ?? {})) {
     if (!v.sourcePath) continue;
     const n = (v.nodes ?? []).length, e = (v.edges ?? []).length;
     if (n > VIEW_BUDGET.nodes || e > VIEW_BUDGET.edges) problems.push(`model view ${v.id}: ${n} elements and ${e} relations; keep a view to ${VIEW_BUDGET.nodes} elements and ${VIEW_BUDGET.edges} relations (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);

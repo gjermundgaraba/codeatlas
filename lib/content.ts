@@ -12,42 +12,44 @@
 //   content/evals/<name>.json       Eval tables: {title, columns, rows, notes}.
 import fs from "node:fs";
 import path from "node:path";
-import { CITE_RE } from "./util.ts";
+import { CITE_RE, type Atlas } from "./util.ts";
 
 const KINDS = ["overview", "guide", "wiki", "flow", "decision", "eval", "agents", "note"];
 
-export function parsePage(atlas, file) {
+export type PageMeta = Record<string, any>;
+export function parsePage(atlas: Atlas, file: string) {
   const rel = path.relative(atlas.content("pages"), file).replace(/\\/g, "/");
   const slug = rel.replace(/\.md$/, "");
   const raw = fs.readFileSync(file, "utf8");
-  const meta = {};
+  const meta: PageMeta = {};
   let body = raw, bodyOffset = 0;
   const fm = raw.match(/^---\n([\s\S]*?)\n---\n/);
   if (fm) {
-    for (const line of fm[1].split("\n")) {
+    for (const line of fm[1]!.split("\n")) {
       const m = line.match(/^([A-Za-z][\w-]*):\s*(.*)$/);
       if (!m) continue;
-      let v = m[2].trim();
+      let v: string | string[] | boolean | number = m[2]!.trim();
       if (/^\[.*\]$/.test(v)) v = v.slice(1, -1).split(",").map((s) => s.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
       else if (/^(true|false)$/.test(v)) v = v === "true";
       else if (/^-?\d+(\.\d+)?$/.test(v)) v = +v;
       else v = v.replace(/^["']|["']$/g, "");
-      meta[m[1]] = v;
+      meta[m[1]!] = v;
     }
     body = raw.slice(fm[0].length);
     bodyOffset = fm[0].split("\n").length - 1;
   }
   const h1 = body.match(/^#\s+(.+)$/m)?.[1];
-  const kind = KINDS.includes(meta.kind) ? meta.kind : slug.startsWith("wiki/") ? "wiki" : "guide";
+  const kind: string = KINDS.includes(meta.kind) ? meta.kind : slug.startsWith("wiki/") ? "wiki" : "guide";
   return { file, slug, meta, body, bodyOffset, kind, title: meta.title ?? h1 ?? slug, group: meta.group ?? defaultGroup(kind), order: meta.order ?? 100 };
 }
 
 /** Splits one Markdown line into claims: each claim is the text before a run of citations that are
  *  separated only by spaces, commas, semicolons or parentheses. Shared by `atlas check` and the site,
  *  so the claim ids (<slug>#<n>) the verifier audits are the ones the site badges. */
-export function citationGroups(line) {
-  const groups = [];
-  let cur = null, last = 0;
+interface CitationGroup { textStart: number; index: number; end: number; items: RegExpExecArray[] }
+export function citationGroups(line: string) {
+  const groups: CitationGroup[] = [];
+  let cur: CitationGroup | null = null, last = 0;
   for (const m of line.matchAll(CITE_RE)) {
     if (cur && !/^[\s,;)(]*$/.test(line.slice(cur.end, m.index))) { groups.push(cur); last = cur.end; cur = null; }
     if (!cur) cur = { textStart: last, index: m.index, end: 0, items: [] };
@@ -58,8 +60,8 @@ export function citationGroups(line) {
   return groups.map((g) => ({ ...g, claim: line.slice(g.textStart, g.index).replace(CITE_RE, "").replace(/^[\s|*\->#\d.]+/, "").replace(/\s+/g, " ").trim() }));
 }
 
-function defaultGroup(kind) {
-  return { overview: "Start", guide: "Guide", wiki: "Wiki", flow: "Flows", decision: "Decisions", eval: "Evaluation", agents: "For agents", note: "Notes" }[kind];
+function defaultGroup(kind: string): string | undefined {
+  return ({ overview: "Start", guide: "Guide", wiki: "Wiki", flow: "Flows", decision: "Decisions", eval: "Evaluation", agents: "For agents", note: "Notes" } as Record<string, string>)[kind];
 }
 
 /** A checked diagram, content/views/<name>.json:
@@ -69,12 +71,13 @@ function defaultGroup(kind) {
  *  Every edge needs a label and evidence; `atlas check` verifies each evidence range like a citation.
  *  Sequence edges are messages in order; flow nodes are laid out in layers along the edges. */
 export const DIAGRAM_BUDGET = { nodes: 20, edges: 30, lanes: 8 };
-export function parseDiagram(file) {
+export interface DiagramRef { where: string; path: string; start: number; end: number; text: string }
+export function parseDiagram(file: string): { name: string; spec?: any; errors: string[]; refs: DiagramRef[] } {
   const name = path.basename(file, ".json");
-  const errors = [];
+  const errors: string[] = [];
   let d;
-  try { d = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { return { name, errors: [`invalid JSON ${e.message}`], refs: [] }; }
-  const nodes = Array.isArray(d.nodes) ? d.nodes : [], edges = Array.isArray(d.edges) ? d.edges : [];
+  try { d = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { return { name, errors: [`invalid JSON ${(e as Error).message}`], refs: [] }; }
+  const nodes: any[] = Array.isArray(d.nodes) ? d.nodes : [], edges: any[] = Array.isArray(d.edges) ? d.edges : [];
   if (!d.title) errors.push("needs a title: the one sentence the diagram proves");
   if (!["flow", "sequence"].includes(d.kind ?? "flow")) errors.push(`kind must be flow or sequence, not ${d.kind}`);
   const ids = new Set();
@@ -82,11 +85,11 @@ export function parseDiagram(file) {
   if (!edges.length) errors.push("has no edges; a diagram without arrows is a list");
   const max = d.kind === "sequence" ? DIAGRAM_BUDGET.lanes : DIAGRAM_BUDGET.nodes;
   if (nodes.length > max || edges.length > DIAGRAM_BUDGET.edges) errors.push(`${nodes.length} nodes and ${edges.length} edges; keep a ${d.kind ?? "flow"} diagram to ${max} nodes and ${DIAGRAM_BUDGET.edges} edges, or split it`);
-  const refs = [];
-  const ref = (where, ev, text) => {
+  const refs: DiagramRef[] = [];
+  const ref = (where: string, ev: unknown, text: string) => {
     const m = String(ev ?? "").match(/^(.+?)#L(\d+)(?:-L(\d+))?$/);
     if (!m) { errors.push(`${where}: evidence must be path#La-Lb, not ${JSON.stringify(ev ?? null)}`); return; }
-    refs.push({ where, path: m[1], start: +m[2], end: +(m[3] ?? m[2]), text });
+    refs.push({ where, path: m[1]!, start: +m[2]!, end: +(m[3] ?? m[2]), text });
   };
   nodes.forEach((n) => { if (n.evidence) ref(`node ${n.id}`, n.evidence, `${n.label}${n.sub ? ` (${n.sub})` : ""}`); });
   edges.forEach((e, i) => {

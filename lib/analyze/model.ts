@@ -7,24 +7,29 @@
 // Each module becomes a component of the first container whose prefix matches it.
 import fs from "node:fs";
 import path from "node:path";
-import { readJSON, writeJSON } from "../util.ts";
+import { readJSON, writeJSON, type Atlas, type AtlasConfig, type ComponentRule, type Container } from "../util.ts";
+import type { FileEdge, Files, ModuleEdge, Modules } from "../facts.ts";
 import { unitsModel, unitsSpec } from "./units-model.ts";
 
-const q = (s) => String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-const ident = (s) => (s.replace(/[^A-Za-z0-9]+(.)?/g, (_, c) => (c ? c.toUpperCase() : "")).replace(/^[^A-Za-z]+/, "") || "x").replace(/^./, (c) => c.toLowerCase());
+type ModelConfig = NonNullable<AtlasConfig["model"]>;
+type Rule = ComponentRule & { technology?: string; description?: string; res: RegExp[] };
+export interface Comp { id: string; container: string; members: string[]; loc: number; rule: Rule | undefined; module: string | null }
+export type Pairs = Record<string, string[]>;
+export const q = (s: unknown) => String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+export const ident = (s: string) => (s.replace(/[^A-Za-z0-9]+(.)?/g, (_: string, c: string | undefined) => (c ? c.toUpperCase() : "")).replace(/^[^A-Za-z]+/, "") || "x").replace(/^./, (c: string) => c.toLowerCase());
 
-export function generateModel(atlas) {
-  const files = readJSON(atlas.facts("files.json"));
-  const modules = readJSON(atlas.facts("modules.json"));
-  const medges = readJSON(atlas.facts("module-edges.json"));
-  const edges = readJSON(atlas.facts("edges.json"));
+export function generateModel(atlas: Atlas) {
+  const files: Files = readJSON(atlas.facts("files.json"));
+  const modules: Modules = readJSON(atlas.facts("modules.json"));
+  const medges: ModuleEdge[] = readJSON(atlas.facts("module-edges.json"));
+  const edges: FileEdge[] = readJSON(atlas.facts("edges.json"));
   const inv = readJSON(atlas.facts("inventory.json"));
-  const cfg = (atlas.config.model ??= {});
+  const cfg: ModelConfig = (atlas.config.model ??= {});
 
   if (!cfg.containers?.length) {
     const pkgs = [...new Set(Object.values(modules).map((m) => m.package))].sort();
     cfg.containers = pkgs.map((p) => ({
-      id: ident(p === "." ? "root" : p.split("/").pop()),
+      id: ident(p === "." ? "root" : p.split("/").pop()!),
       title: p === "." ? atlas.config.name : p,
       technology: "",
       paths: [p === "." ? "" : p + "/"],
@@ -42,16 +47,16 @@ export function generateModel(atlas) {
   // was written) are declared here, so the generated components below always have a parent.
   const declared = declaredContainers(dir);
   const missing = cfg.containers.filter((c) => !declared.has(c.id));
-  const stale = [...declared].filter((id) => !cfg.containers.some((c) => c.id === id));
+  const stale = [...declared].filter((id) => !cfg.containers!.some((c) => c.id === id));
   const views = path.join(dir, "views.c4");
 
   const { owner, unmatched } = fileOwners(cfg, files);
-  const comp = {};
+  const comp: Record<string, Comp> = {};
   for (const [f, key] of Object.entries(owner)) {
-    const r = files[f];
+    const r = files[f]!;
     if (r.test || !key.includes(".")) continue;
     const rule = ruleOf(cfg, f);
-    const [container, id] = key.split(".");
+    const [container = "", id = ""] = key.split(".");
     const c = (comp[key] ??= { id, container, members: [], loc: 0, rule, module: rule ? null : r.module });
     c.members.push(f);
     c.loc += r.loc;
@@ -59,7 +64,7 @@ export function generateModel(atlas) {
   // Which model element owns each code file, tests included (keys are paths under `system.`). The one
   // file-to-component mapping: `atlas reflexion`, `atlas rules` and the query matrix all read it.
   writeJSON(atlas.facts("model-map.json"), owner);
-  const names = {}, pairs = {};
+  const names: Record<string, Record<string, number>> = {}, pairs: Pairs = {};
   for (const e of edges) {
     if (files[e.from]?.test) continue;
     const a = owner[e.from], b = owner[e.to];
@@ -81,14 +86,14 @@ export function generateModel(atlas) {
     "model {",
   ];
   if (missing.length) L.push("  extend system {", ...missing.map((c) => containerBlock(c, inv, "    ")), "  }");
-  const byContainer = {};
+  const byContainer: Record<string, Comp[]> = {};
   for (const c of Object.values(comp)) (byContainer[c.container] ??= []).push(c);
   for (const k of Object.keys(unitsOn?.children ?? {})) if (!k.includes(".")) byContainer[k] ??= [];
   for (const [cid, list] of Object.entries(byContainer)) {
     L.push(`  extend system.${cid} {`);
     for (const c of list.sort((a, b) => a.id.localeCompare(b.id))) {
       c.members.sort();
-      const title = c.rule?.title ?? c.module.split("/").slice(-1)[0];
+      const title = c.rule?.title ?? c.module!.split("/").slice(-1)[0];
       L.push(`    ${c.id} = component '${q(title)}' {`);
       if (c.rule?.technology) L.push(`      technology '${q(c.rule.technology)}'`);
       L.push(`      description '${q(c.rule?.description ?? `${c.members.length} files, ${c.loc} lines in ${c.module}`)}'`);
@@ -100,7 +105,7 @@ export function generateModel(atlas) {
       L.push(...(unitsOn?.children[`${cid}.${c.id}`] ?? []));
       L.push("    }");
     }
-    L.push(...(unitsOn?.children[cid] ?? []).map((l) => l.slice(2)));
+    L.push(...(unitsOn?.children[cid] ?? []).map((l: string) => l.slice(2)));
     L.push("  }");
   }
   let relations = 0;
@@ -129,39 +134,40 @@ export function generateModel(atlas) {
  *  paths, first match wins; a rule without an id assigns files to the container itself), then one
  *  component per module inside the container whose path prefix matches. `atlas diff` applies the same
  *  mapping to the files of another revision. */
-export function fileOwners(cfg, files) {
-  const containerOf = (mod) => (cfg.containers ?? []).find((c) => c.paths.some((p) => mod === p.replace(/\/$/, "") || mod.startsWith(p) || p === ""));
+export function fileOwners(cfg: ModelConfig, files: Record<string, { module: string; test: boolean }>) {
+  const containerOf = (mod: string) => (cfg.containers ?? []).find((c) => c.paths.some((p) => mod === p.replace(/\/$/, "") || mod.startsWith(p) || p === ""));
   const hasRules = (cfg.components ?? []).length > 0;
-  const owner = {}, unmatched = [];
+  const owner: Record<string, string> = {}, unmatched: string[] = [];
   for (const [f, r] of Object.entries(files)) {
     const rule = ruleOf(cfg, f);
     if (rule) { owner[f] = rule.id ? `${rule.container}.${rule.id}` : rule.container; continue; }
     const c = containerOf(r.module);
     if (!c) { if (!r.test) unmatched.push(f); continue; }
-    owner[f] = `${c.id}.${ident(r.module.split("/").slice(-1)[0]) || "root"}`;
+    owner[f] = `${c.id}.${ident(r.module.split("/").slice(-1)[0]!) || "root"}`;
     if (hasRules && !r.test) unmatched.push(f);
   }
   return { owner, unmatched };
 }
 
-const ruleCache = new WeakMap();
-function ruleOf(cfg, f) {
+const ruleCache = new WeakMap<ComponentRule[], Rule[]>();
+function ruleOf(cfg: ModelConfig, f: string) {
   const list = cfg.components ?? [];
   if (!ruleCache.has(list)) ruleCache.set(list, list.map((r) => ({ ...r, res: r.paths.map((p) => new RegExp(p)) })));
-  return ruleCache.get(list).find((x) => x.res.some((re) => re.test(f)));
+  return ruleCache.get(list)!.find((x) => x.res.some((re) => re.test(f)));
 }
 
 /** Container ids declared (`id = container`) in the hand-owned .c4 files. */
-function declaredContainers(dir) {
-  const ids = new Set();
+function declaredContainers(dir: string) {
+  const ids = new Set<string>();
   for (const f of fs.readdirSync(dir)) {
     if (!f.endsWith(".c4") || f === "components.generated.c4") continue;
-    for (const m of fs.readFileSync(path.join(dir, f), "utf8").matchAll(/^\s*([A-Za-z_][\w-]*)\s*=\s*container\b/gm)) ids.add(m[1]);
+    for (const m of fs.readFileSync(path.join(dir, f), "utf8").matchAll(/^\s*([A-Za-z_][\w-]*)\s*=\s*container\b/gm)) ids.add(m[1]!);
   }
   return ids;
 }
 
-function containerBlock(c, inv, pad) {
+type Inventory = { manifests: string[]; deploy: string[]; docs: string[] };
+function containerBlock(c: Container, inv: Inventory, pad: string) {
   const dirOf = (c.paths[0] || ".").replace(/\/$/, "");
   const evidence = inv.manifests.find((m) => path.posix.dirname(m) === dirOf) ?? (c.paths[0] ? dirOf : "TODO");
   return [
@@ -175,7 +181,7 @@ function containerBlock(c, inv, pad) {
   ].join("\n");
 }
 
-function starterSystem(atlas, containers, inv) {
+function starterSystem(atlas: Atlas, containers: Container[], inv: Inventory) {
   return `// Hand-owned part of the architecture model. Written once by \`atlas analyze\` as a starter;
 // edit it freely. Components and their import edges are generated into components.generated.c4.
 //
@@ -240,8 +246,8 @@ ${containers.map((c) => containerBlock(c, inv, "    ")).join("\n")}
 // with more than VIEW_MAX components gets several views, each a group of components that import each other.
 const VIEW_MAX = 12;
 
-function starterViews(containers, comp, pairs) {
-  const views = [];
+function starterViews(containers: Container[], comp: Record<string, Comp>, pairs: Pairs) {
+  const views: string[] = [];
   for (const c of containers) {
     const ids = Object.values(comp).filter((x) => x.container === c.id).map((x) => x.id).sort();
     if (ids.length <= VIEW_MAX) {
@@ -277,21 +283,21 @@ ${views.join("\n")}
 
 /** Splits a container's components into groups of at most VIEW_MAX, growing each group from the most
  *  connected component left along its heaviest import edges. */
-function groupComponents(cid, ids, pairs) {
-  const w = new Map();
-  const bump = (a, b, n) => { w.set(`${a}\t${b}`, (w.get(`${a}\t${b}`) ?? 0) + n); w.set(`${b}\t${a}`, (w.get(`${b}\t${a}`) ?? 0) + n); };
+function groupComponents(cid: string, ids: string[], pairs: Pairs) {
+  const w = new Map<string, number>();
+  const bump = (a: string, b: string, n: number) => { w.set(`${a}\t${b}`, (w.get(`${a}\t${b}`) ?? 0) + n); w.set(`${b}\t${a}`, (w.get(`${b}\t${a}`) ?? 0) + n); };
   for (const [k, ps] of Object.entries(pairs)) {
     const [a, b] = k.split(" -> ").map((x) => x.split("."));
-    if (a[0] === cid && b[0] === cid && a.length === 2 && b.length === 2) bump(a[1], b[1], ps.length);
+    if (a![0] === cid && b![0] === cid && a!.length === 2 && b!.length === 2) bump(a![1]!, b![1]!, ps.length);
   }
-  const weight = (x, group) => group.reduce((n, y) => n + (w.get(`${x}\t${y}`) ?? 0), 0);
-  const left = new Set(ids), groups = [], loose = [];
+  const weight = (x: string, group: string[]) => group.reduce((n, y) => n + (w.get(`${x}\t${y}`) ?? 0), 0);
+  const left = new Set(ids), groups: string[][] = [], loose: string[] = [];
   while (left.size) {
-    const seed = [...left].sort((a, b) => weight(b, ids) - weight(a, ids) || a.localeCompare(b))[0];
+    const seed = [...left].sort((a, b) => weight(b, ids) - weight(a, ids) || a.localeCompare(b))[0]!;
     const g = [seed];
     left.delete(seed);
     while (g.length < VIEW_MAX) {
-      const next = [...left].map((x) => [x, weight(x, g)]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+      const next = [...left].map((x): [string, number] => [x, weight(x, g)]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
       if (!next) break;
       g.push(next[0]);
       left.delete(next[0]);

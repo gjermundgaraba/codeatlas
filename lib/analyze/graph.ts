@@ -4,13 +4,14 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, trackedFiles, writeJSON } from "../util.ts";
+import { ROOT, trackedFiles, writeJSON, type Atlas } from "../util.ts";
+import type { Calls, FileEdge, Files, ModuleEdge, Modules, Units } from "../facts.ts";
 import { analyzeTs } from "./ts.ts";
 import { effectUnits } from "./effect.ts";
 import { extractCalls, pythonCalls } from "./calls.ts";
 
 
-const LANG = [
+const LANG: [RegExp, string][] = [
   [/\.(ts|tsx|mts|cts)$/, "typescript"], [/\.(js|jsx|mjs|cjs)$/, "javascript"], [/\.py$/, "python"], [/\.go$/, "go"],
   [/\.rs$/, "rust"], [/\.(java|kt|kts|scala)$/, "jvm"], [/\.(cs|fs)$/, "dotnet"], [/\.(c|h|cc|cpp|cxx|hpp|hh)$/, "c/c++"],
   [/\.rb$/, "ruby"], [/\.php$/, "php"], [/\.swift$/, "swift"], [/\.(ex|exs)$/, "elixir"], [/\.sol$/, "solidity"],
@@ -27,7 +28,7 @@ const CI_FILES = /^(\.github\/workflows\/[^/]+\.ya?ml|\.gitlab-ci\.yml|\.circlec
 const DEPLOY_FILES = /(^|\/)(Dockerfile[^/]*|docker-compose[^/]*\.ya?ml|compose\.ya?ml|fly\.toml|Procfile|app\.yaml|vercel\.json|netlify\.toml|render\.yaml|[^/]+\.tf|Chart\.yaml|values[^/]*\.yaml|kustomization\.yaml|k8s\/[^/]+\.ya?ml|serverless\.ya?ml|nginx[^/]*\.conf)$/;
 const ENTRY_NAMES = /(^|\/)(main|index|cli|server|app|__main__|manage|wsgi|asgi|cmd)\.[a-z]+$|(^|\/)cmd\/[^/]+\/main\.go$|(^|\/)bin\/[^/]+$/;
 
-export function analyzeGraph(atlas) {
+export function analyzeGraph(atlas: Atlas) {
   const { target, git, config } = atlas;
   const exclude = [...DEFAULT_EXCLUDE, ...(config.scope?.exclude ?? []).map((r) => new RegExp(r))];
   const all = trackedFiles(git);
@@ -37,8 +38,8 @@ export function analyzeGraph(atlas) {
   // Package roots: directories holding a manifest. A file's package is the deepest root above it.
   const manifests = inScope.filter((f) => MANIFESTS.test(f));
   const roots = [...new Set(manifests.map((m) => path.posix.dirname(m)))].sort((a, b) => b.length - a.length);
-  const pkgOf = (f) => roots.find((r) => r === "." || f.startsWith(r + "/")) ?? ".";
-  const moduleOf = (f) => {
+  const pkgOf = (f: string) => roots.find((r) => r === "." || f.startsWith(r + "/")) ?? ".";
+  const moduleOf = (f: string) => {
     const r = pkgOf(f);
     let rel = r === "." ? f : f.slice(r.length + 1);
     let prefix = r === "." ? "" : r + "/";
@@ -48,7 +49,7 @@ export function analyzeGraph(atlas) {
     return seg.length > 1 ? prefix + seg[0] : (prefix ? prefix.replace(/\/$/, "") : "(root)");
   };
 
-  const files = {};
+  const files: Files = {};
   // Code in dot-directories (.agents/skills, .amp/plugins, .claude, .vscode) is tooling, not the product;
   // it stays in the inventory (rule files, CI) but is not analysed as code unless scope.include names it.
   const include = (config.scope?.include ?? []).map((r) => new RegExp(r));
@@ -63,11 +64,11 @@ export function analyzeGraph(atlas) {
     files[f] = { lang, loc: src.split("\n").length, test: TEST_RE.test(f), package: pkgOf(f), module: moduleOf(f), defs: [], imports: [] };
   }
   const fileSet = new Set(Object.keys(files));
-  const adapters = {};
+  const adapters: Record<string, Record<string, unknown>> = {};
 
   // --- JS / TS (TypeScript compiler API, see ts.ts) ---------------------------------------------
   const jsFiles = Object.keys(files).filter((f) => files[f].lang === "typescript" || files[f].lang === "javascript");
-  let tsGraph = null, units = null, calls = null;
+  let tsGraph: ReturnType<typeof analyzeTs> | null = null, units: Units | null = null, calls: Calls | null = null;
   if (jsFiles.length) {
     tsGraph = analyzeTs({ target, files, jsFiles, tracked: inScope, manifests });
     adapters.typescript = { files: jsFiles.length, parseErrors: tsGraph.parseErrors, tsconfigs: tsGraph.tsconfigs, declarations: Object.keys(tsGraph.decls).length, references: tsGraph.refs.length };
@@ -88,7 +89,7 @@ export function analyzeGraph(atlas) {
     const r = spawnSync("python3", ["-I", path.join(ROOT, "lib/analyze/python_graph.py"), target, listing], { encoding: "utf8", maxBuffer: 1 << 30 });
     fs.rmSync(listing);
     if (r.status === 0) {
-      const res = JSON.parse(r.stdout);
+      const res: Record<string, { defs: Files[string]["defs"]; imports: Files[string]["imports"]; parseError?: string }> = JSON.parse(r.stdout);
       let parseErrors = 0;
       for (const [f, v] of Object.entries(res)) {
         files[f].defs = v.defs; files[f].imports = v.imports;
@@ -105,8 +106,8 @@ export function analyzeGraph(atlas) {
     const mods = manifests.filter((m) => m.endsWith("go.mod")).map((m) => {
       const mod = fs.readFileSync(path.join(target, m), "utf8").match(/^module\s+(\S+)/m)?.[1];
       return { dir: path.posix.dirname(m), mod };
-    }).filter((m) => m.mod).sort((a, b) => b.mod.length - a.mod.length);
-    const byDir = {};
+    }).filter((m): m is { dir: string; mod: string } => !!m.mod).sort((a, b) => b.mod.length - a.mod.length);
+    const byDir: Record<string, string[]> = {};
     for (const f of goFiles) (byDir[path.posix.dirname(f)] ??= []).push(f);
     for (const f of goFiles) {
       const src = fs.readFileSync(path.join(target, f), "utf8");
@@ -130,8 +131,8 @@ export function analyzeGraph(atlas) {
   }
 
   // --- Edges, modules, order -------------------------------------------------------------------
-  const edges = {};
-  const inbound = {};
+  const edges: Record<string, { from: string; to: string; weight: number; names: Set<string>; typeOnly: boolean }> = {};
+  const inbound: Record<string, number> = {};
   for (const [f, r] of Object.entries(files)) {
     for (const i of r.imports) {
       if (!i.file || i.file === f) continue;
@@ -143,16 +144,16 @@ export function analyzeGraph(atlas) {
       if (!r.test) inbound[i.file] = (inbound[i.file] ?? 0) + 1;
     }
   }
-  const edgeList = Object.values(edges).map((e) => ({ ...e, weight: +e.weight.toFixed(2), names: [...e.names].slice(0, 12), typeOnly: e.typeOnly || undefined }));
+  const edgeList: FileEdge[] = Object.values(edges).map((e) => ({ ...e, weight: +e.weight.toFixed(2), names: [...e.names].slice(0, 12), typeOnly: e.typeOnly || undefined } as FileEdge));
   for (const [f, r] of Object.entries(files)) r.inbound = inbound[f] ?? 0;
 
-  const modules = {};
+  const modules: Modules = {};
   for (const [f, r] of Object.entries(files)) {
     const m = (modules[r.module] ??= { package: r.package, files: 0, testFiles: 0, loc: 0, langs: {}, inbound: 0, outbound: 0 });
     if (r.test) m.testFiles++;
     else { m.files++; m.loc += r.loc; m.langs[r.lang] = (m.langs[r.lang] ?? 0) + 1; }
   }
-  const modEdges = {};
+  const modEdges: Record<string, ModuleEdge> = {};
   for (const e of edgeList) {
     if (files[e.from].test) continue;
     const a = files[e.from].module, b = files[e.to].module;
@@ -162,10 +163,10 @@ export function analyzeGraph(atlas) {
     me.imports++;
     modules[a].outbound++; modules[b].inbound++;
   }
-  const deps = {};
+  const deps: Record<string, Set<string>> = {};
   for (const e of Object.values(modEdges)) (deps[e.from] ??= new Set()).add(e.to);
-  const order = [], seen = new Set(), stack = new Set(), cycles = [];
-  const visit = (m) => {
+  const order: string[] = [], seen = new Set<string>(), stack = new Set<string>(), cycles: string[] = [];
+  const visit = (m: string) => {
     if (seen.has(m)) return;
     if (stack.has(m)) { cycles.push(m); return; }
     stack.add(m);
@@ -177,7 +178,7 @@ export function analyzeGraph(atlas) {
   // --- Repo map: personalized PageRank (uniform seed) over the file graph -----------------------
   const nodes = Object.keys(files).filter((f) => !files[f].test);
   const idx = Object.fromEntries(nodes.map((f, i) => [f, i]));
-  const out = nodes.map(() => []);
+  const out: [number, number][][] = nodes.map(() => []);
   for (const e of edgeList) if (e.from in idx && e.to in idx) out[idx[e.from]].push([idx[e.to], Math.sqrt(e.weight)]);
   let rank = nodes.map(() => 1 / nodes.length);
   for (let it = 0; it < 60; it++) {
@@ -193,9 +194,9 @@ export function analyzeGraph(atlas) {
   nodes.forEach((f, i) => (files[f].rank = +(rank[i] * nodes.length).toFixed(3)));
 
   // Symbol uses: how many non-test files import each exported name.
-  const uses = {};
+  const uses: Record<string, Record<string, number>> = {};
   for (const e of edgeList) if (!files[e.from].test) for (const n of e.names) (uses[e.to] ??= {})[n] = (uses[e.to][n] ?? 0) + 1;
-  const ranked = [...nodes].sort((a, b) => files[b].rank - files[a].rank);
+  const ranked = [...nodes].sort((a, b) => files[b]!.rank! - files[a]!.rank!);
   const budget = config.repoMapChars ?? 16000;
   let map = `# Repo map (central files by PageRank over the import graph, with their most-used definitions)\n\n`;
   for (const f of ranked) {
@@ -209,9 +210,9 @@ export function analyzeGraph(atlas) {
   }
 
   // --- Inventory -------------------------------------------------------------------------------
-  const langs = {};
+  const langs: Record<string, { files: number; testFiles: number; loc: number }> = {};
   for (const r of Object.values(files)) { const l = (langs[r.lang] ??= { files: 0, testFiles: 0, loc: 0 }); r.test ? l.testFiles++ : (l.files++, (l.loc += r.loc)); }
-  const pkgScripts = {};
+  const pkgScripts: Record<string, unknown> = {};
   for (const m of manifests.filter((m) => m.endsWith("package.json"))) {
     try { const j = JSON.parse(fs.readFileSync(path.join(target, m), "utf8")); if (j.scripts) pkgScripts[m] = j.scripts; } catch {}
   }

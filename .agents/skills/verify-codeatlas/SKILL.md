@@ -17,7 +17,7 @@ Run `npm test` for every change. It passing is necessary, not proof: it shows th
 
 ```sh
 ATLAS=$(node --input-type=module -e 'const { makeFixture } = await import("./test/fixture.mjs"); console.log(makeFixture().dir)')
-A="node $PWD/bin/atlas.mjs"
+A="node $PWD/bin/atlas.ts"
 (cd "$ATLAS" && $A analyze && $A check && $A build)
 ```
 

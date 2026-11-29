@@ -3,28 +3,32 @@
 // still exists elsewhere in the file (relink, no re-check); stale otherwise. With --relink the
 // moved citations are rewritten in place in content/pages, so only stale claims need an agent.
 import fs from "node:fs";
-import { hash16, readJSONL, revReader, writeJSON } from "./util.ts";
+import { hash16, readJSONL, revReader, writeJSON, type Atlas } from "./util.ts";
+import type { Claim, Evidence } from "./check.ts";
 
-export function refresh(atlas, rev = "HEAD", { relink = false } = {}) {
-  const claims = readJSONL(atlas.build("claims.jsonl"));
+type Cited = Extract<Evidence, { start: number }>;
+type Move = Cited & { newStart: number; newEnd: number };
+
+export function refresh(atlas: Atlas, rev = "HEAD", { relink = false } = {}) {
+  const claims: Claim[] = readJSONL(atlas.build("claims.jsonl"));
   if (!claims.length) throw new Error("no build/claims.jsonl; run `atlas check` first");
-  const head = claims[0].head;
+  const head = claims[0]!.head!;
   const target = atlas.git("rev-parse", rev).trim();
   const atHead = revReader(atlas.git, head);
   const atRev = revReader(atlas.git, target);
   const changed = new Set(atlas.git("diff", "--name-only", head, target).split("\n").filter(Boolean));
-  const result = { from: head, to: target, changedFiles: changed.size, ok: 0, moved: [], stale: [], gone: [] };
+  const result = { from: head, to: target, changedFiles: changed.size, ok: 0, moved: [] as { id: string; page: string; moves: Move[] }[], stale: [] as { id: string; page: string; line: number | undefined; claim: string; evidence: string[] }[], gone: [] as string[], relinked: undefined as number | undefined };
   for (const c of claims) {
-    const evs = (c.evidence ?? []).filter((e) => e.path && e.ok);
+    const evs = (c.evidence ?? []).filter((e): e is Cited => !!e.path && e.ok);
     if (!evs.length) continue;
     let state = "ok";
-    const moves = [];
+    const moves: Move[] = [];
     for (const e of evs) {
       if (!changed.has(e.path)) continue;
       const L = atRev(e.path);
       if (!L) { state = "gone"; break; }
       if (hash16(L.slice(e.start - 1, e.end).join("\n")) === e.sha256) continue;
-      const block = atHead(e.path).slice(e.start - 1, e.end);
+      const block = atHead(e.path)!.slice(e.start - 1, e.end);
       const at = findBlock(L, block);
       if (at > 0) moves.push({ ...e, newStart: at, newEnd: at + block.length - 1 });
       else state = "stale";
@@ -53,7 +57,7 @@ export function refresh(atlas, rev = "HEAD", { relink = false } = {}) {
   return result;
 }
 
-function findBlock(L, block) {
+function findBlock(L: string[], block: string[]) {
   if (!block.length) return -1;
   for (let i = 0; i + block.length <= L.length; i++) {
     let ok = true;

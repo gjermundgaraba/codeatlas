@@ -53,4 +53,4 @@ A diagram is a JSON file `content/views/<name>.json` that the site draws inline 
 
 ## Done when
 
-`node <codeatlas>/bin/atlas.mjs build` from {{ATLAS}} prints no problems, the guide embeds at least 3 diagrams, and you have opened the built `guide.html` and checked that every diagram draws and its arrows open the cited lines. Your final message lists the reader questions from the plan that the guide answers and those it leaves to the walkthroughs or the model views.
+`node <codeatlas>/bin/atlas.ts build` from {{ATLAS}} prints no problems, the guide embeds at least 3 diagrams, and you have opened the built `guide.html` and checked that every diagram draws and its arrows open the cited lines. Your final message lists the reader questions from the plan that the guide answers and those it leaves to the walkthroughs or the model views.

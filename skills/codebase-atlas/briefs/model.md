@@ -29,4 +29,4 @@ Write the views listed in the plan: at least a context view, a containers view w
 
 ## Done when
 
-`node <codeatlas>/bin/atlas.mjs check` from {{ATLAS}} prints no `model` problems. Your final message lists the views, the number of elements and relations by source, and every `inferred` item with what would confirm it.
+`node <codeatlas>/bin/atlas.ts check` from {{ATLAS}} prints no `model` problems. Your final message lists the views, the number of elements and relations by source, and every `inferred` item with what would confirm it.

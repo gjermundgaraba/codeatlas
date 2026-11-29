@@ -56,13 +56,13 @@ Not every repository has every fact: without TypeScript there is no declaration 
 
 ## How to work
 
-1. Draft each candidate and test it before writing it down: `node <codeatlas>/bin/atlas.mjs rules --try "forbid: path:src/billing/** -> package:pg"` (separate options with `;`, such as `"acyclic: src/**; level: module"`) prints whether it holds, how many edges it examined, and every violation with `file:line` evidence. Use `atlas query why <a> <b>` and `atlas query path <a> <b>` to understand a violation.
+1. Draft each candidate and test it before writing it down: `node <codeatlas>/bin/atlas.ts rules --try "forbid: path:src/billing/** -> package:pg"` (separate options with `;`, such as `"acyclic: src/**; level: module"`) prints whether it holds, how many edges it examined, and every violation with `file:line` evidence. Use `atlas query why <a> <b>` and `atlas query path <a> <b>` to understand a violation.
 2. A rule that examined 0 edges proves nothing, unless the rule is that A has no dependencies of that kind at all; otherwise tighten its selectors until it examines the code it is about.
 3. For each violation, read the cited line. Then decide:
    - It is a real, accepted crossing that the guidance names or the code plainly intends (a composition root that wires everything, a documented exception): record it as `except:` with the reason, citing the guidance in the rule's prose when it names the exception.
    - It is a narrow rule written too wide: narrow the selectors or the edge kinds, and say what the rule covers.
    - It contradicts the stated rule and nothing excuses it: still record it as `except:`, with a reason that starts with `drift:` and says what the guidance requires, so the Invariants page shows it as an open violation the team should fix. Do not drop a rule because the code breaks it once; that is the most useful finding.
    - It is too many to list (more than about five): the rule does not hold; drop it, and mention it in your final message.
-4. Write the rules to `{{ATLAS}}/content/rules.md`, then run `node <codeatlas>/bin/atlas.mjs rules` (every rule must hold, alone or with its exceptions, and no exception may be stale) and `node <codeatlas>/bin/atlas.mjs check` (the citations must verify). The site's Invariants page shows each rule with its status and evidence after `atlas build`.
+4. Write the rules to `{{ATLAS}}/content/rules.md`, then run `node <codeatlas>/bin/atlas.ts rules` (every rule must hold, alone or with its exceptions, and no exception may be stale) and `node <codeatlas>/bin/atlas.ts check` (the citations must verify). The site's Invariants page shows each rule with its status and evidence after `atlas build`.
 
 Your final message lists each rule's id, its status (holds, or holds with N exceptions), and for each exception the `file:line` and why it is allowed or drift; then the candidates you dropped and why.

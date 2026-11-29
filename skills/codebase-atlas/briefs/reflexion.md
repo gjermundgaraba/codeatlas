@@ -1,6 +1,6 @@
 # Reflexion brief: check the declared architecture against the code
 
-You are reviewing how the architecture model of the repository at {{TARGET}} matches its code, and fixing the model where it, not the code, is wrong. The atlas is `{{ATLAS}}`. Run the CLI as `node <codeatlas>/bin/atlas.mjs <command>` from `{{ATLAS}}`. Work read-only on the target.
+You are reviewing how the architecture model of the repository at {{TARGET}} matches its code, and fixing the model where it, not the code, is wrong. The atlas is `{{ATLAS}}`. Run the CLI as `node <codeatlas>/bin/atlas.ts <command>` from `{{ATLAS}}`. Work read-only on the target.
 
 ## What the comparison is
 
