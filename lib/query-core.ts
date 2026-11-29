@@ -34,7 +34,8 @@ export interface Row { parts: (string | Part)[]; depth?: number; detail?: Row[] 
 export type Answer = { q: string; title: string; summary: string; rows: Row[]; json: unknown; empty: boolean; error?: undefined; choices?: undefined } | { q: string; error: string; choices: string[] };
 type Resolved = { ids: string[]; label?: string; group?: string; key?: string; file?: string; module?: string; filesIn?: Set<string>; ambiguous?: undefined } | { ambiguous: string[]; ids?: undefined };
 
-export const QUESTIONS: { q: string; ask: string; args: string[]; opts: string[]; help: string; needs?: string }[] = [
+export type QuestionArg = "thing" | "to" | "focus";
+export const QUESTIONS: { q: string; ask: string; args: QuestionArg[]; opts: string[]; help: string; needs?: string }[] = [
   { q: "uses", ask: "Who uses {thing}?", args: ["thing"], opts: ["types", "tests"], help: "Direct users: references, yield*s, compositions." },
   { q: "blast", ask: "What can break if {thing} changes?", args: ["thing"], opts: ["types", "tests", "depth"], help: "Everything that can reach it, grouped by module." },
   { q: "who-provides", ask: "Who provides {thing}?", args: ["thing"], opts: ["tests"], help: "The layers that provide a service and the composition chain up to an entry point.", needs: "service" },

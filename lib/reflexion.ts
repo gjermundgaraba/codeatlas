@@ -23,7 +23,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, listFiles, readJSON, writeJSON, type Atlas } from "./util.ts";
+import { ROOT, listFiles, readJSON, writeJSON, type Atlas, fail } from "./util.ts";
 import type { Files, Graph, Units } from "./facts.ts";
 
 interface Item { kind: string; file: string; line: number; target?: string; targetLine?: number; detail: string }
@@ -46,7 +46,7 @@ export function exportModel(atlas: Atlas) {
   const out = atlas.build("likec4-model.json");
   fs.mkdirSync(path.dirname(out), { recursive: true });
   const x = spawnSync(path.join(ROOT, "node_modules/.bin/likec4"), ["export", "json", "-o", out, mdir], { encoding: "utf8", env });
-  if (x.status !== 0) throw new Error(`likec4 export json failed: ${(x.stderr || x.stdout).slice(-600)}`);
+  if (x.status !== 0) fail(`likec4 export json failed: ${(x.stderr || x.stdout).slice(-600)}`);
   return readJSON(out);
 }
 
@@ -54,7 +54,7 @@ export function reflexion(atlas: Atlas, model: any) {
   const cfg = atlas.config.reflexion ?? {};
   const files: Files = readJSON(atlas.facts("files.json"), {});
   const owner: Record<string, string> | null = readJSON(atlas.facts("model-map.json"), null);
-  if (!owner) throw new Error("facts/model-map.json is missing; run `atlas analyze` first");
+  if (!owner) fail("facts/model-map.json is missing; run `atlas analyze` first");
   const graph: Graph = readJSON(atlas.facts("graph.json"), { decls: {}, refs: [] });
   const units: Units | null = readJSON(atlas.facts("units.json"), null);
   const elements = model?.elements ?? {};
@@ -207,8 +207,8 @@ export function writeReflexion(atlas: Atlas, model: unknown) {
 
 /** Text for `atlas reflexion`. */
 export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { level?: string; cls?: string; evidence?: number } = {}) {
-  if (level && !r.levels[level]) throw new Error(`--level must be container or component`);
-  if (cls && !CLASSES.includes(cls)) throw new Error(`--class must be one of ${CLASSES.join(", ")}`);
+  if (level && !r.levels[level]) fail(`--level must be container or component`);
+  if (cls && !CLASSES.includes(cls)) fail(`--class must be one of ${CLASSES.join(", ")}`);
   const L: string[] = [];
   L.push(`reflexion @ ${r.head.slice(0, 8)}: ${r.declared} declared relations checked against the code, ${r.unchecked.length} not checkable; weak edges ${r.weakRule === "allow" ? "count as present, weak divergences do not warn" : "warn"}`);
   for (const l of level ? [level] : ["container", "component"]) {
