@@ -7,7 +7,7 @@ import { unitsModel, unitsSpec } from "./units-model.ts";
 
 type ModelConfig = NonNullable<AtlasConfig["model"]>;
 interface Comp { id: string; container: string; members: string[]; loc: number; rule: Rule | undefined; module: string | null }
-type Rule = ComponentRule & { technology?: string; description?: string; res: RegExp[] };
+type Rule = ComponentRule & { res: RegExp[] };
 const q = (s: unknown) => String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 export const ident = (s: string) => (s.replace(/[^A-Za-z0-9]+(.)?/g, (_: string, c: string | undefined) => (c ? c.toUpperCase() : "")).replace(/^[^A-Za-z]+/, "") || "x").replace(/^./, (c: string) => c.toLowerCase());
 
@@ -16,19 +16,19 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   const modules: Modules = yield* readJSON(atlas.facts("modules.json"));
   const edges: FileEdge[] = yield* readJSON(atlas.facts("edges.json"));
   const inv = yield* readJSON(atlas.facts("inventory.json"));
-  const cfg: ModelConfig = (atlas.config.model ??= {});
-
-  if (!cfg.containers?.length) {
+  const model = atlas.config.model ?? {};
+  let containers = model.containers ?? [];
+  if (!containers.length) {
     const pkgs = [...new Set(Object.values(modules).map((m) => m.package))].sort();
-    cfg.containers = pkgs.map((p) => ({
+    containers = pkgs.map((p) => ({
       id: containerId(p),
       title: p === "." ? atlas.config.name : p,
       technology: "",
       paths: [p === "." ? "" : p + "/"],
-    }));
-    cfg.containers.sort((a, b) => b.paths[0].length - a.paths[0].length);
-    yield* atlas.save();
+    })).sort((a, b) => b.paths[0].length - a.paths[0].length);
+    yield* writeJSON(path.join(atlas.dir, "atlas.json"), { ...atlas.config, model: { ...model, containers } });
   }
+  const cfg = { ...model, containers };
 
   const dir = atlas.content("model");
   const sys = path.join(dir, "system.c4");
@@ -37,7 +37,7 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   const handC4 = yield* Effect.forEach(handFiles, readText);
   const declared = declaredContainers(handC4);
   const missing = cfg.containers.filter((c) => !declared.has(c.id));
-  const stale = [...declared].filter((id) => !cfg.containers!.some((c) => c.id === id));
+  const stale = [...declared].filter((id) => !cfg.containers.some((c) => c.id === id));
   const views = path.join(dir, "views.c4");
 
   const { owner, unmatched } = fileOwners(cfg, files);
@@ -146,7 +146,7 @@ export function fileOwners(cfg: ModelConfig, files: Record<string, { module: str
 export const containerId = (pkg: string) => ident(pkg === "." ? "root" : pkg.split("/").pop()!);
 export const componentKey = (container: string, module: string) => `${container}.${ident(module.split("/").pop()!) || "root"}`;
 
-const ruleCache = new WeakMap<ComponentRule[], Rule[]>();
+const ruleCache = new WeakMap<readonly ComponentRule[], Rule[]>();
 function ruleOf(cfg: ModelConfig, f: string) {
   const list = cfg.components ?? [];
   if (!ruleCache.has(list)) ruleCache.set(list, list.map((r) => ({ ...r, res: r.paths.map((p) => new RegExp(p)) })));
@@ -176,7 +176,7 @@ function containerBlock(c: Container, inv: Inventory, pad: string) {
   ].join("\n");
 }
 
-function starterSystem(atlas: Atlas, containers: Container[], inv: Inventory) {
+function starterSystem(atlas: Atlas, containers: readonly Container[], inv: Inventory) {
   return `// Hand-owned part of the architecture model. Written once by \`atlas analyze\` as a starter;
 // edit it freely. Components and their import edges are generated into components.generated.c4.
 //
@@ -237,7 +237,7 @@ ${containers.map((c) => containerBlock(c, inv, "    ")).join("\n")}
 `;
 }
 
-function componentViews(containers: Container[], comp: Record<string, Comp>, drawn: Record<string, number>) {
+function componentViews(containers: readonly Container[], comp: Record<string, Comp>, drawn: Record<string, number>) {
   const views: string[] = [];
   for (const c of containers) {
     const ids = Object.values(comp).filter((x) => x.container === c.id).map((x) => x.id).sort();

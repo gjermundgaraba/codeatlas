@@ -65,6 +65,15 @@ test("renaming a container and component in atlas.json keeps the model valid", (
   assert.equal(f.atlas("analyze").code, 0);
 });
 
+test("a misplaced key in atlas.json fails with its path", () => {
+  const original = f.read("atlas.json");
+  setConfig((c) => { c.model.units = { externals: {} }; });
+  const c = f.atlas("check");
+  assert.notEqual(c.code, 0);
+  assert.match(c.out, /atlas\.json:[\s\S]*\["model"\]\["units"\]/);
+  f.write("atlas.json", original);
+});
+
 test("a declared relation from an element nested in a component is checked as that component", () => {
   f.write("content/model/intent.c4", `model {
   extend system.api.src {
