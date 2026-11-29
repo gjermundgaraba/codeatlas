@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// atlas: deterministic facts + grounded content + a static site, for one target repository.
 import fs from "node:fs";
 import path from "node:path";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
@@ -141,7 +140,6 @@ const queryCmd = Command.make("query", {
 
 const rules = Command.make("rules", { try: opt(Flag.String("try")), json: bool("json") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const file = atlas.content("rules.md");
-    // --try "forbid: a -> b; edges: runtime" evaluates one draft rule block; `;` separates its lines.
     const only = c.try ? [{ id: "try", line: 0, statement: "(draft)", reason: "(draft)", block: { lines: c.try.split(/;|\n/).map((text) => ({ text, line: 0 })) } }] as RuleSection[] : undefined;
     if (!only && !(yield* exists(file))) return yield* new AtlasError({ message: `no ${file}; write one (see \`atlas brief rules\`) or pass --try "<rule>"` });
     const facts = yield* loadFacts(atlas);
@@ -200,7 +198,6 @@ function report(r: CheckResult, warnings: boolean) {
   if (v.length) console.log(`audits: ${v.map(([k, n]) => `${n} ${k}`).join(", ")}`);
   if (r.unverified) console.log(`UNVERIFIED markers: ${r.unverified}`);
   if (r.rules) console.log(`rules: ${r.rules.rules} (${r.rules.holds} hold, ${r.rules.excepted} hold with ${r.rules.exceptions} known exceptions, ${r.rules.violated} violated${r.rules.invalid ? `, ${r.rules.invalid} invalid` : ""}); details in build/rules.json and \`atlas rules\``);
-  // Reflexion warnings fold into one count line (`atlas reflexion` or --warnings lists them); others print.
   const rx = r.reflexionWarnings;
   if (rx.length && !warnings) {
     const n: Record<string, number> = {};

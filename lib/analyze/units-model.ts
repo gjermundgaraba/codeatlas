@@ -1,25 +1,3 @@
-// Units mode for the generated model (atlas.json `"model": {"componentsFrom": "units"}`): components are the
-// units a framework adapter found (facts/units.json), not folders. model.ts calls this after it has placed
-// every file in a folder component ("area"); the result nests inside those areas, so every id the hand-owned
-// system.c4 / views.c4 name still exists and their views show area-level edges derived from the unit edges.
-//
-//   service component   one per service, with the layer(s) or inline provider that provide it and the
-//                       declarations that only serve it (every non-test referrer is already in the component).
-//                       Services one provider provides together are one component: they are built, replaced
-//                       and tested as one unit, and apart they would be components with no edges of their own.
-//   entry element       per file, the declarations that start work: main / Layer.launch, routes, HTTP handlers
-//                       (code that yields the inbound request), workers, background processes, and the
-//                       composite layers that wire everything (#main, #route, #http, #worker, #process).
-//   edges               who yields which service, attributed to the component holding the yielding code: a
-//                       provider's requirements become edges service -> service. Composite layers add #wiring
-//                       edges to what they compose.
-//   external systems    what the code requires from outside the repository (SqlClient, HttpClient, …), as
-//                       top-level elements, or mapped onto hand-owned elements with atlas.json
-//                       `"units": {"externals": {"SqlClient.SqlClient": {"element": "system.appDb"}}}`
-//                       (`false` drops one, `{"title": "…"}` renames it).
-//
-// Unit edges replace the import edges they explain: an import edge between two areas stays, tagged #imports, only
-// when no unit edge connects them in that direction (helper-level coupling, wire types, code with no adapter).
 import path from "node:path";
 import type { AtlasConfig } from "../util.ts";
 import type { Files, Graph, Layer, Service, Units } from "../facts.ts";
@@ -32,7 +10,6 @@ interface UnitComp {
 }
 interface Relation { from: string; to: string; names: Set<string>; ev: string[]; count: number; tags: string[]; wiring?: boolean }
 
-// Request-scoped and runtime services are context, not systems; yielding the inbound request marks an HTTP handler.
 const CONTEXT_RE = /^(HttpServerRequest|HttpServerResponse|HttpRouter|HttpApp|Scope|Tracer|Clock|Random|Logger|ConfigProvider|FiberRef|References)(\.|$)/;
 const INBOUND_RE = /^HttpServerRequest(\.HttpServerRequest)?$/;
 const KNOWN: [RegExp, string][] = [
@@ -69,7 +46,6 @@ export function unitsModel(config: AtlasConfig, { units, graph, owner, comp, fil
   const services: Record<string, Service> = Object.fromEntries(units.services.map((s) => [s.id, s]));
   const isWiring = (L: Layer | undefined) => L && (L.kinds.includes("composite") || L.kinds.includes("program"));
 
-  // --- Service components: union services that share a provider ------------------------------------
   const parent: Record<string, string> = {};
   const find = (x: string): string => (parent[x] === x ? x : (parent[x] = find(parent[x])));
   for (const s of units.services) parent[s.id] = s.id;
@@ -94,7 +70,6 @@ export function unitsModel(config: AtlasConfig, { units, graph, owner, comp, fil
     for (const p of c.providers) addMember(c, declOf(p));
   }
 
-  // --- Entry elements: per file, declarations that start or wire work ------------------------------
   const inbound = new Set(units.uses.filter((u) => INBOUND_RE.test(u.to.replace(/^external:/, ""))).map((u) => u.from));
   const entryUnits: EntryUnit[] = [
     ...units.entries.map((e) => ({ unit: e.unit, kind: e.kind, label: e.label, file: e.file, line: e.line })),
@@ -106,7 +81,6 @@ export function unitsModel(config: AtlasConfig, { units, graph, owner, comp, fil
     const area = areaOfFile(e.file);
     if (!area) continue;
     const kind = e.wiring ? "wiring" : ENTRY_KINDS.includes(e.kind!) ? e.kind! : "process";
-    // An entry inside a service component (a fork in a provider) tags that component instead.
     const owned = member[d] ? comps[member[d]] : undefined;
     if (owned?.kind === "service") { owned.tags.add(kind); owned.entries.push(e); continue; }
     const key = `entry:${e.file}`;
@@ -117,7 +91,6 @@ export function unitsModel(config: AtlasConfig, { units, graph, owner, comp, fil
     if (!graph.decls[d]) c.decls.add(d);
   }
 
-  // --- Declarations that only serve one component join it -----------------------------------------
   const referrers: Record<string, Set<string>> = {};
   for (const r of graph.refs) if (!files[graph.decls[r.from]?.file ?? ""]?.test && r.from !== r.to) (referrers[r.to] ??= new Set()).add(r.from);
   for (let changed = true; changed; ) {
@@ -133,8 +106,6 @@ export function unitsModel(config: AtlasConfig, { units, graph, owner, comp, fil
     }
   }
 
-  // A service component lives in the area that holds most of its lines, so a port declared in one folder and
-  // implemented with its helpers in another sits with the implementation. Ties keep the declaring area.
   for (const c of Object.values(comps)) {
     if (c.kind !== "service") continue;
     const loc: Record<string, number> = {};
@@ -143,12 +114,9 @@ export function unitsModel(config: AtlasConfig, { units, graph, owner, comp, fil
     if (best && best[1] > (loc[c.area] ?? 0)) c.area = best[0];
   }
 
-  // --- Ids, titles ------------------------------------------------------------------------------------
-  // Siblings: other units in the area, and for units placed on a container itself, its folder components.
   const taken: Record<string, Set<string>> = {};
   for (const c of Object.values(comps).sort((a, b) => a.key.localeCompare(b.key))) {
     let names = c.kind === "service" ? c.services.map((s) => s.name) : [...new Set(c.entries.map((e) => e.unit.split("#")[1].replace(/^\(top-level\)$/, path.posix.basename(e.file))))];
-    // Several services from one provider are named after it (MailerLive -> Mailer); a file with wiring is its composition root.
     const shared = c.services.length > 1 && [...c.providers].find((p) => c.services.every((s) => providersOf(s).includes(p)));
     if (shared) names = [`${shared.split("#")[1].replace(/(Live|Sql|Layer|Impl)$/, "")} (${c.services.length} services)`];
     if (c.entries.some((e) => e.wiring)) names = [`${path.posix.basename(c.file!)} composition`];
@@ -162,7 +130,6 @@ export function unitsModel(config: AtlasConfig, { units, graph, owner, comp, fil
     c.title = names.length > 3 ? `${names.slice(0, 3).join(", ")} +${names.length - 3}` : names.join(", ");
   }
 
-  // --- Edges: who yields which service ---------------------------------------------------------------
   const compOfService: Record<string, UnitComp> = {};
   for (const c of Object.values(comps)) for (const s of c.services) compOfService[s.id] = c;
   const externals: Record<string, Units["externals"][number] & { ref: string; own: boolean; title: string; users: string[] }> = {};
@@ -202,7 +169,6 @@ export function unitsModel(config: AtlasConfig, { units, graph, owner, comp, fil
     }
   }
 
-  // --- LikeC4 -----------------------------------------------------------------------------------------
   const ev = (id: string) => {
     const L = layers[id], d = graph.decls[declOf(id)];
     const s = L && !graph.decls[id] ? L : d;
@@ -249,7 +215,6 @@ export function unitsModel(config: AtlasConfig, { units, graph, owner, comp, fil
     for (const t of r.tags) lines.push(`    #${t}`);
     lines.push("    metadata {", "      source 'static'", `      evidence '${q(`${r.wiring ? "Layer composition" : `yield* (${r.count}x)`} at ${[...new Set(r.ev)].slice(0, 5).join("; ")}`)}'`, "    }", "  }");
   }
-  // An import edge between areas stays only where no unit edge already connects them in that direction.
   const areaOfRef = (ref: string) => ref.replace(/^system\./, "").split(".").slice(0, -1).join(".");
   const areaRelations = Object.values(rel).filter((r) => r.to.startsWith("system.")).map((r) => ({ from: areaOfRef(r.from), to: areaOfRef(r.to), count: r.count }));
   const explained = new Set(areaRelations.map((r) => `${r.from} -> ${r.to}`));

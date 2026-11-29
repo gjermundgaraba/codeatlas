@@ -1,12 +1,4 @@
-// JS/TS adapter on the TypeScript compiler API (typescript 6.x, the last release with the full JS API).
-//
-// Module resolution: each file is resolved with the options of its nearest tsconfig (paths, baseUrl,
-// moduleResolution), then by workspace package name (package.json "name" -> its src/ or main), so a
-// monorepo resolves without node_modules installed. Anything else is external.
-//
-// Output, per file: top-level definitions and resolved imports (with typeOnly), and for the whole
-// repository a declaration-level reference graph: which top-level declaration uses which, as a value
-// or only as a type, with aliases and re-exports followed to the real declaration.
+// This adapter uses the TypeScript 6 compiler's JavaScript API, which the TypeScript 7 native compiler does not provide.
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
@@ -21,14 +13,12 @@ const KIND: Partial<Record<ts.SyntaxKind, string>> = {
   [ts.SyntaxKind.TypeAliasDeclaration]: "TypeAlias", [ts.SyntaxKind.EnumDeclaration]: "Enum", [ts.SyntaxKind.ModuleDeclaration]: "Namespace",
 };
 
-// The file a package's "exports" names for its root: "./src/x.ts", {".": …}, or {import|default|types: …}.
 
 export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { target: string; files: Files; jsFiles: string[]; tracked: string[]; manifests: string[] }) {
   const abs = (f: string) => path.join(target, f);
   const rel = (p: string) => path.relative(target, p).split(path.sep).join("/");
   const fileSet = new Set(Object.keys(files));
 
-  // --- Resolution --------------------------------------------------------------------------------
   const base: ts.CompilerOptions = { allowJs: true, noEmit: true, noLib: true, types: [], skipLibCheck: true, jsx: ts.JsxEmit.Preserve, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, target: ts.ScriptTarget.ESNext, allowImportingTsExtensions: true };
   const tsconfigs = tracked.filter((f) => /(^|\/)[tj]sconfig\.json$/.test(f));
   const configOpts: Record<string, ts.CompilerOptions> = {};
@@ -47,7 +37,6 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
     try { const j = JSON.parse(fs.readFileSync(abs(m), "utf8")); if (j.name) pkgDirs[j.name] = { dir: path.posix.dirname(m), main: j.main || j.module || j.types || exportOf(j.exports, "."), exports: j.exports }; } catch {}
   }
   const names = Object.keys(pkgDirs).sort((a, b) => b.length - a.length);
-  // package.json "exports": a string, or {".": …, "./sub": …} with conditions such as import, default, types.
   function exportOf(ex: any, key: string): string | undefined {
     let v = typeof ex === "string" ? (key === "." ? ex : undefined) : ex?.[key];
     while (v && typeof v === "object") v = v.import ?? v.default ?? v.types ?? v.node ?? Object.values(v)[0];
@@ -71,7 +60,6 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
     return "UNRESOLVED";
   };
   const cache = new Map<string, string | null>();
-  // Returns a repo-relative file, "UNRESOLVED" for a repo-looking spec that matched nothing, or null (external).
   const resolve = (from: string, spec: string): string | null => {
     const k = from + "\0" + spec;
     if (cache.has(k)) return cache.get(k)!;
@@ -87,7 +75,6 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
     return r;
   };
 
-  // --- Program -----------------------------------------------------------------------------------
   const host = ts.createCompilerHost(base, true);
   host.resolveModuleNameLiterals = (lits, containing) => lits.map((lit) => {
     const r = resolve(rel(containing), lit.text);
@@ -139,7 +126,6 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
       } else if (KIND[n.kind] && "name" in n && n.name) addDef((n.name as ts.Identifier).text, KIND[n.kind]!, n, isExported(n));
       else if (ts.isExportAssignment(n)) addDef("default", "Export", n, true);
     }
-    // Dynamic import() and require() anywhere in the file.
     const walk = (n: ts.Node) => {
       if (ts.isCallExpression(n) && n.arguments.length && ts.isStringLiteralLike(n.arguments[0]) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === "require"))) addImport((n.arguments[0] as ts.StringLiteralLike).text, ["*"], false, n);
       ts.forEachChild(n, walk);
@@ -147,8 +133,6 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
     walk(sf);
   }
 
-  // --- Declaration-level references ----------------------------------------------------------------
-  // Map a symbol to the top-level declaration that owns it, following import aliases and re-exports.
   const topOf = (node: ts.Node): string | null => {
     let n: ts.Node = node;
     while (n && n.parent && !ts.isSourceFile(n.parent)) n = n.parent;

@@ -1,9 +1,3 @@
-//   ![Who provides the outbox](query:who-provides?thing=Outbox)
-//   ![How a request reaches the database](query:path?thing=handleRequest&to=SqlClient)
-//   ![Users of billing](query:uses?thing=module:apps/api/src/billing&types=1)
-//
-// Parameters: thing, to, focus; options types, tests, depth, limit. `atlas check` runs every
-// embed and reports one that no longer resolves, is ambiguous, or comes back empty.
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -24,7 +18,6 @@ export function parseQueryEmbed(arg: string) {
   return { ...readQuestion(u), unknown };
 }
 
-/** Problems with the `query:` embeds in pages (run by `atlas check`). */
 export function checkQueryEmbeds(facts: Required<IndexFacts>, pages: Page[]) {
   const problems: string[] = [];
   let ix: Index | null = null;
@@ -49,7 +42,6 @@ export function checkQueryEmbeds(facts: Required<IndexFacts>, pages: Page[]) {
   return problems;
 }
 
-/** Site side: nav entries, home cards, the two pages and their data, and the embed renderer. */
 type Register = (file: string, start: number, end: number) => [string, { gh: string; hl?: number }];
 export function exploreSite(atlas: Atlas, facts: Required<IndexFacts>, head: string) {
   const ix = buildIndex(facts);

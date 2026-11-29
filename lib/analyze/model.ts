@@ -1,10 +1,3 @@
-// Generates the component level of the LikeC4 model from the import graph, and a starter
-// hand-owned model on first run. The agent owns content/model/system.c4 and views.c4; this
-// script owns content/model/components.generated.c4 and rewrites it on every `atlas analyze`.
-//
-// Containers come from atlas.json `model.containers`: [{ id, title, technology, paths: [prefix...] }].
-// On first run they default to one container per package (a directory holding a manifest).
-// Each module becomes a component of the first container whose prefix matches it.
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { exists, listFiles, readJSON, readText, writeJSON, writeText, type Atlas } from "../io.ts";
@@ -33,7 +26,6 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
       technology: "",
       paths: [p === "." ? "" : p + "/"],
     }));
-    // Longest prefix first so nested packages win.
     cfg.containers.sort((a, b) => b.paths[0].length - a.paths[0].length);
     yield* atlas.save();
   }
@@ -41,8 +33,6 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   const dir = atlas.content("model");
   const sys = path.join(dir, "system.c4");
   if (!(yield* exists(sys))) yield* writeText(sys, starterSystem(atlas, cfg.containers, inv));
-  // Containers the hand-owned files do not declare (calibrate added or renamed one after the starter
-  // was written) are declared here, so the generated components below always have a parent.
   const handFiles = (yield* listFiles(dir, ".c4")).filter((f) => path.basename(f) !== "components.generated.c4");
   const handC4 = yield* Effect.forEach(handFiles, readText);
   const declared = declaredContainers(handC4);
@@ -61,8 +51,6 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
     c.members.push(f);
     c.loc += r.loc;
   }
-  // Which model element owns each code file, tests included (keys are paths under `system.`). The one
-  // file-to-component mapping: `atlas reflexion`, `atlas rules` and the query matrix all read it.
   yield* writeJSON(atlas.facts("model-map.json"), owner);
   const pairs: Record<string, { from: string; to: string; imports: string[]; names: Record<string, number> }> = {};
   for (const e of edges) {
@@ -165,7 +153,6 @@ function ruleOf(cfg: ModelConfig, f: string) {
   return ruleCache.get(list)!.find((x) => x.res.some((re) => re.test(f)));
 }
 
-/** Container ids declared (`id = container`) in the hand-owned .c4 files. */
 function declaredContainers(handC4: string[]) {
   const ids = new Set<string>();
   for (const text of handC4) {

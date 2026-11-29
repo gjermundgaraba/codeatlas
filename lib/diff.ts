@@ -1,18 +1,3 @@
-// `atlas diff <base>..<head>`: what a code change does to the architecture, computed with no agent.
-//
-// Both revisions are analysed from scratch in shared clones under a temp dir (the target checkout is never
-// touched), so it works on a fresh atlas: `atlas init` is enough. It writes facts/changes/<id>.json; `atlas
-// diff` also writes build/changes/<id>.html, one self-contained page, and `atlas build` adds the page to the site.
-//
-//   files       changed files with +/- line counts and their hunks
-//   decls       declarations added, removed or edited (a hunk overlaps their lines)
-//   components  the model components (atlas.json model rules, the same mapping as model-map.json) the change
-//               touches, with the import edges between components that it adds or removes
-//   blast       everything at head that reaches a changed declaration or file, and the roots it reaches from
-//               (entry points for Effect code, otherwise files nothing imports)
-//   risks       new import cycles between components, architecture rules (content/rules.md) newly broken,
-//               new reflexion divergences (when the model is exported), changed files whose usual co-change
-//               partners did not change, and atlas claims whose cited lines the change edits
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { loadFacts, exec, exists, gitIn, makeDirectory, makeTempDirectory, readJSON, readJSONL, readText, writeJSON, type Atlas } from "./io.ts";
@@ -42,7 +27,6 @@ export const diff = (atlas: Atlas, range: string, { id }: { id?: string } = {}) 
   return yield* compare(atlas, B, H, { base, head, id: id ?? `${base.slice(0, 7)}-${head.slice(0, 7)}` });
 }));
 
-/** Facts for one revision: a shared clone checked out at rev, analysed into its own facts dir. */
 const snapshot = (atlas: Atlas, rev: string, dir: string) => Effect.gen(function* () {
   const repo = path.join(dir, "repo"), factsDir = path.join(dir, "facts");
   yield* exec("git", ["clone", "-q", "--shared", "--no-checkout", atlas.target, repo]);
@@ -59,7 +43,6 @@ const snapshot = (atlas: Atlas, rev: string, dir: string) => Effect.gen(function
 });
 
 const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { base: string; head: string; id: string }) => Effect.gen(function* () {
-  // --- Files and hunks ------------------------------------------------------------------------------
   const files: ChangedFile[] = [];
   for (const line of (yield* atlas.git("diff", "--numstat", "-M", base, head)).split("\n").filter(Boolean)) {
     const [add, del, ...rest] = line.split("\t");
@@ -82,7 +65,6 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const oldPath = (f: ChangedFile) => f.from ?? f.path;
   const touches = (a: number, b: number, [x, y]: Range) => (y >= x ? a <= y && b >= x : x >= a && x <= b);
 
-  // --- Declarations -----------------------------------------------------------------------------------
   const decls: { id: string; file: string; name: string; kind: string; change: string; start: number; end: number; headFile?: string }[] = [];
   const touched = new Set<string>();
   for (const [k, d] of Object.entries(H.graph.decls)) {
@@ -98,7 +80,6 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
     if (byPath.has(now) && !H.graph.decls[`${now}#${d.name}`]) decls.push({ id: k, file: d.file, name: d.name, kind: d.kind, change: "removed", start: d.start, end: d.end, headFile: now });
   }
 
-  // --- Components and the edges between them -------------------------------------------------------
   const compEdges = (S: Snapshot) => {
     const m = new Map<string, { from: string; to: string; edges: FileEdge[] }>();
     for (const e of S.fileEdges) {
@@ -127,11 +108,9 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   }
   const headComps = new Set(Object.values(H.owner)), baseComps = new Set(Object.values(B.owner));
   for (const c of comps.values()) c.change = !baseComps.has(c.id) ? "added" : !headComps.has(c.id) ? "removed" : "edited";
-  // One hop of context: unchanged components on the other end of an edge into or out of a changed one.
   const neighbors = new Set<string>();
   for (const { from: a, to: b } of eH.values()) { if (comps.has(a) && !comps.has(b)) neighbors.add(b); if (comps.has(b) && !comps.has(a)) neighbors.add(a); }
 
-  // --- Blast radius at head -----------------------------------------------------------------------
   const users = new Map<string, Set<string>>();
   const link = (to: string, from: string) => { if (!users.has(to)) users.set(to, new Set()); users.get(to)!.add(from); };
   for (const r of H.graph.refs) if (r.kind !== "type") link(r.to, r.from);
@@ -147,7 +126,6 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const blastComps: Record<string, number> = {};
   for (const f of reachedFiles) if (!byPath.has(f)) blastComps[H.owner[f]] = (blastComps[H.owner[f]] ?? 0) + 1;
 
-  // --- Risks ----------------------------------------------------------------------------------------
   const cycles = (m: CompEdges) => scc(graph(m)).filter((c) => c.length > 1);
   const baseCycles = new Set(cycles(eB).map((c) => c.join(",")));
   const newCycles = cycles(eH).filter((c) => !baseCycles.has(c.join(",")));
@@ -170,7 +148,6 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
     divergences = [...rows(H)].filter(([k]) => !rb.has(k)).map(([, x]) => ({ level: x.level, from: x.from, to: x.to, evidence: x.items.slice(0, 3).map((i) => ({ file: i.file, line: i.line, detail: i.detail })) }));
   }
 
-  // Co-change: history up to head. Use the atlas's coupling facts when they are at head, else compute them.
   const atHead = (yield* exists(atlas.facts("coupling.json"))) && (yield* readText(atlas.facts("head.txt")).pipe(Effect.orElseSucceed(() => ""))).trim() === head;
   let coupling: { entity: string; coupled: string; degree: number; shared: number; imports?: boolean }[];
   if (atHead) coupling = yield* readJSON(atlas.facts("coupling.json"));
@@ -185,7 +162,6 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
     for (const [a, b] of [[c.entity, c.coupled], [c.coupled, c.entity]]) if (changed.has(a) && !changed.has(b) && H.files[b] !== undefined) missingPartners.push({ changed: a, partner: b, degree: c.degree, shared: c.shared, imports: !!c.imports });
   }
 
-  // Atlas claims whose cited lines this change edits (needs a checked atlas at base).
   let claims: { id: string; page: string; claim: string }[] | null = null;
   const all: Claim[] = yield* readJSONL(atlas.build("claims.jsonl"));
   if (all.length && all[0].head === base) {
@@ -193,7 +169,6 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
     claims = all.filter((c) => c.evidence.some((e) => "start" in e && oldHunks.get(e.path)?.some((h) => touches(e.start, e.end, h)))).map((c) => ({ id: c.id, page: c.page, claim: c.claim.slice(0, 200) }));
   }
 
-  // --- Review order: components in dependency order, lowest layer first -------------------------------
   const order = layerOrder([...comps.keys()], graph(eH), (c) => [comps.get(c)!.files ? 0 : 1, c]);
   const filesByComp = order.map((c) => ({ component: c, files: files.filter((f) => compOfFile.get(f) === c).map((f) => f.path) }));
   const other = files.filter((f) => !compOfFile.has(f)).map((f) => f.path);

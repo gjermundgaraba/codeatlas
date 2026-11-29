@@ -1,7 +1,3 @@
-// `atlas refresh [rev]`: which claims need re-checking at another revision of the target.
-// A claim is fine when the hash of its cited lines is unchanged; "moved" when the exact block
-// still exists elsewhere in the file (relink, no re-check); stale otherwise. With --relink the
-// moved citations are rewritten in place in content/pages, so only stale claims need an agent.
 import * as Effect from "effect/Effect";
 import { exists, readJSONL, readText, revReader, writeJSON, writeText, type Atlas } from "./io.ts";
 import { AtlasError, hash16 } from "./util.ts";

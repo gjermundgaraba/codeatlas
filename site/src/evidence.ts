@@ -10,7 +10,6 @@ const source = (f: string) => {
   return sources.get(f)!;
 };
 
-/** The chip's entry in `evidence`, fetching the analysed source for an Explore chip (`data-f`) the first time it is asked for. */
 export const citedBy = async (a: HTMLElement | SVGElement): Promise<Cited | undefined> => {
   const { k = "", f, s = "1", t = "1", h } = a.dataset;
   if (evidence[k] || !f) return evidence[k];

@@ -21,7 +21,6 @@ export interface AtlasConfig {
   model?: { containers?: Container[]; components?: ComponentRule[]; componentsFrom?: "folders" | "units" };
   reflexion?: { strict?: boolean | string[]; bind?: ReflexionBind[]; weak?: "warn" | "allow" };
 }
-/** The cited lines a page's popover shows, keyed by `path#La-Lb` in the page's `#ev` payload. */
 export type CitedMap = Record<string, Cited>;
 
 export class AtlasError extends Schema.TaggedError<AtlasError>()("AtlasError", { message: Schema.String }) {}
@@ -32,8 +31,6 @@ export function fail(message: string): never {
 export const hash16 = (text: string) => crypto.createHash("sha256").update(text).digest("hex").slice(0, 16);
 export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c as "&"]);
 
-/** GitHub-style links; repoUrl may be empty, then links point nowhere useful but still render. */
-// Citation syntax used everywhere in content: ⟦path#L10-L20⟧, ⟦path#L10⟧, and commit:<sha>.
 export const CITE_RE = /⟦([^⟧#]+)#L(\d+)(?:-L(\d+))?⟧|commit:([0-9a-f]{7,40})\b/g;
 
 export const GRAPH_BUDGET = { nodes: 12, edgesPerNode: 2 };

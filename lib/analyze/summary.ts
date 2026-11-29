@@ -1,4 +1,3 @@
-// facts/SUMMARY.md: the one file an agent reads first. Every number comes from the facts/*.json files.
 import * as Effect from "effect/Effect";
 import { readJSON, readText, writeText, type Atlas } from "../io.ts";
 

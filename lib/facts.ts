@@ -72,7 +72,6 @@ const WtNode = Schema.Struct({
   boundary: Schema.optional(Schema.Struct({ kind: Schema.String, note: Schema.String })),
 });
 export type WtNode = typeof WtNode.Type;
-/** The walkthrough page's `#wt-data` island. */
 export const WalkthroughSpec = Schema.Struct({
   title: Schema.String,
   sub: Schema.String,
@@ -86,7 +85,6 @@ export const WalkthroughSpec = Schema.Struct({
 export type WalkthroughSpec = typeof WalkthroughSpec.Type;
 
 export const REFLEXION_CLASSES = ["convergence", "divergence", "absence"] as const;
-/** One level of the reflexion page's `#rx-data` island, keyed by level. */
 export const ReflexionLevel = Schema.Struct({
   nodes: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String, title: Schema.String })),
   arrows: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String, cls: Schema.Literals(REFLEXION_CLASSES), total: Schema.Number, weak: Schema.Boolean, row: Schema.String })),

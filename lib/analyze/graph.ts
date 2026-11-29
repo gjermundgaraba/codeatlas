@@ -1,6 +1,3 @@
-// Deterministic skeleton: inventory, symbols, resolved import graph, modules, topological order, repo map.
-// Language adapters: JS/TS (TypeScript compiler API), Python (stdlib ast), Go (go.mod + import blocks). Other languages
-// get files, sizes and git signals but no import edges; say so in the summary instead of guessing.
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { readText, remove, run, trackedFiles, writeJSON, writeText, fsStatSize, type Atlas } from "../io.ts";
@@ -40,7 +37,6 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
   const sources = new Map<string, string>();
   const source = (f: string) => sources.has(f) ? Effect.succeed(sources.get(f)!) : Effect.tap(readText(path.join(target, f)), (t) => Effect.sync(() => sources.set(f, t)));
 
-  // Package roots: directories holding a manifest. A file's package is the deepest root above it.
   const manifests = inScope.filter((f) => MANIFESTS.test(f));
   const roots = [...new Set(manifests.map((m) => path.posix.dirname(m)))].sort((a, b) => b.length - a.length);
   const pkgOf = (f: string) => roots.find((r) => r === "." || f.startsWith(r + "/")) ?? ".";
@@ -55,8 +51,6 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
   };
 
   const files: Files = {};
-  // Code in dot-directories (.agents/skills, .amp/plugins, .claude, .vscode) is tooling, not the product;
-  // it stays in the inventory (rule files, CI) but is not analysed as code unless scope.include names it.
   const include = (config.scope?.include ?? []).map((r) => new RegExp(r));
   for (const f of inScope) {
     if (/^\.(?!github\/)[^/]+\//.test(f) && !include.some((r) => r.test(f))) continue;
@@ -74,7 +68,6 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
   if (jsFiles.length) {
     tsGraph = analyzeTs({ target, files, jsFiles, tracked: inScope, manifests });
     adapters.typescript = { files: jsFiles.length, parseErrors: tsGraph.parseErrors, tsconfigs: tsGraph.tsconfigs, declarations: Object.keys(tsGraph.decls).length, references: tsGraph.refs.length };
-    // Framework adapters run when the code imports the framework.
     if (jsFiles.some((f) => files[f].imports.some((i) => i.external && /^(effect|@effect\/)/.test(i.spec)))) {
       units = { framework: "effect", ...effectUnits(tsGraph.ctx, { isTest: (f) => files[f]?.test, entryCalls: config.units?.entryCalls }) };
       adapters.effect = { services: units.services.length, layers: units.layers.length, externals: units.externals.length, entries: units.entries.length };
@@ -82,7 +75,6 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
     calls = extractCalls(tsGraph.ctx, units, { isTest: (f) => files[f]?.test });
   }
 
-  // --- Python ----------------------------------------------------------------------------------
   const pyFiles = Object.keys(files).filter((f) => files[f].lang === "python");
   if (pyFiles.length) {
     const listing = atlas.facts(".py-files.txt");
@@ -101,7 +93,6 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
     } else adapters.python = { files: pyFiles.length, error: (r.stderr || "python3 failed").slice(0, 300) };
   }
 
-  // --- Go --------------------------------------------------------------------------------------
   const goFiles = Object.keys(files).filter((f) => files[f].lang === "go");
   if (goFiles.length) {
     const mods = (yield* Effect.forEach(manifests.filter((m) => m.endsWith("go.mod")), (m) => Effect.map(source(m), (t) => ({ dir: path.posix.dirname(m), mod: t.match(/^module\s+(\S+)/m)?.[1] }))))
@@ -130,7 +121,6 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
     adapters.go = { files: goFiles.length, modules: mods.map((m) => m.mod) };
   }
 
-  // --- Edges, modules, order -------------------------------------------------------------------
   const edges: Record<string, { from: string; to: string; weight: number; names: Set<string>; typeOnly: boolean }> = {};
   const inbound: Record<string, number> = {};
   for (const [f, r] of Object.entries(files)) {
@@ -175,7 +165,6 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
   };
   Object.keys(modules).sort().forEach(visit);
 
-  // --- Repo map: personalized PageRank (uniform seed) over the file graph -----------------------
   const nodes = Object.keys(files).filter((f) => !files[f].test);
   const idx = Object.fromEntries(nodes.map((f, i) => [f, i]));
   const out: [number, number][][] = nodes.map(() => []);
@@ -193,7 +182,6 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
   }
   nodes.forEach((f, i) => (files[f].rank = +(rank[i] * nodes.length).toFixed(3)));
 
-  // Symbol uses: how many non-test files import each exported name.
   const uses: Record<string, Record<string, number>> = {};
   for (const e of edgeList) if (!files[e.from].test) for (const n of e.names) (uses[e.to] ??= {})[n] = (uses[e.to][n] ?? 0) + 1;
   const ranked = [...nodes].sort((a, b) => files[b].rank! - files[a].rank!);
@@ -209,7 +197,6 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
     map += block;
   }
 
-  // --- Inventory -------------------------------------------------------------------------------
   const langs: Record<string, { files: number; testFiles: number; loc: number }> = {};
   for (const r of Object.values(files)) { const l = (langs[r.lang] ??= { files: 0, testFiles: 0, loc: 0 }); r.test ? l.testFiles++ : (l.files++, (l.loc += r.loc)); }
   const pkgScripts: Record<string, unknown> = {};
@@ -225,7 +212,6 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
     deploy: inScope.filter((f) => DEPLOY_FILES.test(f)),
     docs: inScope.filter((f) => /\.(md|mdx|rst|adoc)$/i.test(f) && !/(^|\/)(CHANGELOG|LICENSE)/i.test(f) && f.split("/").length <= 3).slice(0, 80),
     entryCandidates: nodes.filter((f) => ENTRY_NAMES.test(f)).slice(0, 60),
-    // Potpie's heuristic: non-test files nothing imports are entry points, scripts, or dead code.
     unimported: nodes.filter((f) => !files[f].inbound && (files[f].lang === "typescript" || files[f].lang === "javascript" || files[f].lang === "python" || files[f].lang === "go")).sort((a, b) => files[b].loc - files[a].loc).slice(0, 40),
     moduleCycles: [...new Set(cycles)],
   };
