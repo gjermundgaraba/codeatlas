@@ -55,3 +55,5 @@ export interface ModuleRecord { package: string; files: number; testFiles: numbe
 export type Modules = Record<string, ModuleRecord>;
 /** facts/module-edges.json */
 export interface ModuleEdge { from: string; to: string; imports: number; example: string }
+
+export interface Cited { path: string; start: number; end: number; lines: string[]; cut: number; gh: string; claims: string[]; sha: string; hl?: number }

@@ -1,19 +1,7 @@
-import * as Schema from "effect/Schema";
+import type { Cited } from "../../lib/facts.ts";
 
-export const Cited = Schema.Struct({
-  path: Schema.String,
-  start: Schema.Number,
-  end: Schema.Number,
-  lines: Schema.Array(Schema.String),
-  cut: Schema.Number,
-  gh: Schema.String,
-  claims: Schema.Array(Schema.String),
-  sha: Schema.String,
-  hl: Schema.optional(Schema.Number),
-});
-export type Cited = typeof Cited.Type;
+export type { Cited };
 
 export const evidence: Record<string, Cited> = {};
 
-export const readIsland = <A>(schema: Schema.Decoder<A>, el: Element | null): A | undefined =>
-  el?.textContent ? Schema.decodeUnknownSync(schema)(JSON.parse(el.textContent)) : undefined;
+export const readIsland = <A>(el: Element | null): A | undefined => (el?.textContent ? JSON.parse(el.textContent) : undefined);

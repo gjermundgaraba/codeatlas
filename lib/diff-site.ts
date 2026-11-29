@@ -104,9 +104,10 @@ export const CHANGE_CSS = `.change .intent { font-size: 15px; max-width: 76ch; }
 /** One self-contained HTML file: the site's styles and scripts inlined, so it opens anywhere. */
 export function standalonePage(atlas: Atlas, r: Change) {
   const { body, ev } = changePage(atlas, r);
-  const asset = (f: string) => fs.readFileSync(path.join(ROOT, "site/assets", f), "utf8").replace(/<\/script/gi, "<\\/script");
+  const inline = (text: string) => text.replace(/<\/script/gi, "<\\/script");
+  const asset = (f: string) => inline(fs.readFileSync(path.join(ROOT, "site/assets", f), "utf8"));
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(r.subject)} · ${esc(atlas.config.name)}</title>
 <style>${asset("kit.css")}\n${asset("site.css")}\n${CHANGE_CSS}\nmain.solo { max-width: 1000px; margin: 0 auto; padding: 24px 20px 48px; }</style></head>
 <body><main class="solo">${body}</main>
-<script type="application/json" id="ev">${JSON.stringify(ev).replace(/</g, "\\u003c")}</script><script>${asset("kit.js")}</script><script>${siteScript().replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
+<script type="application/json" id="ev">${JSON.stringify(ev).replace(/</g, "\\u003c")}</script><script>${asset("kit.js")}</script><script>${inline(siteScript())}</script></body></html>`;
 }

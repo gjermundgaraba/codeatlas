@@ -26,7 +26,7 @@ export const DiagramSpec = Schema.Struct({
   nodes: Schema.Array(DiagramNode),
   edges: Schema.Array(DiagramEdge),
 });
-type DiagramSpec = typeof DiagramSpec.Type;
+export type DiagramSpec = typeof DiagramSpec.Type;
 type DiagramNode = typeof DiagramNode.Type;
 type Drawn<M> = { readonly svg: ReadonlyArray<View.Input<M>>; readonly height: number };
 

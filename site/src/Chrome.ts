@@ -1,4 +1,4 @@
-import { Component, Mount, UiSchema } from "@effect/ui";
+import { Command, Component, Mount, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -19,18 +19,16 @@ const setTheme = (doc: Document, t: Theme) => {
   if (t) doc.documentElement.dataset.theme = t; else delete doc.documentElement.dataset.theme;
 };
 
-const ApplyTheme = Mount.make("ApplyTheme", { args: { theme: Theme } }, (node: HTMLElement, _args, changes) => {
-  let appliedInitialTheme = false;
-  return Stream.runForEach(changes, ({ theme }) => Effect.sync(() => {
-    const doc = node.ownerDocument;
-    setTheme(doc, theme);
-    if (!appliedInitialTheme) { appliedInitialTheme = true; return; }
-    try { localStorage.setItem(THEME_KEY, theme); } catch {}
-    for (const f of doc.querySelectorAll<HTMLIFrameElement>("iframe.view")) {
-      try { if (f.contentDocument) setTheme(f.contentDocument, theme); } catch {}
-    }
-  })).pipe(Effect.as(Component.noop));
-});
+const SaveTheme = Command.make("SaveTheme", { args: { theme: Theme } }, ({ theme }) => Effect.sync(() => {
+  try { localStorage.setItem(THEME_KEY, theme); } catch {}
+  for (const f of document.querySelectorAll<HTMLIFrameElement>("iframe.view")) {
+    try { if (f.contentDocument) setTheme(f.contentDocument, theme); } catch {}
+  }
+  return Component.noop;
+}));
+
+const ApplyTheme = Mount.make("ApplyTheme", { args: { theme: Theme } }, (node: HTMLElement, _args, changes) =>
+  Stream.runForEach(changes, ({ theme }) => Effect.sync(() => setTheme(node.ownerDocument, theme))).pipe(Effect.as(Component.noop)));
 
 const ThemeMessage = UiSchema.TaggedEnum({ ChoseTheme: { theme: Theme } });
 
@@ -41,7 +39,7 @@ export const ThemeSwitch = Html.component({
   message: ThemeMessage,
 }).make({
   init: ({ props }) => ({ theme: props.theme }),
-  update: { ChoseTheme: ($, { theme }) => $.evolve({ theme }) },
+  update: { ChoseTheme: ($, { theme }) => $.evolve({ theme }).run(SaveTheme.make({ theme })) },
   view: (h, model) =>
     h.span.onMount(ApplyTheme({ theme: model.theme })).children(
       "Theme ",

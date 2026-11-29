@@ -29,7 +29,7 @@ const source = (f) => {
 
 // Fills site.js's evidence table for every chip under root, so hovering one shows the code.
 export async function fillEvidence(root, atlas) {
-	const EV = window.atlasEV || (window.atlasEV = {})
+	const EV = window.atlasEV
 	await Promise.all([...root.querySelectorAll('a.cite[data-f]')].map(async (a) => {
 		const k = a.dataset.k
 		if (EV[k]) return

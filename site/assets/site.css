@@ -97,6 +97,6 @@ nav.side .meta a { display: inline; padding: 0; color: var(--muted-foreground); 
 .diagram text.dg-e { paint-order: stroke; stroke: var(--background); stroke-width: 3px; }
 .diagram .dg-cite { cursor: pointer; outline: none; }
 .diagram .dg-cite:hover text, .diagram .dg-cite.active text, .diagram .dg-cite:focus-visible text { fill: var(--link); }
-.diagram a.dg-cite:hover rect, .diagram a.dg-cite.active rect { stroke: var(--link); }
+.diagram .dg-cite:hover rect, .diagram .dg-cite.active rect, .diagram .dg-cite:focus-visible rect { stroke: var(--link); }
 .diagram figcaption { margin-top: 8px; }
 .diagram svg text { font-family: var(--font-sans); }

@@ -9,24 +9,27 @@ import { evidence, type Cited } from "./evidence.ts";
 
 const HOVER_DELAY = 150, LEAVE_DELAY = 250;
 
-type Watched = { readonly _tag: "Hovered" | "Pressed"; readonly k: string } | { readonly _tag: "Left" };
+const Message = UiSchema.TaggedEnum({
+  HoveredCite: { k: Schema.String },
+  PressedCite: { k: Schema.String },
+  LeftCite: {},
+  Dismissed: {},
+  ChangedPlacement: { placement: Positioning.Placement },
+});
+type Message = typeof Message.Type;
 
 const WatchCitations = Mount.makeStream(
   "WatchCitations",
-  { args: { open: Schema.NullOr(Schema.String), pinned: Schema.Boolean } },
-  (node: HTMLElement, args, changes) =>
-    Stream.callback<Watched>(Effect.fnUntraced(function* (queue) {
+  { args: { open: Schema.NullOr(Schema.String) } },
+  (node: HTMLElement, _args, changes) =>
+    Stream.callback<Message>(Effect.fnUntraced(function* (queue) {
       const doc = node.ownerDocument;
-      let pinned = args.pinned, timer: ReturnType<typeof setTimeout> | undefined;
+      let touched: HTMLElement | SVGElement | null = null, timer: ReturnType<typeof setTimeout> | undefined;
       const chipOf = (t: EventTarget | null) => (t instanceof Element ? t.closest<HTMLElement | SVGElement>(".cite") : null);
       const known = (a: HTMLElement | SVGElement | null): a is HTMLElement | SVGElement => !!a && !!evidence[a.dataset.k ?? ""];
-      const markAnchor = (a: Element | null) => {
-        for (const x of doc.querySelectorAll(".cite.active")) if (x !== a) x.classList.remove("active");
-        a?.classList.add("active");
-      };
       const later = (ms: number, f: () => void) => { clearTimeout(timer); timer = setTimeout(f, ms); };
-      const emit = (w: Watched) => Queue.offerUnsafe(queue, w);
-      const press = (a: HTMLElement | SVGElement) => { markAnchor(a); emit({ _tag: "Pressed", k: a.dataset.k! }); };
+      const emit = (m: Message) => Queue.offerUnsafe(queue, m);
+      const press = (a: HTMLElement | SVGElement) => { clearTimeout(timer); touched = a; emit(Message.PressedCite({ k: a.dataset.k! })); };
       const on = <K extends keyof DocumentEventMap>(type: K, f: (e: DocumentEventMap[K]) => void) =>
         Effect.acquireRelease(
           Effect.sync(() => doc.addEventListener(type, f)),
@@ -35,44 +38,31 @@ const WatchCitations = Mount.makeStream(
       const insidePopup = (t: EventTarget | null) => t instanceof Node && !!doc.getElementById("pop")?.contains(t);
       yield* on("click", (e) => {
         const a = chipOf(e.target);
-        if (known(a)) {
-          e.preventDefault();
-          if (pinned && a.classList.contains("active")) emit({ _tag: "Left" });
-          else press(a);
-        } else if (!insidePopup(e.target)) emit({ _tag: "Left" });
+        if (known(a)) { e.preventDefault(); press(a); }
+        else if (!insidePopup(e.target)) emit(Message.Dismissed());
       });
       yield* on("pointerover", (e) => {
         if (e.pointerType && e.pointerType !== "mouse") return;
         const a = chipOf(e.target);
-        if (known(a) && !pinned) later(HOVER_DELAY, () => { markAnchor(a); emit({ _tag: "Hovered", k: a.dataset.k! }); });
+        if (known(a)) later(HOVER_DELAY, () => { touched = a; emit(Message.HoveredCite({ k: a.dataset.k! })); });
       });
       yield* on("pointerout", (e) => {
-        if (chipOf(e.target) && !pinned) later(LEAVE_DELAY, () => { if (!pinned && !doc.querySelector("#pop:hover")) emit({ _tag: "Left" }); });
+        if (chipOf(e.target)) later(LEAVE_DELAY, () => { if (!doc.querySelector("#pop:hover")) emit(Message.LeftCite()); });
       });
       yield* on("mouseout", (e) => {
-        if (!pinned && insidePopup(e.target) && !insidePopup(e.relatedTarget)) emit({ _tag: "Left" });
+        if (insidePopup(e.target) && !insidePopup(e.relatedTarget)) emit(Message.LeftCite());
       });
       yield* on("keydown", (e) => {
         const a = chipOf(e.target);
         if ((e.key === "Enter" || e.key === " ") && known(a)) { e.preventDefault(); press(a); }
       });
-      yield* Stream.runForEach(changes, (next) => Effect.sync(() => {
-        pinned = next.pinned;
-        if (next.open === null) markAnchor(null);
+      yield* Stream.runForEach(changes, ({ open }) => Effect.sync(() => {
+        const anchor = open !== null && touched?.dataset.k === open ? touched : null;
+        for (const x of doc.querySelectorAll(".cite.active")) if (x !== anchor) x.classList.remove("active");
+        anchor?.classList.add("active");
       })).pipe(Effect.forkScoped);
     })),
 );
-
-const Message = UiSchema.TaggedEnum({
-  HoveredCite: { k: Schema.String },
-  PressedCite: { k: Schema.String },
-  LeftCite: {},
-  PressedEscape: {},
-  ChangedPlacement: { placement: Positioning.Placement },
-});
-
-const watched = (w: Watched) =>
-  w._tag === "Hovered" ? Message.HoveredCite({ k: w.k }) : w._tag === "Pressed" ? Message.PressedCite({ k: w.k }) : Message.LeftCite();
 
 const tracking = Positioning.trackArgs({ align: "start", sideOffset: 6, collisionPadding: 12, topLayer: false }, {
   side: "bottom",
@@ -88,14 +78,14 @@ export const CitePopover = Html.component({
   init: () => ({ open: null, pinned: false, placement: null }),
   update: {
     HoveredCite: ($, { k }) => ($.model.pinned ? $.model : $.evolve({ open: k })),
-    PressedCite: ($, { k }) => $.evolve({ open: k, pinned: true }),
-    LeftCite: ($) => $.evolve({ open: null, pinned: false }),
-    PressedEscape: ($) => $.evolve({ open: null, pinned: false }),
+    PressedCite: ($, { k }) => ($.model.pinned && $.model.open === k ? $.evolve({ open: null, pinned: false }) : $.evolve({ open: k, pinned: true })),
+    LeftCite: ($) => ($.model.pinned ? $.model : $.evolve({ open: null })),
+    Dismissed: ($) => $.evolve({ open: null, pinned: false }),
     ChangedPlacement: ($, { placement }) => $.evolve({ placement }),
   },
   view: (h, model) => {
     const cited = model.open === null ? undefined : evidence[model.open];
-    return h.div.onMount(WatchCitations({ open: model.open, pinned: model.pinned }).pipe(Mount.map(watched))).children(
+    return h.div.onMount(WatchCitations({ open: model.open })).children(
       cited
         ? h.div
           .attrs({ id: "pop", role: "dialog", "aria-label": "Cited lines", style: Positioning.positionerStyle(tracking.positionMethod) })
@@ -105,7 +95,7 @@ export const CitePopover = Html.component({
     );
   },
   subscriptions: ({ model }) => [
-    model.open !== null && HtmlSubscription.shortcuts([{ key: "Escape", message: Message.PressedEscape(), whileTyping: true }]),
+    model.open !== null && HtmlSubscription.shortcuts([{ key: "Escape", message: Message.Dismissed(), whileTyping: true }]),
   ],
 });
 
