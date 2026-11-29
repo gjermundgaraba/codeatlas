@@ -24,7 +24,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { listFiles, readJSON, type Atlas } from "../util.ts";
 import type { Files, Graph, Layer, Service, Units } from "../facts.ts";
-import type { Comp } from "./model.ts";
 
 interface EntryUnit { unit: string; kind?: string; label: string; file: string; line: number | undefined; wiring?: boolean }
 interface UnitComp {
@@ -52,7 +51,7 @@ export function unitsSpec(atlas: Atlas) {
   const handKinds = new Set<string>(), handTags = new Set<string>();
   for (const f of listFiles(atlas.content("model"), ".c4")) {
     if (path.basename(f) === "components.generated.c4") continue;
-    for (const m of fs.readFileSync(f, "utf8").matchAll(/^\s*(element|tag)\s+(\w+)\s*(\{|$)/gm)) (m[1] === "element" ? handKinds : handTags).add(m[2]!);
+    for (const m of fs.readFileSync(f, "utf8").matchAll(/^\s*(element|tag)\s+(\w+)\s*(\{|$)/gm)) (m[1] === "element" ? handKinds : handTags).add(m[2]);
   }
   return [
     ...["component", "external"].filter((k) => !handKinds.has(k)).map((k) => (k === "external" ? "  element external {\n    style {\n      color muted\n    }\n  }" : `  element ${k}`)),
@@ -60,7 +59,7 @@ export function unitsSpec(atlas: Atlas) {
   ];
 }
 
-export function unitsModel(atlas: Atlas, { owner, comp, files, q, ident }: { owner: Record<string, string>; comp: Record<string, Comp>; files: Files; q: (s: unknown) => string; ident: (s: string) => string }) {
+export function unitsModel(atlas: Atlas, { owner, comp, files, q, ident }: { owner: Record<string, string>; comp: Record<string, { id: string; container: string }>; files: Files; q: (s: unknown) => string; ident: (s: string) => string }) {
   const units: Units | null = readJSON(atlas.facts("units.json"), null);
   if (!units) return { note: "no framework units in facts/units.json (no adapter for this code); components come from folders" };
   const graph: Graph = readJSON(atlas.facts("graph.json"), { decls: {}, refs: [] });
@@ -75,16 +74,16 @@ export function unitsModel(atlas: Atlas, { owner, comp, files, q, ident }: { own
 
   // --- Service components: union services that share a provider ------------------------------------
   const parent: Record<string, string> = {};
-  const find = (x: string): string => (parent[x] === x ? x : (parent[x] = find(parent[x]!)));
+  const find = (x: string): string => (parent[x] === x ? x : (parent[x] = find(parent[x])));
   for (const s of units.services) parent[s.id] = s.id;
   const providersOf = (s: Service) => [...s.providedBy, ...(s.providedInline ?? [])].filter((p) => !isWiring(layers[p]));
   const byProvider: Record<string, string[]> = {};
   for (const s of units.services) for (const p of providersOf(s)) (byProvider[p] ??= []).push(s.id);
-  for (const ss of Object.values(byProvider)) for (const s of ss.slice(1)) parent[find(s)] = find(ss[0]!);
+  for (const ss of Object.values(byProvider)) for (const s of ss.slice(1)) parent[find(s)] = find(ss[0]);
 
   const comps: Record<string, UnitComp> = {};
   const member: Record<string, string> = {};
-  const addMember = (c: UnitComp, d: string) => { if (d && !member[d] && graph.decls[d] && !files[graph.decls[d]!.file]?.test) { member[d] = c.key; c.decls.add(d); } };
+  const addMember = (c: UnitComp, d: string) => { if (d && !member[d] && graph.decls[d] && !files[graph.decls[d].file]?.test) { member[d] = c.key; c.decls.add(d); } };
   for (const s of units.services) {
     const root = find(s.id);
     const area = areaOfFile(s.file);
@@ -102,7 +101,7 @@ export function unitsModel(atlas: Atlas, { owner, comp, files, q, ident }: { own
   const inbound = new Set(units.uses.filter((u) => INBOUND_RE.test(u.to.replace(/^external:/, ""))).map((u) => u.from));
   const entryUnits: EntryUnit[] = [
     ...units.entries.map((e) => ({ unit: e.unit, kind: e.kind, label: e.label, file: e.file, line: e.line })),
-    ...[...inbound].map((u) => ({ unit: u, kind: "http", label: `${u.split("#")[1]} handles HTTP requests`, file: u.split("#")[0]!, line: span(declOf(u))?.start })),
+    ...[...inbound].map((u) => ({ unit: u, kind: "http", label: `${u.split("#")[1]} handles HTTP requests`, file: u.split("#")[0], line: span(declOf(u))?.start })),
     ...units.layers.filter(isWiring).map((L) => ({ unit: L.id, wiring: true, label: `${L.name} composes ${L.composes.length} layers`, file: L.file, line: L.start })),
   ];
   for (const e of entryUnits) {
@@ -111,7 +110,7 @@ export function unitsModel(atlas: Atlas, { owner, comp, files, q, ident }: { own
     if (!area) continue;
     const kind = e.wiring ? "wiring" : ENTRY_KINDS.includes(e.kind!) ? e.kind! : "process";
     // An entry inside a service component (a fork in a provider) tags that component instead.
-    const owned = member[d] ? comps[member[d]!] : undefined;
+    const owned = member[d] ? comps[member[d]] : undefined;
     if (owned?.kind === "service") { owned.tags.add(kind); owned.entries.push(e); continue; }
     const key = `entry:${e.file}`;
     const c = (comps[key] ??= { key, kind: "entry", area, services: [], providers: new Set(), decls: new Set(), tags: new Set(["entry"]), entries: [], file: e.file });
@@ -130,9 +129,9 @@ export function unitsModel(atlas: Atlas, { owner, comp, files, q, ident }: { own
       if (member[d] || files[dd.file]?.test || dd.name === "(top-level)") continue;
       const rs = [...(referrers[d] ?? [])];
       if (!rs.length) continue;
-      const k = member[rs[0]!];
-      if (!k || !rs.every((r) => member[r] === k) || containerOf(areaOfFile(dd.file)) !== containerOf(comps[k]!.area)) continue;
-      addMember(comps[k]!, d);
+      const k = member[rs[0]];
+      if (!k || !rs.every((r) => member[r] === k) || containerOf(areaOfFile(dd.file)) !== containerOf(comps[k].area)) continue;
+      addMember(comps[k], d);
       changed = true;
     }
   }
@@ -142,7 +141,7 @@ export function unitsModel(atlas: Atlas, { owner, comp, files, q, ident }: { own
   for (const c of Object.values(comps)) {
     if (c.kind !== "service") continue;
     const loc: Record<string, number> = {};
-    for (const d of c.decls) { const dd = graph.decls[d]!, a = areaOfFile(dd.file); if (a && containerOf(a) === containerOf(c.area)) loc[a] = (loc[a] ?? 0) + dd.end - dd.start + 1; }
+    for (const d of c.decls) { const dd = graph.decls[d], a = areaOfFile(dd.file); if (a && containerOf(a) === containerOf(c.area)) loc[a] = (loc[a] ?? 0) + dd.end - dd.start + 1; }
     const best = Object.entries(loc).sort((x, y) => y[1] - x[1])[0];
     if (best && best[1] > (loc[c.area] ?? 0)) c.area = best[0];
   }
@@ -151,12 +150,12 @@ export function unitsModel(atlas: Atlas, { owner, comp, files, q, ident }: { own
   // Siblings: other units in the area, and for units placed on a container itself, its folder components.
   const taken: Record<string, Set<string>> = {};
   for (const c of Object.values(comps).sort((a, b) => a.key.localeCompare(b.key))) {
-    let names = c.kind === "service" ? c.services.map((s) => s.name) : [...new Set(c.entries.map((e) => e.unit.split("#")[1]!.replace(/^\(top-level\)$/, path.posix.basename(e.file))))];
+    let names = c.kind === "service" ? c.services.map((s) => s.name) : [...new Set(c.entries.map((e) => e.unit.split("#")[1].replace(/^\(top-level\)$/, path.posix.basename(e.file))))];
     // Several services from one provider are named after it (MailerLive -> Mailer); a file with wiring is its composition root.
     const shared = c.services.length > 1 && [...c.providers].find((p) => c.services.every((s) => providersOf(s).includes(p)));
-    if (shared) names = [`${shared.split("#")[1]!.replace(/(Live|Sql|Layer|Impl)$/, "")} (${c.services.length} services)`];
+    if (shared) names = [`${shared.split("#")[1].replace(/(Live|Sql|Layer|Impl)$/, "")} (${c.services.length} services)`];
     if (c.entries.some((e) => e.wiring)) names = [`${path.posix.basename(c.file!)} composition`];
-    const base = ident(names[0]!.replace(/ \(.*$/, ""));
+    const base = ident(names[0].replace(/ \(.*$/, ""));
     const sib = (taken[c.area] ??= new Set(c.area.includes(".") ? [] : Object.values(comp).filter((x) => x.container === c.area).map((x) => x.id)));
     let id = base, i = 2;
     while (sib.has(id)) id = `${base}${i++}`;
@@ -173,12 +172,12 @@ export function unitsModel(atlas: Atlas, { owner, comp, files, q, ident }: { own
   for (const x of units.externals) {
     if (CONTEXT_RE.test(x.name) || cfgExt[x.name] === false) continue;
     const o = cfgExt[x.name] || {};
-    externals[x.name] = { ...x, ref: o.element ?? `ext${ident(x.name.split(".")[0]!).replace(/^./, (ch) => ch.toUpperCase())}`, own: !o.element, title: o.title ?? `${KNOWN.find(([re]) => re.test(x.name))?.[1] ?? x.name} (${x.name.split(".")[0]})`, users: [] };
+    externals[x.name] = { ...x, ref: o.element ?? `ext${ident(x.name.split(".")[0]).replace(/^./, (ch) => ch.toUpperCase())}`, own: !o.element, title: o.title ?? `${KNOWN.find(([re]) => re.test(x.name))?.[1] ?? x.name} (${x.name.split(".")[0]})`, users: [] };
   }
   const rel: Record<string, Relation> = {};
   let unattributed = 0;
   for (const u of units.uses) {
-    const from = comps[member[declOf(u.from)] ?? ""];
+    const from = comps[member[declOf(u.from)]];
     const ext = u.to.startsWith("external:") ? externals[u.to.slice(9)] : null;
     const to = ext ? null : compOfService[u.to];
     if (!ext && !to) continue;
@@ -186,20 +185,20 @@ export function unitsModel(atlas: Atlas, { owner, comp, files, q, ident }: { own
     if (to === from) continue;
     const k = `${from.ref}\t${ext ? ext.ref : to!.ref}`;
     const r = (rel[k] ??= { from: from.ref!, to: ext ? ext.ref : to!.ref!, names: new Set(), ev: [], count: 0, tags: [] });
-    r.names.add(ext ? u.to.slice(9).split(".")[0]! : services[u.to]!.name);
+    r.names.add(ext ? u.to.slice(9).split(".")[0] : services[u.to].name);
     r.ev.push(`${u.file}:${u.line}`);
     r.count += u.count;
     if (ext) ext.users.push(`${u.file}:${u.line}`);
   }
-  const compOfLayer = (id: string) => comps[member[declOf(id)] ?? ""];
+  const compOfLayer = (id: string) => comps[member[declOf(id)]];
   for (const c of Object.values(comps)) {
     for (const e of c.entries.filter((e) => e.wiring)) {
-      for (const sub of layers[e.unit]!.composes) {
+      for (const sub of layers[e.unit].composes) {
         const to = compOfLayer(sub);
         if (!to || to === c) continue;
         const k = `${c.ref}\t${to.ref}`;
         const r = (rel[k] ??= { from: c.ref!, to: to.ref!, names: new Set(), ev: [], count: 0, tags: ["wiring"], wiring: true });
-        r.names.add(sub.split("#")[1]!);
+        r.names.add(sub.split("#")[1]);
         if (!r.ev.length) r.ev.push(`${e.file}:${e.line}`);
         r.count++;
       }
@@ -216,8 +215,8 @@ export function unitsModel(atlas: Atlas, { owner, comp, files, q, ident }: { own
   const children: Record<string, string[]> = {};
   for (const c of Object.values(comps)) {
     const decls = [...c.decls].filter((d) => graph.decls[d]);
-    const fl = [...new Set(decls.map((d) => graph.decls[d]!.file))].sort();
-    const loc = decls.reduce((a, d) => a + graph.decls[d]!.end - graph.decls[d]!.start + 1, 0);
+    const fl = [...new Set(decls.map((d) => graph.decls[d].file))].sort();
+    const loc = decls.reduce((a, d) => a + graph.decls[d].end - graph.decls[d].start + 1, 0);
     const named = c.kind === "service" ? [...c.services.map((s) => s.id), ...c.providers] : [...new Set(c.entries.map((e) => e.unit))];
     const helpers = decls.filter((d) => !named.some((n) => declOf(n) === d));
     const requires = [...new Set(Object.values(rel).filter((r) => r.from === c.ref && !r.wiring).flatMap((r) => [...r.names]))].sort();

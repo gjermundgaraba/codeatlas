@@ -12,7 +12,7 @@ type Move = Cited & { newStart: number; newEnd: number };
 export function refresh(atlas: Atlas, rev = "HEAD", { relink = false } = {}) {
   const claims: Claim[] = readJSONL(atlas.build("claims.jsonl"));
   if (!claims.length) throw new Error("no build/claims.jsonl; run `atlas check` first");
-  const head = claims[0]!.head!;
+  const head = claims[0].head!;
   const target = atlas.git("rev-parse", rev).trim();
   const atHead = revReader(atlas.git, head);
   const atRev = revReader(atlas.git, target);

@@ -71,7 +71,7 @@ export function check(atlas: Atlas, { model = true } = {}) {
             if (!ev.ok) problems.push(`${page.slug}:${li + 1 + page.bodyOffset}: unknown commit ${m[4]}`);
           } else {
             s.cites++;
-            ev = evidenceFor(m[1]!.trim(), +m[2]!, +(m[3] ?? m[2]!), `${page.slug}:${li + 1 + page.bodyOffset}`);
+            ev = evidenceFor(m[1].trim(), +m[2], +(m[3] ?? m[2]), `${page.slug}:${li + 1 + page.bodyOffset}`);
           }
           if (!ev.ok) s.bad++;
           return ev;
@@ -139,7 +139,7 @@ export function check(atlas: Atlas, { model = true } = {}) {
     const texts: [string, unknown][] = [["intent", n.intent], ...(n.chapters ?? []).map((c: any, i: number) => [`chapter ${i + 1}`, c.text]), ...(n.callouts ?? []).map((c: any, i: number) => [`callout ${i + 1}`, c.text])];
     for (const [where, text] of texts) for (const g of citationGroups(String(text ?? ""))) for (const m of g.items) {
       if (m[4]) { if (!hasCommit(m[4])) problems.push(`${slug} ${where}: unknown commit ${m[4]}`); }
-      else evidenceFor(m[1]!.trim(), +m[2]!, +(m[3] ?? m[2]!), `${slug} ${where} at ${facts.head.slice(0, 8)}`, atHead);
+      else evidenceFor(m[1].trim(), +m[2], +(m[3] ?? m[2]), `${slug} ${where} at ${facts.head.slice(0, 8)}`, atHead);
     }
   }
 
@@ -223,7 +223,7 @@ function checkModel(model: any, tracked: Set<string>, lines: Lines, problems: st
     if (source === "inferred" && !(item.tags ?? []).includes("inferred") && item.kind !== "inferred") problems.push(`model ${kind} ${label}: source inferred but not tagged #inferred`);
     const evs: Evidence[] = [];
     for (const m of String(evidence).matchAll(PATH_IN_EVIDENCE)) {
-      const p = m[1]!.replace(/\.$/, "");
+      const p = m[1].replace(/\.$/, "");
       const before = evidence[m.index - 1];
       if (!top.has(p.split("/")[0]) || before === "@") continue;
       if (!tracked.has(p) && ![...tracked].some((t) => t.startsWith(p + "/"))) {

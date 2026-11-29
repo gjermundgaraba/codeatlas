@@ -24,7 +24,7 @@ export function changePage(atlas: Atlas, r: Change) {
     }
     return k;
   };
-  const cite = (rev: Rev, p: string, a: number, b = a) => `<a class="cite" tabindex="0" href="${esc(ev[evKey(rev, p, a, b)]!.gh)}" data-k="${esc(evKey(rev, p, a, b))}">${esc(path.posix.basename(p))}:${a}</a>`;
+  const cite = (rev: Rev, p: string, a: number, b = a) => `<a class="cite" tabindex="0" href="${esc(ev[evKey(rev, p, a, b)].gh)}" data-k="${esc(evKey(rev, p, a, b))}">${esc(path.posix.basename(p))}:${a}</a>`;
   // A component's own name, with its container when several touched components share the name (api.src, store.src).
   const names = [...r.components.map((c) => c.id), ...r.neighbors];
   const story: Story | null = readJSON(atlas.content("changes", `${r.id}.json`), null);
@@ -81,7 +81,7 @@ ${r.blast.entries.length ? `<ul class="entries">${r.blast.entries.slice(0, 15).m
     const cut = Math.max(0, L.length - MAX_HUNK_LINES);
     return `<pre class="hunk">${L.slice(0, MAX_HUNK_LINES).map((l) => `<span class="${l[0] === "+" ? "add" : l[0] === "-" ? "del" : l.startsWith("@@") ? "at" : ""}">${esc(l) || " "}</span>`).join("\n")}${cut ? `\n<span class="at">… ${cut} more lines</span>` : ""}</pre>`;
   };
-  const groups: { title: string; text?: string | undefined; files: string[] }[] = story?.chapters?.length ? story.chapters.map((c) => ({ title: c.title, text: c.text, files: [...new Set(c.files ?? [])].filter((p) => r.files.some((x) => x.path === p)) })) : r.review.map((g) => ({ title: g.component, files: g.files }));
+  const groups: { title: string; text?: string; files: string[] }[] = story?.chapters?.length ? story.chapters.map((c) => ({ title: c.title, text: c.text, files: [...new Set(c.files ?? [])].filter((p) => r.files.some((x) => x.path === p)) })) : r.review.map((g) => ({ title: g.component, files: g.files }));
   if (story?.chapters?.length) { const listed = new Set(groups.flatMap((g) => g.files)); const rest = r.files.map((f) => f.path).filter((p) => !listed.has(p)); if (rest.length) groups.push({ title: "Everything else", files: rest }); }
   const review = `<h2>Review in this order</h2><p class="ui-muted">${story?.chapters?.length ? "Chapters in the order the change builds up." : "Components the others depend on come first."}</p>${groups.map((g, i) => `<h3>${i + 1}. ${esc(g.title)}</h3>${g.text ? `<p>${prose(g.text)}</p>` : ""}${g.files.map((p) => {
     const f = r.files.find((x) => x.path === p)!;

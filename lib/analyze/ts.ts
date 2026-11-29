@@ -62,7 +62,7 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
   const workspace = (spec: string) => {
     const name = names.find((n) => spec === n || spec.startsWith(n + "/"));
     if (!name) return null;
-    const { dir, main, exports } = pkgDirs[name]!;
+    const { dir, main, exports } = pkgDirs[name];
     const sub = spec.slice(name.length).replace(/^\//, "");
     const d = dir === "." ? "" : dir + "/";
     const subExport = sub && exportOf(exports, `./${sub}`);
@@ -104,10 +104,10 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
 
   for (const f of jsFiles) {
     const sf = program.getSourceFile(abs(f));
-    const rec = files[f]!;
+    const rec = files[f];
     if (!sf) { rec.parseError = "not loaded by the TypeScript program"; continue; }
     const diags: ts.Diagnostic[] | undefined = (sf as any).parseDiagnostics;
-    if (diags?.length) rec.parseError = ts.flattenDiagnosticMessageText(diags[0]!.messageText, " ").slice(0, 200);
+    if (diags?.length) rec.parseError = ts.flattenDiagnosticMessageText(diags[0].messageText, " ").slice(0, 200);
     sources.push([f, sf]);
     const addDef = (name: string, kind: string, node: ts.Node, exported: boolean) => {
       const id = `${f}#${name}`;
@@ -141,7 +141,7 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
     }
     // Dynamic import() and require() anywhere in the file.
     const walk = (n: ts.Node) => {
-      if (ts.isCallExpression(n) && n.arguments.length && ts.isStringLiteralLike(n.arguments[0]!) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === "require"))) addImport((n.arguments[0] as ts.StringLiteralLike).text, ["*"], false, n);
+      if (ts.isCallExpression(n) && n.arguments.length && ts.isStringLiteralLike(n.arguments[0]) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === "require"))) addImport((n.arguments[0] as ts.StringLiteralLike).text, ["*"], false, n);
       ts.forEachChild(n, walk);
     };
     walk(sf);
@@ -203,5 +203,5 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
     }
   }
   const ctx = { ts, checker, sources, decls, declOfNode, topOf, symbolTarget, lineOf, rel, fileSet, resolve };
-  return { ctx, decls, refs: [...refs.values()], parseErrors: jsFiles.filter((f) => files[f]!.parseError).length, tsconfigs: tsconfigs.length };
+  return { ctx, decls, refs: [...refs.values()], parseErrors: jsFiles.filter((f) => files[f].parseError).length, tsconfigs: tsconfigs.length };
 }

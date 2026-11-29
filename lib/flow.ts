@@ -16,14 +16,14 @@ import { readJSON, revReader, writeJSON, type Atlas, type Opts } from "./util.ts
 import type { Calls, Cond, Entry, Scope, Site, Units } from "./facts.ts";
 
 interface Reader { e: Entry; at: string }
-interface Stop { kind: string; site: Site; system?: string | undefined; note?: string; tables?: { writes: string[]; reads: string[] }; table?: string; readers?: Reader[] }
+interface Stop { kind: string; site: Site; system?: string; note?: string; tables?: { writes: string[]; reads: string[] }; table?: string; readers?: Reader[] }
 interface Via {
-  kind: string; site?: Site; entry?: Entry | undefined; named?: string | undefined; service?: string; member?: string; layer?: string | undefined;
-  alternatives?: string[] | undefined; system?: string; registered?: Site[]; iface?: string; candidates?: number; table?: string | undefined; readAt?: string; others?: string[];
+  kind: string; site?: Site; entry?: Entry; named?: string; service?: string; member?: string; layer?: string;
+  alternatives?: string[]; system?: string; registered?: Site[]; iface?: string; candidates?: number; table?: string; readAt?: string; others?: string[];
 }
 interface TraceNode {
   scope: string; file: string; start: number; end: number; via: Via | undefined; depth: number; kids: TraceNode[]; stops: Stop[]; keys: Site[]; hit: boolean;
-  seen?: string[]; deeper?: boolean; parent?: TraceNode; from?: Site; entry?: Entry | undefined; crossed?: boolean; through?: string[];
+  seen?: string[]; deeper?: boolean; parent?: TraceNode; from?: Site; entry?: Entry; crossed?: boolean; through?: string[];
 }
 interface Start { scope: string; entry?: Entry; range?: Span; named?: string }
 type Span = [number, number];
@@ -50,7 +50,7 @@ export function flow(atlas: Atlas, entryArg: string, opts: Opts = {}) {
   const byScope = new Map<string, Site[]>(), children = new Map<string, Scope[]>();
   for (const s of sites) (byScope.get(s.scope) ?? byScope.set(s.scope, []).get(s.scope)!).push(s);
   for (const sc of Object.values(scopes)) if (sc.parent) (children.get(sc.parent) ?? children.set(sc.parent, []).get(sc.parent)!).push(sc);
-  const scopeOf = (id: string) => scopes[id] ?? (id.endsWith("#(top-level)") ? { id, file: id.split("#")[0]!, name: "(top-level)", start: 1, end: (read(id.split("#")[0]!) ?? []).length } : null);
+  const scopeOf = (id: string) => scopes[id] ?? (id.endsWith("#(top-level)") ? { id, file: id.split("#")[0], name: "(top-level)", start: 1, end: (read(id.split("#")[0]) ?? []).length } : null);
   // Sites a scope runs itself: its own and those of inline members (callbacks handed to a library call).
   const ownSites = (id: string): Site[] => {
     const out = [...(byScope.get(id) ?? [])];
@@ -148,7 +148,7 @@ export function flow(atlas: Atlas, entryArg: string, opts: Opts = {}) {
         const regs = (s.bind && registrationsByBinding.get(s.bind)) || [];
         const hs = [...new Set(regs.flatMap((r) => r.handlers!))].filter((h) => !enclosing(scopeId).includes(h));
         if (hs.length) {
-          node.stops.push({ kind: "callback", system: s.system, site: s, note: `\`${s.text}\` hands control to ${s.system}, which calls back the handlers registered on the same client: ${regs.slice(0, 4).map((r) => `\`${r.text}\` → ${shortId(r.handlers![0]!)} (${r.file}:${r.line})`).join(", ")}${regs.length > 4 ? ", …" : ""}; which one runs depends on the input` });
+          node.stops.push({ kind: "callback", system: s.system, site: s, note: `\`${s.text}\` hands control to ${s.system}, which calls back the handlers registered on the same client: ${regs.slice(0, 4).map((r) => `\`${r.text}\` → ${shortId(r.handlers![0])} (${r.file}:${r.line})`).join(", ")}${regs.length > 4 ? ", …" : ""}; which one runs depends on the input` });
           for (const h of hs) follow(h, { ...s, cond: { kind: "callback", test: s.text, line: s.line } }, { kind: "callback", system: s.system!, registered: regs.filter((r) => r.handlers!.includes(h)) });
         }
       } else if (s.via === "dynamic") {
@@ -224,7 +224,7 @@ export function flow(atlas: Atlas, entryArg: string, opts: Opts = {}) {
     segments.push(pick.tr);
     if (target && !reached(pick.tr) && i === crossings - 1) break;
   }
-  if (isLast) for (let i = first; i < segments.length; i++) lastHop.push(segments[i]!);
+  if (isLast) for (let i = first; i < segments.length; i++) lastHop.push(segments[i]);
   });
 
   // --- Prune to the hops that matter ----------------------------------------------------------------
@@ -285,7 +285,7 @@ export function flow(atlas: Atlas, entryArg: string, opts: Opts = {}) {
   // --- Walkthrough JSON -----------------------------------------------------------------------------
   const ids = new Set<string>();
   const idFor = (scope: string) => {
-    let base = scope.split("#")[1]!.split(".").pop()!.replace(/@\d+$/, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase().replace(/^-|-$/g, "") || "step";
+    let base = scope.split("#")[1].split(".").pop()!.replace(/@\d+$/, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase().replace(/^-|-$/g, "") || "step";
     let id = base, i = 2;
     while (ids.has(id)) id = `${base}-${i++}`;
     ids.add(id);
@@ -301,12 +301,12 @@ export function flow(atlas: Atlas, entryArg: string, opts: Opts = {}) {
     const spans: Span[] = [...entrySpan, ...(entrySpan.length ? [] : whole ? [[n.start, n.end] as Span] : [[n.start, n.start] as Span]), ...n.keys.filter((s) => s.file === n.file).slice(0, 5).map((s): Span => [s.line, Math.min(s.end ?? s.line, s.line + 6)])];
     const lines = merge(spans, 3);
     const expect: string[] = [];
-    for (const s of [...(ent ? [{ line: ent.line, text: ent.label.split("(")[0]!.split(" ")[0] }] : []), ...n.keys]) {
+    for (const s of [...(ent ? [{ line: ent.line, text: ent.label.split("(")[0].split(" ")[0] }] : []), ...n.keys]) {
       const x = expectFor(s, L, lines);
       if (x && !expect.includes(x)) expect.push(x);
       if (expect.length >= 3) break;
     }
-    if (!expect.length) { const t = (L[lines[0]![0] - 1] ?? "").trim().slice(0, 40); if (t) expect.push(t); }
+    if (!expect.length) { const t = (L[lines[0][0] - 1] ?? "").trim().slice(0, 40); if (t) expect.push(t); }
     const bound = n.via?.kind === "then"
       ? { kind: "handoff", note: `nothing traced reaches ${n.via.named} from the step before; it was named with --then, so explain what hands control over here (another process, a scheduler, a person, an outside system)` }
       : n.via?.kind === "queue"
@@ -342,8 +342,8 @@ export function flow(atlas: Atlas, entryArg: string, opts: Opts = {}) {
     if (r.branch && r.parentStep?.json) (r.parentStep.json.branches ??= []).push(stripOut(j));
     else steps.push(j);
   }
-  const boundaries = all.filter((r) => r.json!.boundary).map((r) => ({ step: r.json!.id, ...r.json!.boundary!, at: r.json!.path + ":" + r.json!.lines[0]![0] }));
-  const id = (opts.id as string | undefined) ?? slug(start.entry?.label ?? start.scope.split("#")[1]!);
+  const boundaries = all.filter((r) => r.json!.boundary).map((r) => ({ step: r.json!.id, ...r.json!.boundary!, at: r.json!.path + ":" + r.json!.lines[0][0] }));
+  const id = (opts.id as string | undefined) ?? slug(start.entry?.label ?? start.scope.split("#")[1]);
   const wt = {
     label: "",
     title: "",
@@ -371,13 +371,13 @@ function resolveStart(calls: Calls, q: string): Start {
   const es = calls.entries;
   const low = q.toLowerCase();
   const pick = (xs: Entry[]) => {
-    if (xs.length === 1) return xs[0]!;
+    if (xs.length === 1) return xs[0];
     if (xs.length > 1) throw new Error(`"${q}" matches several entry points; use one of:\n  ${xs.map((e) => `${e.file}:${e.line}  (${e.kind} ${e.label})`).join("\n  ")}`);
     return null;
   };
   const fl = q.match(/^(.+):(\d+)$/);
   if (fl) {
-    const inFile = (f: string) => f === fl[1] || f.endsWith("/" + fl[1]), at = +fl[2]!;
+    const inFile = (f: string) => f === fl[1] || f.endsWith("/" + fl[1]), at = +fl[2];
     const scopes = Object.values(calls.scopes).filter((s) => inFile(s.file));
     const files = [...new Set([...es.filter((e) => inFile(e.file)).map((e) => e.file), ...scopes.map((s) => s.file)])];
     if (files.length > 1) throw new Error(`"${fl[1]}" matches several files; use one of:\n  ${files.join("\n  ")}`);
@@ -391,7 +391,7 @@ function resolveStart(calls: Calls, q: string): Start {
   e ??= pick(es.filter((e) => e.label.toLowerCase().includes(low) || e.unit.split("#")[1] === q));
   if (e) return { scope: e.unit, entry: e, range: [e.line, e.end!] };
   const sc = findScopes(calls, q);
-  if (sc.length === 1) return { scope: sc[0]! };
+  if (sc.length === 1) return { scope: sc[0] };
   if (sc.length > 1) throw new Error(`"${q}" is ambiguous; use one of:\n  ${sc.slice(0, 20).join("\n  ")}`);
   throw new Error(`no entry point or declaration matches "${q}"; see \`atlas query entries\``);
 }
@@ -426,7 +426,7 @@ function merge(spans: Span[], gap: number) {
   return out.slice(0, 4);
 }
 // An exact substring of the step's lines that names what the site does.
-function expectFor(s: { line: number; text?: string | undefined; keyword?: string | undefined }, L: string[], ranges: Span[]) {
+function expectFor(s: { line: number; text?: string; keyword?: string }, L: string[], ranges: Span[]) {
   if (!ranges.some(([a, b]) => s.line >= a && s.line <= b)) return null;
   const line = L[s.line - 1] ?? "";
   const name = String(s.text ?? "").split(/[(\s]/)[0];

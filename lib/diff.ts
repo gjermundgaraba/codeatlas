@@ -21,7 +21,7 @@ import { ROOT, gitIn, readJSON, readJSONL, writeJSON, type Atlas } from "./util.
 import type { Claim } from "./check.ts";
 import type { FileEdge, Files, Graph, Units } from "./facts.ts";
 import { analyzeGraph } from "./analyze/graph.ts";
-import { fileOwners } from "./analyze/model.ts";
+import { fileOwners, ident } from "./analyze/model.ts";
 import { layerOrder, scc } from "./query-core.ts";
 import { runRules, type EvidenceRow } from "./rules.ts";
 import { reflexion } from "./reflexion.ts";
@@ -35,7 +35,7 @@ interface ChangedFile { path: string; from: string | undefined; added: number; r
 interface CompChange { id: string; files: number; added: number; removed: number; change: string }
 export type Change = ReturnType<typeof compare>;
 
-export function diff(atlas: Atlas, range: string, { id }: { id?: string | undefined } = {}) {
+export function diff(atlas: Atlas, range: string, { id }: { id?: string } = {}) {
   const [baseArg, headArg] = range.includes("..") ? range.split(/\.\.\.?/) : [range, "HEAD"];
   const base = atlas.git("rev-parse", "--verify", `${baseArg || "HEAD"}^{commit}`).trim();
   const head = atlas.git("rev-parse", "--verify", `${headArg || "HEAD"}^{commit}`).trim();
@@ -61,7 +61,6 @@ function snapshot(atlas: Atlas, rev: string, dir: string) {
   const owner = fileOwners(atlas.config.model ?? {}, files).owner;
   // Code outside every configured container (often a package the change adds) gets a component named after
   // its package and module, the way \`atlas analyze\` names default containers.
-  const ident = (x: string) => (x.replace(/[^A-Za-z0-9]+(.)?/g, (_: string, c: string | undefined) => (c ? c.toUpperCase() : "")).replace(/^[^A-Za-z]+/, "") || "x").replace(/^./, (c) => c.toLowerCase());
   for (const [f, r] of Object.entries(files)) owner[f] ??= `${ident(r.package === "." ? "root" : r.package.split("/").pop()!)}.${ident(r.module.split("/").pop()!) || "root"}`;
   writeJSON(a.facts("model-map.json"), owner);
   return { a, rev, files, owner, graph: readJSON(a.facts("graph.json")) as Graph, edges: readJSON(a.facts("edges.json")) as FileEdge[], units: readJSON(a.facts("units.json"), null) as Units | null };
@@ -72,7 +71,7 @@ function compare(atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   // --- Files and hunks ------------------------------------------------------------------------------
   const files: ChangedFile[] = [];
   for (const line of git("diff", "--numstat", "-M", base, head).split("\n").filter(Boolean)) {
-    const [add = "", del = "", ...rest] = line.split("\t");
+    const [add, del, ...rest] = line.split("\t");
     const p = rest.join("\t");
     const m = p.match(/^(.*)\{(.*) => (.*)\}(.*)$/) ?? p.match(/^()(.*) => (.*)()$/);
     const from = m ? (m[1] + m[2] + m[4]).replace(/\/\//g, "/") : p, to = m ? (m[1] + m[3] + m[4]).replace(/\/\//g, "/") : p;
@@ -82,10 +81,10 @@ function compare(atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   let cur: ChangedFile | undefined;
   for (const line of git("diff", "-U0", "-M", "--no-color", base, head).split("\n")) {
     const f = line.match(/^\+\+\+ b\/(.*)$/);
-    if (f) { cur = byPath.get(f[1]!); continue; }
+    if (f) { cur = byPath.get(f[1]); continue; }
     if (line.startsWith("+++ /dev/null")) { cur = undefined; continue; }
     const d = line.match(/^diff --git a\/(.*) b\/(.*)$/);
-    if (d) { cur = byPath.get(d[2]!); continue; }
+    if (d) { cur = byPath.get(d[2]); continue; }
     const h = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
     if (h && cur) cur.hunks.push({ old: [+h[1], +h[1] + (h[2] == null ? 1 : +h[2]) - 1], new: [+h[3], +h[3] + (h[4] == null ? 1 : +h[4]) - 1] });
   }
@@ -123,9 +122,9 @@ function compare(atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   };
   const eB = compEdges(B), eH = compEdges(H);
   const importLine = (S: Snapshot, from: string, to: string) => S.files[from]?.imports.find((i) => i.file === to)?.line ?? 1;
-  const edgeEv = (S: Snapshot, list: FileEdge[]) => { const e = list[0]!; return { file: e.from, line: importLine(S, e.from, e.to), detail: `${e.from} imports ${(e.names ?? []).slice(0, 3).join(", ") || "*"} from ${e.to}`, count: list.length }; };
-  const edgesAdded = [...eH].filter(([k]) => !eB.has(k)).map(([k, l]) => ({ from: k.split(" -> ")[0]!, to: k.split(" -> ")[1]!, at: "head", ...edgeEv(H, l) }));
-  const edgesRemoved = [...eB].filter(([k]) => !eH.has(k)).map(([k, l]) => ({ from: k.split(" -> ")[0]!, to: k.split(" -> ")[1]!, at: "base", ...edgeEv(B, l) }));
+  const edgeEv = (S: Snapshot, list: FileEdge[]) => { const e = list[0]; return { file: e.from, line: importLine(S, e.from, e.to), detail: `${e.from} imports ${(e.names ?? []).slice(0, 3).join(", ") || "*"} from ${e.to}`, count: list.length }; };
+  const edgesAdded = [...eH].filter(([k]) => !eB.has(k)).map(([k, l]) => ({ from: k.split(" -> ")[0], to: k.split(" -> ")[1], at: "head", ...edgeEv(H, l) }));
+  const edgesRemoved = [...eB].filter(([k]) => !eH.has(k)).map(([k, l]) => ({ from: k.split(" -> ")[0], to: k.split(" -> ")[1], at: "base", ...edgeEv(B, l) }));
   const compOf = (f: string, S: Snapshot) => S.owner[f] ?? "(unmapped)";
   const comps = new Map<string, CompChange>();
   for (const f of files) {
@@ -140,26 +139,26 @@ function compare(atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   for (const c of comps.values()) c.change = !baseComps.has(c.id) ? "added" : !headComps.has(c.id) ? "removed" : "edited";
   // One hop of context: unchanged components on the other end of an edge into or out of a changed one.
   const neighbors = new Set<string>();
-  for (const [k] of eH) { const [a = "", b = ""] = k.split(" -> "); if (comps.has(a) && !comps.has(b)) neighbors.add(b); if (comps.has(b) && !comps.has(a)) neighbors.add(a); }
+  for (const [k] of eH) { const [a, b] = k.split(" -> "); if (comps.has(a) && !comps.has(b)) neighbors.add(b); if (comps.has(b) && !comps.has(a)) neighbors.add(a); }
 
   // --- Blast radius at head -----------------------------------------------------------------------
   const users = new Map<string, Set<string>>();
   const link = (to: string, from: string) => { if (!users.has(to)) users.set(to, new Set()); users.get(to)!.add(from); };
   for (const r of H.graph.refs) if (r.kind !== "type") link(r.to, r.from);
   for (const e of H.edges) if (!e.typeOnly) link(e.to, e.from);
-  for (const decl of Object.keys(H.graph.decls)) link(decl, decl.split("#")[0]!);
+  for (const decl of Object.keys(H.graph.decls)) link(decl, decl.split("#")[0]);
   const seeds = [...touched, ...files.filter((f) => H.files[f.path]).map((f) => f.path)];
   const seen = new Set(seeds), queue = [...seeds];
   while (queue.length) for (const u of users.get(queue.shift()!) ?? []) if (!seen.has(u)) { seen.add(u); queue.push(u); }
-  const reachedFiles = [...new Set([...seen].map((x) => x.split("#")[0]!))].filter((f) => H.files[f] && !H.files[f].test);
+  const reachedFiles = [...new Set([...seen].map((x) => x.split("#")[0]))].filter((f) => H.files[f] && !H.files[f].test);
   const entries = H.units?.entries?.length
     ? H.units.entries.filter((e) => reachedFiles.includes(e.file) || seen.has(e.unit)).map((e) => ({ kind: e.kind, label: e.label, file: e.file, line: e.line }))
-    : reachedFiles.filter((f) => !H.files[f]!.inbound).map((f) => ({ kind: "file", label: f, file: f, line: 1 }));
+    : reachedFiles.filter((f) => !H.files[f].inbound).map((f) => ({ kind: "file", label: f, file: f, line: 1 }));
   const blastComps: Record<string, number> = {};
   for (const f of reachedFiles) if (!byPath.has(f)) { const c = compOf(f, H); blastComps[c] = (blastComps[c] ?? 0) + 1; }
 
   // --- Risks ----------------------------------------------------------------------------------------
-  const cycles = (m: Map<string, unknown>) => scc([...m.keys()].reduce((acc: Record<string, string[]>, k) => { const [a = "", b = ""] = k.split(" -> "); (acc[a] ??= []).push(b); return acc; }, {})).filter((c) => c.length > 1);
+  const cycles = (m: Map<string, unknown>) => scc([...m.keys()].reduce((acc: Record<string, string[]>, k) => { const [a, b] = k.split(" -> "); (acc[a] ??= []).push(b); return acc; }, {})).filter((c) => c.length > 1);
   const baseCycles = new Set(cycles(eB).map((c) => c.join(",")));
   const newCycles = cycles(eH).filter((c) => !baseCycles.has(c.join(",")));
 
@@ -194,14 +193,14 @@ function compare(atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   // Atlas claims whose cited lines this change edits (needs a checked atlas at base).
   let claims: { id: string; page: string; claim: string }[] | null = null;
   const all: Claim[] = readJSONL(atlas.build("claims.jsonl"));
-  if (all.length && all[0]!.head === base) {
+  if (all.length && all[0].head === base) {
     const oldHunks = new Map(files.map((f) => [oldPath(f), f.hunks.map((h) => h.old)]));
     claims = all.filter((c) => (c.evidence ?? []).some((e) => "start" in e && oldHunks.get(e.path)?.some((h) => overlaps(e.start, e.end, h) || (h[1] < h[0] && h[0] >= e.start && h[0] <= e.end)))).map((c) => ({ id: c.id, page: c.page, claim: c.claim.slice(0, 200) }));
   }
 
   // --- Review order: components in dependency order, lowest layer first -------------------------------
   const deps: Record<string, string[]> = {};
-  for (const k of eH.keys()) { const [a = "", b = ""] = k.split(" -> "); (deps[a] ??= []).push(b); }
+  for (const k of eH.keys()) { const [a, b] = k.split(" -> "); (deps[a] ??= []).push(b); }
   const order = layerOrder([...comps.keys()], deps, (c) => [comps.get(c)!.files ? 0 : 1, c]);
   const filesByComp = order.map((c) => ({ component: c, files: files.filter((f) => (H.files[f.path] ? compOf(f.path, H) : B.files[oldPath(f)] ? compOf(oldPath(f), B) : "(other)") === c).map((f) => f.path) }));
   const other = files.filter((f) => !H.files[f.path] && !B.files[oldPath(f)]).map((f) => f.path);
@@ -210,7 +209,7 @@ function compare(atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const result = {
     id, base, head, subject: git("log", "-1", "--format=%s", head).trim(), date: git("log", "-1", "--format=%cI", head).trim(), commits: +git("rev-list", "--count", `${base}..${head}`).trim(),
     files, decls, components: [...comps.values()], neighbors: [...neighbors].sort(), edgesAdded, edgesRemoved,
-    context: [...eH].filter(([k]) => eB.has(k) && k.split(" -> ").some((c) => comps.has(c))).map(([k, l]) => ({ from: k.split(" -> ")[0]!, to: k.split(" -> ")[1]!, ...edgeEv(H, l) })),
+    context: [...eH].filter(([k]) => eB.has(k) && k.split(" -> ").some((c) => comps.has(c))).map(([k, l]) => ({ from: k.split(" -> ")[0], to: k.split(" -> ")[1], ...edgeEv(H, l) })),
     blast: { files: reachedFiles.filter((f) => !byPath.has(f)).length, components: blastComps, entries: entries.slice(0, LIMIT) },
     risks: { newCycles, rulesBroken, divergences, missingPartners: missingPartners.sort((a, b) => b.degree - a.degree).slice(0, LIMIT), staleClaims: claims },
     review: filesByComp,

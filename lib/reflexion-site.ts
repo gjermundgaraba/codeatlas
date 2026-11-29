@@ -27,10 +27,10 @@ export function reflexionPage(atlas: Atlas, { shell, write, evidencePayload }: {
   };
   const data: Record<string, unknown> = {};
   const sections = ["container", "component"].map((level) => {
-    const rows = r.levels[level]!;
+    const rows = r.levels[level];
     const nodes = [...new Set(rows.flatMap((x) => [x.from, x.to]))].map((id) => ({ id, label: short(id), title: rows.find((x) => x.from === id)?.fromTitle ?? rows.find((x) => x.to === id)?.toTitle ?? id }));
     data[level] = { nodes, arrows: rows.map((x, n) => ({ from: x.from, to: x.to, cls: x.class, total: x.total, weak: !!(x.weak && x.total), row: `rx-${level}-${n}` })) };
-    const c = r.counts[level]!;
+    const c = r.counts[level];
     return `<h2>${level === "container" ? "Containers" : "Components"}</h2><p class="ui-muted">${c.convergence} convergences, ${c.divergence} divergences, ${c.absence} absences${c.weak ? `; ${c.weak} weak (only type-only evidence from one file pair)` : ""}.</p>
 <div class="rx-view" data-level="${level}"><svg role="img" aria-label="Reflexion arrows between ${level}s"></svg></div>
 <table class="rx-table" id="rx-table-${level}"><thead><tr><th>Class</th><th>Arrow</th><th>Declared</th><th>Evidence</th></tr></thead><tbody>${rows.map(rowHtml).join("")}</tbody></table>`;

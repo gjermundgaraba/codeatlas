@@ -233,4 +233,4 @@ if (!cmd || !commands[cmd]) {
   console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1).join("\n").split(/\n(?!\/\/)/)[0].split("\n").map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(cmd ? 1 : 0);
 }
-commands[cmd]!();
+commands[cmd]();

@@ -143,7 +143,7 @@ export function analyzeGraph(atlas: Atlas) {
       if (!r.test) inbound[i.file] = (inbound[i.file] ?? 0) + 1;
     }
   }
-  const edgeList: FileEdge[] = Object.values(edges).map((e) => ({ ...e, weight: +e.weight.toFixed(2), names: [...e.names].slice(0, 12), typeOnly: e.typeOnly || undefined } as FileEdge));
+  const edgeList = Object.values(edges).map((e) => ({ ...e, weight: +e.weight.toFixed(2), names: [...e.names].slice(0, 12), typeOnly: e.typeOnly || undefined }));
   for (const [f, r] of Object.entries(files)) r.inbound = inbound[f] ?? 0;
 
   const modules: Modules = {};
@@ -195,7 +195,7 @@ export function analyzeGraph(atlas: Atlas) {
   // Symbol uses: how many non-test files import each exported name.
   const uses: Record<string, Record<string, number>> = {};
   for (const e of edgeList) if (!files[e.from].test) for (const n of e.names) (uses[e.to] ??= {})[n] = (uses[e.to][n] ?? 0) + 1;
-  const ranked = [...nodes].sort((a, b) => files[b]!.rank! - files[a]!.rank!);
+  const ranked = [...nodes].sort((a, b) => files[b].rank! - files[a].rank!);
   const budget = config.repoMapChars ?? 16000;
   let map = `# Repo map (central files by PageRank over the import graph, with their most-used definitions)\n\n`;
   for (const f of ranked) {

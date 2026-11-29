@@ -44,8 +44,8 @@ import { citationGroups } from "./content.ts";
 import type { Claim, Evidence } from "./check.ts";
 import type { Files, FileEdge, Graph, Units } from "./facts.ts";
 
-interface Endpoint { file?: string; node?: string; external?: string; package?: string | undefined }
-interface DepEdge { from: Endpoint; to: Endpoint; kind: string; file: string; line?: number; spec?: string | undefined; names?: string[] }
+interface Endpoint { file?: string; node?: string; external?: string; package?: string }
+interface DepEdge { from: Endpoint; to: Endpoint; kind: string; file: string; line?: number; spec?: string; names?: string[] }
 interface Selector { raw: string; neg: boolean; kind: string; value: string; re: RegExp; exact: RegExp }
 interface Side { pos: Selector[]; neg: Selector[]; all: Selector[] }
 interface BlockLine { text: string; line: number }
@@ -86,7 +86,7 @@ function globBody(g: string) {
     else if (g.startsWith("**", i)) { s += ".*"; i += 1; }
     else if (g[i] === "*") s += "[^/]*";
     else if (g[i] === "?") s += "[^/]";
-    else s += reEsc(g[i]!);
+    else s += reEsc(g[i]);
   }
   return s;
 }
@@ -124,7 +124,7 @@ export function parseRules(text: string) {
       return;
     }
     const h = line.match(/^##\s+(.+?)\s*$/);
-    if (h) { endPara(); cur = { id: h[1]!, line: ln, block: null }; rules.push(cur); return; }
+    if (h) { endPara(); cur = { id: h[1], line: ln, block: null }; rules.push(cur); return; }
     if (!cur) return;
     if (!line.trim() || /^#/.test(line)) { endPara(); return; }
     (para ??= { line: ln, text: [] }).text.push(line.trim());
@@ -149,11 +149,11 @@ function parseSelector(raw: string, errors: string[]): Selector | null {
   if (s.startsWith("!")) { neg = true; s = s.slice(1).trim(); }
   let m = s.match(/^([a-z]+):(.+)$/);
   let parts: string[] | null = m;
-  if (m && m[1] === "decl") parts = [m[0], "unit", m[2]!];
+  if (m && m[1] === "decl") parts = [m[0], "unit", m[2]];
   if (!parts && /[/*]/.test(s)) parts = [s, "path", s];
-  if (!parts || !SELECTORS.includes(parts[1]!)) { errors.push(`"${raw.trim()}" is not a selector; write ${SELECTORS.map((k) => k + ":").join(", ")} or a path glob`); return null; }
-  const value = parts[2]!.trim();
-  return { raw: raw.trim(), neg, kind: parts[1]!, value, re: globRe(value), exact: exactRe(value) };
+  if (!parts || !SELECTORS.includes(parts[1])) { errors.push(`"${raw.trim()}" is not a selector; write ${SELECTORS.map((k) => k + ":").join(", ")} or a path glob`); return null; }
+  const value = parts[2].trim();
+  return { raw: raw.trim(), neg, kind: parts[1], value, re: globRe(value), exact: exactRe(value) };
 }
 function parseSide(text: string, errors: string[]): Side {
   const sels = text.split(",").map((x) => x.trim()).filter(Boolean).map((x) => parseSelector(x, errors)).filter((x): x is Selector => !!x);
@@ -168,15 +168,15 @@ export function compileRule(block: Block | null | undefined) {
     if (!text.trim() || /^\s*#/.test(text)) continue;
     const m = text.trim().match(/^([a-z]+)\s*:\s*(.*)$/);
     if (!m) { c.errors.push(`line ${line}: expected "key: value"`); continue; }
-    const k = m[1]!, v = m[2]!;
+    const k = m[1], v = m[2];
     if (TYPES.includes(k)) {
       if (c.type) { c.errors.push(`line ${line}: a block holds one rule; "${c.type}" is already set`); continue; }
       c.type = k;
       if (k === "forbid" || k === "only") {
         const parts = v.split(/\s*->\s*/);
         if (parts.length !== 2) { c.errors.push(`line ${line}: write ${k}: <A> -> <B>`); continue; }
-        c.from = parseSide(parts[0]!, c.errors);
-        c.to = parseSide(parts[1]!, c.errors);
+        c.from = parseSide(parts[0], c.errors);
+        c.to = parseSide(parts[1], c.errors);
       } else if (k === "independent") {
         c.sets = v.split(",").map((x) => parseSide(x, c.errors));
         if (c.sets.length < 2) c.errors.push(`line ${line}: independent needs at least two selectors`);
@@ -195,7 +195,7 @@ export function compileRule(block: Block | null | undefined) {
       const x = v.match(/^(\S+)\s*->\s*(\S+?):\s+(\S.*)$/);
       if (!x) { c.errors.push(`line ${line}: write except: <from> -> <to>: <reason>`); continue; }
       const pat = (p: string) => p.replace(/^(path|module|component|unit|decl|external|package):/, "");
-      c.except.push({ from: pat(x[1]!), to: pat(x[2]!), reason: x[3]!.trim(), line, fromRe: globRe(pat(x[1]!)), toRe: globRe(pat(x[2]!)), used: 0 });
+      c.except.push({ from: pat(x[1]), to: pat(x[2]), reason: x[3].trim(), line, fromRe: globRe(pat(x[1])), toRe: globRe(pat(x[2])), used: 0 });
     } else c.errors.push(`line ${line}: unknown key "${k}" (${[...TYPES, "edges", "level", "tests", "except"].join(", ")})`);
   }
   if (!c.type && !c.errors.length) c.errors.push(`no rule line (${TYPES.map((t) => t + ":").join(", ")})`);
@@ -223,7 +223,7 @@ export function loadFacts(atlas: Atlas) {
   }
   if (units) {
     const mod = Object.fromEntries(units.externals.map((x) => [x.name, x.module]));
-    const ep = (id: string): Endpoint => (id.startsWith("external:") ? { external: id.slice(9), package: mod[id.slice(9)] } : { file: id.split("#")[0]!, node: id });
+    const ep = (id: string): Endpoint => (id.startsWith("external:") ? { external: id.slice(9), package: mod[id.slice(9)] } : { file: id.split("#")[0], node: id });
     for (const u of units.uses) edges.push({ from: ep(u.from), to: ep(u.to), kind: "yields", file: u.file, line: u.line });
     for (const L of units.layers) {
       for (const c of L.composes) edges.push({ from: ep(L.id), to: ep(c), kind: "composes", file: L.file, line: L.start });
@@ -257,7 +257,7 @@ function matcher(facts: ReturnType<typeof loadFacts>) {
 
 // --- Evaluation ---------------------------------------------------------------------------------
 /** Evaluates rules.md text; returns per-rule results and the problems `atlas check` reports. */
-export function runRules(atlas: Atlas, text: string, { only }: { only?: RuleSection[] | undefined } = {}) {
+export function runRules(atlas: Atlas, text: string, { only }: { only?: RuleSection[] } = {}) {
   const parsed = only ? { rules: only, problems: [] as string[] } : parseRules(text);
   const facts = loadFacts(atlas);
   const head = fs.readFileSync(atlas.facts("head.txt"), "utf8").trim();
@@ -281,7 +281,7 @@ export function runRules(atlas: Atlas, text: string, { only }: { only?: RuleSect
     const to = short(e.to.node) ?? e.to.external ?? (e.to.package && !e.to.external ? e.to.package : e.to.file);
     return `${short(e.from.node) ?? path.posix.basename(e.from.file!)} ${VERB[e.kind]} ${to}`;
   };
-  const evidence = (es: DepEdge[]): EvidenceRow[] => [...es].sort((a, b) => RANK[a.kind]! - RANK[b.kind]!).slice(0, 4).map((e) => ({ file: e.file, line: lineOf(e), kind: e.kind, what: describe(e) }));
+  const evidence = (es: DepEdge[]): EvidenceRow[] => [...es].sort((a, b) => RANK[a.kind] - RANK[b.kind]).slice(0, 4).map((e) => ({ file: e.file, line: lineOf(e), kind: e.kind, what: describe(e) }));
 
   const results = parsed.rules.map((rule): RuleResult => {
     const c = compileRule(rule.block);
@@ -349,7 +349,7 @@ export function runRules(atlas: Atlas, text: string, { only }: { only?: RuleSect
     const g = graphOf(kept);
     for (const members of scc(g).filter((cs) => cs.length > 1)) {
       // The shortest cycle through the component's first member, as evidence.
-      const inC = new Set(members), start = members[0]!, prev = new Map<string, string | null>([[start, null]]);
+      const inC = new Set(members), start = members[0], prev = new Map<string, string | null>([[start, null]]);
       let q = [start], hit: string | null = null;
       while (q.length && !hit) {
         const next: string[] = [];
@@ -364,7 +364,7 @@ export function runRules(atlas: Atlas, text: string, { only }: { only?: RuleSect
       for (let n = hit; n && n !== start; n = prev.get(n) ?? null) cycle.splice(1, 0, n);
       cycle.push(start);
       const steps = cycle.slice(0, -1).map((a, i) => pairs.get(`${a}\t${cycle[i + 1]}`));
-      res.violations.push({ from: start, to: cycle.slice(1).join(" -> "), members, count: members.length, cycle, evidence: steps.map((p) => evidence(p!.edges)[0]!) });
+      res.violations.push({ from: start, to: cycle.slice(1).join(" -> "), members, count: members.length, cycle, evidence: steps.map((p) => evidence(p!.edges)[0]) });
     }
     res.unusedExceptions = c.except.filter((x) => !x.used).map((x) => ({ from: x.from, to: x.to, reason: x.reason, line: x.line }));
     return res;
@@ -375,7 +375,7 @@ export function runRules(atlas: Atlas, text: string, { only }: { only?: RuleSect
     const at = `rules.md:${res.line}: ${res.id}`;
     for (const e of res.errors) problems.push(`${at}: ${e}`);
     for (const v of res.violations) {
-      const ev = v.evidence[0]!;
+      const ev = v.evidence[0];
       problems.push(`rule ${res.id} violated: ${v.cycle ? `cycle ${v.cycle.join(" -> ")}` : `${v.from} -> ${v.to}`} at ${ev.file}:${ev.line} (${ev.what})${v.count > 1 && !v.cycle ? `, ${v.count} edges` : ""}; fix it or list it as except: <from> -> <to>: <reason>`);
     }
     for (const x of res.unusedExceptions) problems.push(`rules.md:${res.line}: ${res.id}: exception ${x.from} -> ${x.to} matches no violation any more; remove it`);
@@ -400,7 +400,7 @@ export function checkRules(atlas: Atlas, { evidenceFor, hasCommit, problems, cla
     for (const g of citationGroups(line)) {
       const where = `rules.md:${i + 1}`;
       const evidence = g.items.map((m) => {
-        if (!m[4]) return evidenceFor(m[1]!.trim(), +m[2]!, +(m[3] ?? m[2]!), where);
+        if (!m[4]) return evidenceFor(m[1].trim(), +m[2], +(m[3] ?? m[2]), where);
         const ok = hasCommit(m[4]);
         if (!ok) problems.push(`${where}: unknown commit ${m[4]}`);
         return { commit: m[4], ok };
@@ -423,7 +423,7 @@ export function invariantsPage(result: RulesResult, { render, cite }: { render: 
   const badge = (r: RuleResult) => `<span class="badge ${STATUS_BADGE[r.status!]}">${esc(r.status)}</span>`;
   let fence: string | null = null, pending: string | null = null;
   const out: string[] = [];
-  if (!/^#\s/m.test(result.source.split(/^##\s/m)[0]!)) out.push("# Invariants", "");
+  if (!/^#\s/m.test(result.source.split(/^##\s/m)[0])) out.push("# Invariants", "");
   // Each rule's block becomes a panel at the end of its section; the summary goes before the first rule.
   for (const line of result.source.split("\n")) {
     if (fence) {
@@ -438,7 +438,7 @@ export function invariantsPage(result: RulesResult, { render, cite }: { render: 
     if (h) {
       out.push("", pending ?? "<!--rules-summary-->", "");
       pending = `<!--rule:${h[1]}-->`;
-      const r = byId.get(h[1]!);
+      const r = byId.get(h[1]);
       out.push(`<h2 id="rule-${esc(h[1])}">${esc(h[1])} ${r ? badge(r) : ""}</h2>`, "");
       continue;
     }
@@ -453,7 +453,7 @@ export function invariantsPage(result: RulesResult, { render, cite }: { render: 
   const items = (xs: Violation[]) => `<ul>${xs.slice(0, 60).map(item).join("")}${xs.length > 60 ? `<li>… ${xs.length - 60} more in build/rules.json</li>` : ""}</ul>`;
   const list = (title: string, xs: Violation[]) => {
     if (!xs.length) return "";
-    if (!xs[0]!.reason) return `<h4>${title} (${xs.length})</h4>${items(xs)}`;
+    if (!xs[0].reason) return `<h4>${title} (${xs.length})</h4>${items(xs)}`;
     // Known exceptions, one group per `except:` line, under its reason.
     const byReason = new Map<string, Violation[]>();
     for (const x of xs) (byReason.get(x.reason!) ?? byReason.set(x.reason!, []).get(x.reason!)!).push(x);
@@ -478,8 +478,8 @@ function scc(g: Record<string, string[]>) {
   const strong = (v: string) => {
     idx[v] = low[v] = i++; st.push(v); on.add(v);
     for (const w of g[v] ?? []) {
-      if (!(w in idx)) { strong(w); low[v] = Math.min(low[v]!, low[w]!); }
-      else if (on.has(w)) low[v] = Math.min(low[v]!, idx[w]!);
+      if (!(w in idx)) { strong(w); low[v] = Math.min(low[v], low[w]); }
+      else if (on.has(w)) low[v] = Math.min(low[v], idx[w]);
     }
     if (low[v] === idx[v]) { const c: string[] = []; let w; do { w = st.pop()!; on.delete(w); c.push(w); } while (w !== v); out.push(c.sort()); }
   };

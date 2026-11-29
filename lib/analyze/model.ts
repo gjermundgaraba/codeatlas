@@ -12,10 +12,10 @@ import type { FileEdge, Files, ModuleEdge, Modules } from "../facts.ts";
 import { unitsModel, unitsSpec } from "./units-model.ts";
 
 type ModelConfig = NonNullable<AtlasConfig["model"]>;
+interface Comp { id: string; container: string; members: string[]; loc: number; rule: Rule | undefined; module: string | null }
 type Rule = ComponentRule & { technology?: string; description?: string; res: RegExp[] };
-export interface Comp { id: string; container: string; members: string[]; loc: number; rule: Rule | undefined; module: string | null }
 export type Pairs = Record<string, string[]>;
-export const q = (s: unknown) => String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+const q = (s: unknown) => String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 export const ident = (s: string) => (s.replace(/[^A-Za-z0-9]+(.)?/g, (_: string, c: string | undefined) => (c ? c.toUpperCase() : "")).replace(/^[^A-Za-z]+/, "") || "x").replace(/^./, (c: string) => c.toLowerCase());
 
 export function generateModel(atlas: Atlas) {
@@ -53,10 +53,10 @@ export function generateModel(atlas: Atlas) {
   const { owner, unmatched } = fileOwners(cfg, files);
   const comp: Record<string, Comp> = {};
   for (const [f, key] of Object.entries(owner)) {
-    const r = files[f]!;
+    const r = files[f];
     if (r.test || !key.includes(".")) continue;
     const rule = ruleOf(cfg, f);
-    const [container = "", id = ""] = key.split(".");
+    const [container, id] = key.split(".");
     const c = (comp[key] ??= { id, container, members: [], loc: 0, rule, module: rule ? null : r.module });
     c.members.push(f);
     c.loc += r.loc;
@@ -142,7 +142,7 @@ export function fileOwners(cfg: ModelConfig, files: Record<string, { module: str
     if (rule) { owner[f] = rule.id ? `${rule.container}.${rule.id}` : rule.container; continue; }
     const c = containerOf(r.module);
     if (!c) { if (!r.test) unmatched.push(f); continue; }
-    owner[f] = `${c.id}.${ident(r.module.split("/").slice(-1)[0]!) || "root"}`;
+    owner[f] = `${c.id}.${ident(r.module.split("/").slice(-1)[0]) || "root"}`;
     if (hasRules && !r.test) unmatched.push(f);
   }
   return { owner, unmatched };
@@ -160,7 +160,7 @@ function declaredContainers(dir: string) {
   const ids = new Set<string>();
   for (const f of fs.readdirSync(dir)) {
     if (!f.endsWith(".c4") || f === "components.generated.c4") continue;
-    for (const m of fs.readFileSync(path.join(dir, f), "utf8").matchAll(/^\s*([A-Za-z_][\w-]*)\s*=\s*container\b/gm)) ids.add(m[1]!);
+    for (const m of fs.readFileSync(path.join(dir, f), "utf8").matchAll(/^\s*([A-Za-z_][\w-]*)\s*=\s*container\b/gm)) ids.add(m[1]);
   }
   return ids;
 }
@@ -285,12 +285,12 @@ function groupComponents(cid: string, ids: string[], pairs: Pairs) {
   const bump = (a: string, b: string, n: number) => { w.set(`${a}\t${b}`, (w.get(`${a}\t${b}`) ?? 0) + n); w.set(`${b}\t${a}`, (w.get(`${b}\t${a}`) ?? 0) + n); };
   for (const [k, ps] of Object.entries(pairs)) {
     const [a, b] = k.split(" -> ").map((x) => x.split("."));
-    if (a![0] === cid && b![0] === cid && a!.length === 2 && b!.length === 2) bump(a![1]!, b![1]!, ps.length);
+    if (a![0] === cid && b![0] === cid && a!.length === 2 && b!.length === 2) bump(a![1], b![1], ps.length);
   }
   const weight = (x: string, group: string[]) => group.reduce((n, y) => n + (w.get(`${x}\t${y}`) ?? 0), 0);
   const left = new Set(ids), groups: string[][] = [], loose: string[] = [];
   while (left.size) {
-    const seed = [...left].sort((a, b) => weight(b, ids) - weight(a, ids) || a.localeCompare(b))[0]!;
+    const seed = [...left].sort((a, b) => weight(b, ids) - weight(a, ids) || a.localeCompare(b))[0];
     const g = [seed];
     left.delete(seed);
     while (g.length < VIEW_MAX) {

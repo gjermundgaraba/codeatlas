@@ -141,11 +141,11 @@ export type Opts = Record<string, string | true>;
 export function parseArgs(argv: string[]) {
   const pos: string[] = [], opts: Opts = {};
   for (let i = 0; i < argv.length; i++) {
-    const a = argv[i]!;
+    const a = argv[i];
     if (a.startsWith("--")) {
-      const [k = "", v] = a.slice(2).split("=");
+      const [k, v] = a.slice(2).split("=");
       if (v !== undefined) opts[k] = v;
-      else if (!BOOLEAN_FLAGS.has(k) && argv[i + 1] && !argv[i + 1]!.startsWith("--")) opts[k] = argv[++i]!;
+      else if (!BOOLEAN_FLAGS.has(k) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[k] = argv[++i];
       else opts[k] = true;
     } else pos.push(a);
   }

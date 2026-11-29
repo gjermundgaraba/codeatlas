@@ -19,7 +19,7 @@ It combines six experiments run on one real TypeScript monorepo; `skills/codebas
 ## Quick start
 
 ```sh
-npm install                       # in this directory; Node 20+, git, python3; uv for clustering
+npm install                       # in this directory; Node 22.18+, git, python3; uv for clustering
 node bin/atlas.ts init ../some-repo --out ../atlas-some-repo
 cd ../atlas-some-repo
 node ../codeatlas/bin/atlas.ts analyze

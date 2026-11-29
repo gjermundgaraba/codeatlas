@@ -108,7 +108,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
     if (scopes[id]) id += `@${lineOf(sf, node.getStart(sf))}`;
     const init = ts.isVariableDeclaration(node) ? node.initializer : ts.isVariableStatement(node) ? node.declarationList.declarations[0]?.initializer : ts.isPropertyAssignment(node) || ts.isPropertyDeclaration(node) ? node.initializer : undefined;
     const fn = isFn(node) || (init ? containsFn(init) : false) || undefined;
-    scopes[id] = { id, file, name: id.split("#")[1]!, start: lineOf(sf, node.getStart(sf)), end: lineOf(sf, node.getEnd()), kind, parent: parent ?? undefined, fn, ...extra };
+    scopes[id] = { id, file, name: id.split("#")[1], start: lineOf(sf, node.getStart(sf)), end: lineOf(sf, node.getEnd()), kind, parent: parent ?? undefined, fn, ...extra };
     scopeOfNode.set(node, id);
     return id;
   };
@@ -208,7 +208,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
         let t = null;
         if (svc) { try { t = checker.getShorthandAssignmentValueSymbol(n)?.valueDeclaration; } catch {} }
         if (t) ((impls[svc!] ??= {})[n.name.text] ??= []).push({ node: t });
-      } else if (!parent && declOfNode.has(n) && !ts.isVariableStatement(n)) here = addScope(n, declOfNode.get(n)!.split("#")[1]!, null, "decl");
+      } else if (!parent && declOfNode.has(n) && !ts.isVariableStatement(n)) here = addScope(n, declOfNode.get(n)!.split("#")[1], null, "decl");
       ts.forEachChild(n, (c: ts.Node) => visit(c, here));
     };
     for (const st of sf.statements) {
@@ -329,7 +329,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
     if (!up) return null;
     const fnScope = scopeOfNode.get(up)!;
     const i = (d.parent as ts.SignatureDeclaration).parameters.indexOf(d);
-    return { iface: `${root.text} (parameter ${i + 1} of ${fnScope.split("#")[1]!})`, ifaceKey: `param:${fnScope}#${i}`, member, decl: `${rel(d.getSourceFile().fileName)}:${lineOf(d.getSourceFile(), d.getStart())}` };
+    return { iface: `${root.text} (parameter ${i + 1} of ${fnScope.split("#")[1]})`, ifaceKey: `param:${fnScope}#${i}`, member, decl: `${rel(d.getSourceFile().fileName)}:${lineOf(d.getSourceFile(), d.getStart())}` };
   };
   // A call through an in-repo interface or type member: dispatched at runtime to whatever object was passed in.
   const interfaceOf = (nameNode: ts.Node) => {
@@ -362,8 +362,8 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
     const q = tpl.replace(/\$\{[^}]*\}/g, "?");
     const kw = q.match(/\b(INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|SELECT|WITH|CREATE|REPLACE\s+INTO)\b/i);
     if (!kw) return null;
-    const writes = [...q.matchAll(/\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+["`]?(\w+)/gi)].map((m) => m[1]!);
-    const reads = [...q.matchAll(/\b(?:FROM|JOIN)\s+["`]?(\w+)/gi)].map((m) => m[1]!).filter((t) => !/^(SELECT|\?)$/i.test(t));
+    const writes = [...q.matchAll(/\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+["`]?(\w+)/gi)].map((m) => m[1]);
+    const reads = [...q.matchAll(/\b(?:FROM|JOIN)\s+["`]?(\w+)/gi)].map((m) => m[1]).filter((t) => !/^(SELECT|\?)$/i.test(t));
     const uniq = (a: string[]) => [...new Set(a.map((t) => t.toLowerCase()))];
     const from = q.match(/\bSELECT\b[\s\S]*?\bFROM\s+["`]?(\w+)/i)?.[1]?.toLowerCase();
     return { op: writes.length ? "write" : "read", from, writes: uniq(writes), reads: uniq(reads.filter((t) => !writes.some((w) => w.toLowerCase() === t.toLowerCase()) || /\bSELECT\b/i.test(q))), keyword: kw[0] };
@@ -462,7 +462,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, { isTest }: { 
   for (const m of Object.values(impls)) for (const [k, v] of Object.entries(m)) m[k] = [...new Set(v.map((x) => (typeof x === "string" ? x : x.node ? scopeOfNode.get(x.node) : scopeTarget(ts.isPropertyAccessExpression(x.callee) ? x.callee.name : x.callee))).filter((x): x is string => !!x))];
   for (const m of Object.values(ifaceImpls)) for (const k of Object.keys(m)) m[k] = [...new Set(m[k])];
   // A parameter's member call is kept only when some caller passes an object literal with that member.
-  for (let i = sites.length - 1; i >= 0; i--) { const s = sites[i]!; if (s.ifaceKey?.startsWith("param:") && !ifaceImpls[s.ifaceKey]?.[s.member!]) sites.splice(i, 1); }
+  for (let i = sites.length - 1; i >= 0; i--) { const s = sites[i]; if (s.ifaceKey?.startsWith("param:") && !ifaceImpls[s.ifaceKey]?.[s.member!]) sites.splice(i, 1); }
   return { scopes, sites, impls, ifaceImpls, entries };
 }
 
@@ -473,7 +473,7 @@ export function pythonCalls(calls: Calls | null, { target, listing, files, manif
   for (const m of manifests.filter((m) => m.endsWith("pyproject.toml"))) {
     const toml = fs.readFileSync(path.join(target, m), "utf8");
     const block = toml.match(/^\[project\.scripts\]\s*\n([\s\S]*?)(?=^\[|(?![\s\S]))/m)?.[1] ?? "";
-    for (const x of block.matchAll(/^\s*["']?([\w.-]+)["']?\s*=\s*["']([\w.]+:[\w.]+)["']/gm)) scripts[x[1]!] = x[2]!;
+    for (const x of block.matchAll(/^\s*["']?([\w.-]+)["']?\s*=\s*["']([\w.]+:[\w.]+)["']/gm)) scripts[x[1]] = x[2];
   }
   fs.writeFileSync(listing, files.join("\n"));
   const r = spawnSync("python3", ["-I", path.join(ROOT, "lib/analyze/python_calls.py"), target, listing, JSON.stringify(scripts)], { encoding: "utf8", maxBuffer: 1 << 30 });

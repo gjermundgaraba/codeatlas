@@ -25,15 +25,15 @@ export function parsePage(atlas: Atlas, file: string) {
   let body = raw, bodyOffset = 0;
   const fm = raw.match(/^---\n([\s\S]*?)\n---\n/);
   if (fm) {
-    for (const line of fm[1]!.split("\n")) {
+    for (const line of fm[1].split("\n")) {
       const m = line.match(/^([A-Za-z][\w-]*):\s*(.*)$/);
       if (!m) continue;
-      let v: string | string[] | boolean | number = m[2]!.trim();
+      let v: string | string[] | boolean | number = m[2].trim();
       if (/^\[.*\]$/.test(v)) v = v.slice(1, -1).split(",").map((s) => s.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
       else if (/^(true|false)$/.test(v)) v = v === "true";
       else if (/^-?\d+(\.\d+)?$/.test(v)) v = +v;
       else v = v.replace(/^["']|["']$/g, "");
-      meta[m[1]!] = v;
+      meta[m[1]] = v;
     }
     body = raw.slice(fm[0].length);
     bodyOffset = fm[0].split("\n").length - 1;
@@ -89,7 +89,7 @@ export function parseDiagram(file: string): { name: string; spec?: any; errors: 
   const ref = (where: string, ev: unknown, text: string) => {
     const m = String(ev ?? "").match(/^(.+?)#L(\d+)(?:-L(\d+))?$/);
     if (!m) { errors.push(`${where}: evidence must be path#La-Lb, not ${JSON.stringify(ev ?? null)}`); return; }
-    refs.push({ where, path: m[1]!, start: +m[2]!, end: +(m[3] ?? m[2]), text });
+    refs.push({ where, path: m[1], start: +m[2], end: +(m[3] ?? m[2]), text });
   };
   nodes.forEach((n) => { if (n.evidence) ref(`node ${n.id}`, n.evidence, `${n.label}${n.sub ? ` (${n.sub})` : ""}`); });
   edges.forEach((e, i) => {

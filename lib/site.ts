@@ -53,7 +53,7 @@ export function buildSite(atlas: Atlas, { model = true } = {}) {
   const short = head.slice(0, 8);
   const link = linker(atlas.config, head);
   const lines = revReader(atlas.git, head);
-  const explore = exploreSite(atlas, { link, lines });
+  const explore = exploreSite(atlas, { lines });
   const claims: Claim[] = readJSONL(atlas.build("claims.jsonl"));
   const claimById = new Map(claims.map((c) => [c.id, c]));
   const refresh = readJSON(atlas.build("refresh.json"), null);
@@ -115,7 +115,7 @@ export function buildSite(atlas: Atlas, { model = true } = {}) {
   add("Evaluation", "claims.html", "All claims and verdicts", 90);
   const GROUPS = ["Start", "Changes", "Guide", "Flows", "Architecture", "Wiki", "Decisions", "For agents", "Evaluation", "Notes"];
   // Known groups in a fixed order; "Wiki: server core" style subgroups sort right after their parent.
-  const rankOf = (g: string) => { const i = GROUPS.indexOf(g.split(":")[0]!.trim()); return (i < 0 ? GROUPS.length : i) + (g.includes(":") ? 0.5 : 0); };
+  const rankOf = (g: string) => { const i = GROUPS.indexOf(g.split(":")[0].trim()); return (i < 0 ? GROUPS.length : i) + (g.includes(":") ? 0.5 : 0); };
   const groups = [...new Set(nav.map((n) => n.group))].sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
 
   const shell = (rel: string, current: string, title: string, body: string, ev: CitedMap = {}) => {
@@ -137,7 +137,7 @@ export function buildSite(atlas: Atlas, { model = true } = {}) {
       const L = (lines(p) ?? []).slice(a - 1, b);
       ev[k] = { path: p, start: a, end: b, lines: L.slice(0, MAX_LINES).map(esc), cut: Math.max(0, L.length - MAX_LINES), gh: link.file(p, a, b), claims: [], sha: "" };
     }
-    if (claimText && ev[k]!.claims.length < 3 && !ev[k]!.claims.includes(claimText)) ev[k]!.claims.push(claimText);
+    if (claimText && ev[k].claims.length < 3 && !ev[k].claims.includes(claimText)) ev[k].claims.push(claimText);
     return k;
   };
   const citeHtml = (ev: CitedMap, m: (string | null | undefined)[], claim?: Pick<Claim, "claim"> & Partial<Claim>, cls = "") => {
@@ -147,8 +147,8 @@ export function buildSite(atlas: Atlas, { model = true } = {}) {
     const short = text.length > 280 ? text.slice(0, 260).replace(/\s+\S*$/, "") + " …" : text;
     const k = evidencePayload(ev, p, a, b, short ? esc(short) : "");
     const e = claim && claim.evidence?.find?.((x) => x.path === p && "start" in x && x.start === a && x.end === b);
-    if (e && "sha256" in e && e.sha256) ev[k]!.sha = e.sha256;
-    return `<a class="cite${cls}" tabindex="0" href="${esc(ev[k]!.gh)}" data-k="${esc(k)}">${esc(path.posix.basename(p))}#L${a}${b !== a ? `-L${b}` : ""}</a>`;
+    if (e && "sha256" in e && e.sha256) ev[k].sha = e.sha256;
+    return `<a class="cite${cls}" tabindex="0" href="${esc(ev[k].gh)}" data-k="${esc(k)}">${esc(path.posix.basename(p))}#L${a}${b !== a ? `-L${b}` : ""}</a>`;
   };
   const badge = (c: Claim | null | undefined) => (c?.audit ? `<span class="badge ${esc(c.audit.verdict)}" title="${esc(`${c.audit.verdict}${c.audit.fixed ? " (fixed)" : ""} — ${c.audit.note ?? ""} (${c.audit.by})`)}">${esc(c.audit.verdict)}${c.audit.fixed ? " · fixed" : ""}</span>` : "");
 
@@ -163,14 +163,14 @@ export function buildSite(atlas: Atlas, { model = true } = {}) {
     if (kind === "chart") return chart(arg, facts, caption);
     if (kind === "eval") return evalTable(evals[arg], arg);
     if (kind === "agentfile") return agentDiff(arg);
-    if (kind === "query") return explore.embed(arg, caption, up, (p, a, b) => { const k = evidencePayload(ev, p, a, b, ""); return [k, ev[k]!]; });
+    if (kind === "query") return explore.embed(arg, caption, up, (p, a, b) => { const k = evidencePayload(ev, p, a, b, ""); return [k, ev[k]]; });
     return `<p class="marker">unknown embed ${esc(kind)}:${esc(arg)}</p>`;
   };
   // A checked diagram: the spec goes into the page and assets/diagram.js draws it; every node and edge
   // with evidence opens the cited lines in the popover, like a citation.
   const diagramFigure = (dg: ReturnType<typeof parseDiagram>, caption: string, ev: CitedMap) => {
     const d = dg.spec;
-    const k = (x: { evidence?: string; label?: string }) => { const m = String(x.evidence ?? "").match(/^(.+?)#L(\d+)(?:-L(\d+))?$/); return m ? evidencePayload(ev, m[1]!, +m[2]!, +(m[3] ?? m[2]!), esc(x.label ?? "")) : undefined; };
+    const k = (x: { evidence?: string; label?: string }) => { const m = String(x.evidence ?? "").match(/^(.+?)#L(\d+)(?:-L(\d+))?$/); return m ? evidencePayload(ev, m[1], +m[2], +(m[3] ?? m[2]), esc(x.label ?? "")) : undefined; };
     const data = { title: d.title, kind: d.kind, nodes: d.nodes.map((n: any) => ({ id: n.id, label: n.label, sub: n.sub, highlight: !!n.highlight, k: k(n) })), edges: d.edges.map((e: any) => ({ from: e.from, to: e.to, label: e.label, highlight: !!e.highlight, dashed: !!e.dashed, k: k(e) })) };
     return `<figure class="diagram"><p class="dg-title">${esc(d.title)}</p><script type="application/json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script><figcaption class="ui-caption">${esc(String(caption || d.caption || "").replace(/([^.])$/, "$1."))}${caption || d.caption ? " " : ""}Select an arrow or box for the code behind it.</figcaption></figure>`;
   };
@@ -239,13 +239,13 @@ export function buildSite(atlas: Atlas, { model = true } = {}) {
       const indent = Math.min(...flat.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length), 99);
       const code: ([number, string] | null)[] = [];
       parts.forEach((p, i) => { if (i) code.push(null); for (const [n, l] of p) code.push([n, l.slice(indent === 99 ? 0 : indent)]); });
-      const a = node.lines[0]![0], b = node.lines.at(-1)![1] ?? a;
+      const a = node.lines[0][0], b = node.lines.at(-1)![1] ?? a;
       return { ref: `${node.path}:${a}${b !== a ? `-${b}` : ""}`, code, gh: link.file(node.path, a, b) };
     };
     const bound = (n: WtNode) => (n.boundary ? { boundary: { kind: n.boundary.kind, note: inline(n.boundary.note) } } : {});
     const steps = s.steps.map((st) => ({ id: st.id, label: st.label, sub: st.sub ?? "", ...snippet(st), text: inline(st.text), out: st.out ?? "", ...bound(st), branches: (st.branches ?? []).map((b) => ({ id: b.id, label: b.label, sub: b.sub ?? "", ...snippet(b), text: inline(b.text), ...bound(b) })) }));
     const count = steps.length + steps.reduce((n, st) => n + st.branches.length, 0);
-    const data = { steps, quiz: (s.quiz ?? []).map((q) => ({ q: inline(q.q), options: q.options.map(inline), answer: q.answer, why: inline(q.why), node: q.node })), default: s.default ?? steps[0]!.id };
+    const data = { steps, quiz: (s.quiz ?? []).map((q) => ({ q: inline(q.q), options: q.options.map(inline), answer: q.answer, why: inline(q.why), node: q.node })), default: s.default ?? steps[0].id };
     const audited = claims.filter((c) => c.page === `walkthrough/${w.id}` && c.audit);
     let body = tpl;
     for (const [k, v] of Object.entries({ TITLE: esc(s.title), SUB: inline(s.sub), BACKGROUND: (s.background ?? []).map(([t, d]) => `<li><span class="term">${inline(t)}</span> ${inline(d)}</li>`).join(""), INTUITION: (s.intuition ?? []).map((p) => `<p class="prose">${inline(p)}</p>`).join(""), OMITS: inline(s.omits), SHA: short, REPO: esc(atlas.config.name), COUNT: String(count), AUDIT: audited.length ? ` A verifier audited ${audited.length}: ${audited.filter((c) => c.audit!.verdict === "confirmed").length} confirmed.` : "" })) body = body.split(`%%${k}%%`).join(v);
@@ -311,9 +311,9 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
   {
     const ev: CitedMap = {};
     const rows = claims.map((c) => {
-      const cites = (c.evidence ?? []).filter((e): e is Extract<Evidence, { start: number }> => !!e.path).map((e) => { const k = evidencePayload(ev, e.path, e.start, e.end, ""); ev[k]!.sha = e.sha256 ?? ""; return `<a class="cite" tabindex="0" href="${esc(ev[k]!.gh)}" data-k="${esc(k)}">${esc(path.posix.basename(e.path))}#L${e.start}${e.end !== e.start ? `-L${e.end}` : ""}</a>`; }).join(" ") || esc(c.evidenceText ?? "");
+      const cites = (c.evidence ?? []).filter((e): e is Extract<Evidence, { start: number }> => !!e.path).map((e) => { const k = evidencePayload(ev, e.path, e.start, e.end, ""); ev[k].sha = e.sha256 ?? ""; return `<a class="cite" tabindex="0" href="${esc(ev[k].gh)}" data-k="${esc(k)}">${esc(path.posix.basename(e.path))}#L${e.start}${e.end !== e.start ? `-L${e.end}` : ""}</a>`; }).join(" ") || esc(c.evidenceText ?? "");
       const stale = refresh?.stale.some((s: Claim) => s.id === c.id);
-      const pageHref = c.kind === "page" ? `${c.page}.html` : c.kind === "walkthrough" ? `walkthroughs/${c.page.split("/")[1]!}.html` : "architecture.html";
+      const pageHref = c.kind === "page" ? `${c.page}.html` : c.kind === "walkthrough" ? `walkthroughs/${c.page.split("/")[1]}.html` : "architecture.html";
       return `<tr><td><a href="${pageHref}">${esc(c.id)}</a></td><td>${esc(c.claim.slice(0, 300))}${c.audit?.note ? `<div class="ui-caption">${esc(c.audit.note)}</div>` : ""}</td><td>${cites}</td><td>${badge(c)}${stale ? ' <span class="marker">stale</span>' : ""}</td></tr>`;
     }).join("");
     const body = `<article class="prose" style="max-width:none"><h1>All claims and verdicts</h1>

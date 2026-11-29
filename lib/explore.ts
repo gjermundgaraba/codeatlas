@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { ROOT, esc, type Atlas, type Lines, type linker } from "./util.ts";
+import { ROOT, esc, type Atlas, type Lines } from "./util.ts";
 import { QUESTION, answerHtml, ask, buildIndex, cliLine, levels, packFacts, type Answer, type Cite, type Index, type Params } from "./query-core.ts";
 import type { parsePage } from "./content.ts";
 import { loadFacts } from "./query.ts";
@@ -16,7 +16,7 @@ export const QUERY_EMBED_RE = /!\[([^\]]*)\]\(query:([^)\s]+)\)/g;
 const PARAMS = new Set(["thing", "to", "focus"]), OPTS = new Set(["types", "tests", "depth", "limit"]);
 
 export function parseQueryEmbed(arg: string) {
-  const [q = "", qs = ""] = arg.split("?");
+  const [q, qs = ""] = arg.split("?");
   const params: Params = {}, opts: Record<string, string | boolean> = {}, unknown: string[] = [];
   for (const [k0, v] of new URLSearchParams(qs)) {
     const k = k0 === "from" ? "thing" : k0;
@@ -44,7 +44,7 @@ export function checkQueryEmbeds(atlas: Atlas, pages: ReturnType<typeof parsePag
       if (fence) return;
       for (const m of line.matchAll(QUERY_EMBED_RE)) {
         const where = `${page.slug}:${li + 1 + page.bodyOffset}: query:${m[2]}`;
-        const e = parseQueryEmbed(m[2]!);
+        const e = parseQueryEmbed(m[2]);
         const spec = QUESTION[e.q];
         if (!spec) { problems.push(`${where}: unknown question ${e.q} (use ${Object.keys(QUESTION).join(", ")})`); continue; }
         if (e.unknown.length) problems.push(`${where}: unknown parameter ${e.unknown.join(", ")}`);
@@ -62,7 +62,7 @@ export function checkQueryEmbeds(atlas: Atlas, pages: ReturnType<typeof parsePag
 
 /** Site side: nav entries, home cards, the two pages and their data, and the embed renderer. */
 type Evidence = (file: string, start: number, end: number) => [string, { gh: string; hl?: number }];
-export function exploreSite(atlas: Atlas, { lines }: { link: ReturnType<typeof linker>; lines: Lines }) {
+export function exploreSite(atlas: Atlas, { lines }: { lines: Lines }) {
   let ix: Index | null = null;
   const index = () => (ix ??= buildIndex(loadFacts(atlas)));
   const css = (up: string) => `<link rel="stylesheet" href="${up}assets/explore.css">`;

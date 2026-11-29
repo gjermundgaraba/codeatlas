@@ -39,14 +39,14 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
         if (!ext || !SERVICE_RE.test(text(ext.expression))) continue;
         const id = declOfNode.get(st)!;
         const key = ext.getText().match(/\(\s*["'`]([^"'`]+)["'`]/)?.[1];
-        services[id] = { id, name: st.name.text, key, file: f, start: decls[id]!.start, end: decls[id]!.end, style: text(ext.expression).match(SERVICE_RE)![0] };
+        services[id] = { id, name: st.name.text, key, file: f, start: decls[id].start, end: decls[id].end, style: text(ext.expression).match(SERVICE_RE)![0] };
         if (/^Effect\.Service/.test(text(ext.expression))) effectServiceClasses.add(st);
       } else if (ts.isVariableStatement(st)) {
         for (const d of st.declarationList.declarations) {
           if (!ts.isIdentifier(d.name) || !d.initializer || !ts.isCallExpression(d.initializer) || !SERVICE_RE.test(calleeText(d.initializer))) continue;
           const id = declOfNode.get(st) ?? declOfNode.get(d);
           if (!id) continue;
-          services[id] = { id, name: d.name.text, key: d.initializer.arguments[0] && ts.isStringLiteralLike(d.initializer.arguments[0]) ? d.initializer.arguments[0].text : undefined, file: f, start: decls[id]!.start, end: decls[id]!.end, style: calleeText(d.initializer) };
+          services[id] = { id, name: d.name.text, key: d.initializer.arguments[0] && ts.isStringLiteralLike(d.initializer.arguments[0]) ? d.initializer.arguments[0].text : undefined, file: f, start: decls[id].start, end: decls[id].end, style: calleeText(d.initializer) };
         }
       }
     }
@@ -111,9 +111,9 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
         const n = p && ts.isPropertyDeclaration(p) ? p : node;
         span = { start: lineOf(sf, n.getStart(sf)), end: lineOf(sf, n.getEnd()) };
       }
-      layers[id] = { id, name: id.split("#")[1]!, file: ctx.rel(sf.fileName), start: span.start, end: span.end, provides: new Set(), requires: new Set(), composes: new Set(), kinds: new Set() };
+      layers[id] = { id, name: id.split("#")[1], file: ctx.rel(sf.fileName), start: span.start, end: span.end, provides: new Set(), requires: new Set(), composes: new Set(), kinds: new Set() };
     }
-    return layers[id]!;
+    return layers[id];
   };
 
   // --- Walk ----------------------------------------------------------------------------------------
@@ -135,9 +135,9 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
       if (ts.isCallExpression(n)) {
         const callee = calleeText(n);
         const m = callee.match(/^Layer\.(\w+)$/);
-        if (m && PROVIDE.has(m[1]!)) {
+        if (m && PROVIDE.has(m[1])) {
           const L = layer(ownerOf(n), n);
-          L.kinds.add(m[1]!);
+          L.kinds.add(m[1]);
           if (/Discard$/.test(m[1])) entries.push({ kind: "process", label: `${L.name} (Layer.${m[1]})`, file: f, line: lineOf(sf, n.getStart(sf)), unit: L.id });
           if (!/Discard$/.test(m[1]) && n.arguments[0]) { const s = serviceOf(n.arguments[0]); if (s) L.provides.add(s); }
         }
@@ -159,7 +159,7 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
   for (const cls of effectServiceClasses) {
     const id = declOfNode.get(cls)!;
     layer(`${id}.Default`, cls).provides.add(id);
-    layers[`${id}.Default`]!.kinds.add("Effect.Service");
+    layers[`${id}.Default`].kinds.add("Effect.Service");
   }
 
   // Requirements: the services a layer's own code yields.
