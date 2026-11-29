@@ -509,15 +509,30 @@ export function answerText(ix: Index, a: Answer) {
   return lines.join("\n");
 }
 
-// The CLI line that asks the same question.
-export function cliLine(q: string, params: Params = {}, opts: Record<string, unknown> = {}) {
-  const sh = (s: string) => (/^[\w./#:@-]+$/.test(s) ? s : `'${String(s).replace(/'/g, `'\\''`)}'`);
-  const args = q === "map" ? ["--focus", params.focus ?? ""] : (QUESTION[q]?.args ?? []).map((k) => params[k] ?? "");
-  const flags = Object.entries(opts).filter(([k, v]) => v && v !== "0" && ["types", "tests", "depth", "limit"].includes(k)).map(([k, v]) => (v === true || v === "1" ? `--${k}` : `--${k} ${v}`));
-  return ["atlas query", q, ...args.map(sh), ...flags].join(" ");
+// A question as Explore's URL and `query:` embeds spell it, and as the CLI line that asks it.
+export interface Question { q: string; thing: string; to: string; focus: string; types: boolean; tests: boolean; depth: string; limit: string }
+const QUESTION_KEYS = ["q", "thing", "to", "focus", "types", "tests", "depth", "limit"];
+export function readQuestion(u: URLSearchParams): Question {
+  const text = (k: string) => u.get(k) ?? "";
+  const flag = (k: string) => u.has(k) && u.get(k) !== "0" && u.get(k) !== "false";
+  return { q: text("q"), thing: text("thing"), to: text("to"), focus: text("focus"), types: flag("types"), tests: flag("tests"), depth: text("depth"), limit: text("limit") };
+}
+export const unknownKeys = (u: URLSearchParams) => [...u.keys()].filter((k) => !QUESTION_KEYS.includes(k));
+export function exploreHref(s: Partial<Question> & { q: string }) {
+  const u = new URLSearchParams({ q: s.q });
+  for (const k of ["thing", "to", "focus", "depth", "limit"] as const) if (s[k]) u.set(k, s[k]);
+  for (const k of ["types", "tests"] as const) if (s[k]) u.set(k, "1");
+  return `explore.html?${u}`;
+}
+export const askQuestion = (ix: Index, s: Question) =>
+  ask(ix, s.q, { thing: s.thing, to: s.to, focus: s.focus }, { types: s.types, tests: s.tests, depth: s.depth || undefined, limit: s.limit || undefined });
+export function cliLine(s: Question) {
+  const sh = (x: string) => (/^[\w./#:@-]+$/.test(x) ? x : `'${x.replace(/'/g, `'\\''`)}'`);
+  const args = s.q === "map" ? ["--focus", s.focus] : (QUESTION[s.q]?.args ?? []).map((k) => s[k]);
+  const flags = [s.types && "--types", s.tests && "--tests", s.depth && `--depth ${s.depth}`, s.limit && `--limit ${s.limit}`].filter(Boolean);
+  return ["atlas query", s.q, ...args.map(sh), ...flags].join(" ");
 }
 
-// --- Things to ask about -----------------------------------------------------------------------------
 export function catalog(ix: Index) {
   const out: { q: string; label: string; kind: string; sub: string | undefined; test?: boolean; service?: boolean; uses?: number }[] = [];
   const mods: Record<string, { files: number; test: boolean }> = {};

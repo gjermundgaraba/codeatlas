@@ -5,8 +5,8 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { AnswerView } from "../../lib/answer-view.ts";
-import { LEVELS, ask, matrix, type Matrix as MatrixData } from "../../lib/query-core.ts";
-import { FillEvidence, type ExploreFacts } from "./ExploreFacts.ts";
+import { LEVELS, ask, exploreHref, matrix, type Matrix as MatrixData } from "../../lib/query-core.ts";
+import type { ExploreFacts } from "./ExploreFacts.ts";
 
 const Pair = Schema.Struct({ i: Schema.Number, j: Schema.Number });
 
@@ -46,7 +46,7 @@ const Crosshair = Mount.make("Crosshair", { args: {} }, (node: HTMLElement) =>
 
 const Cell = Html.ref("MatrixCell", "td");
 const fmt = (n: number) => (n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k` : String(n));
-const exploreUses = (thing: string) => `explore.html?q=uses&thing=${encodeURIComponent(thing)}`;
+const exploreUses = (thing: string) => exploreHref({ q: "uses", thing });
 
 const shortestUniqueLabels = (level: string, rows: MatrixData["rows"]) => {
   if (level === "unit") return rows.map((r) => r.label);
@@ -65,6 +65,12 @@ export const Matrix = ({ data, ix, cite }: ExploreFacts) => {
     return r.key.split("/").slice(0, 2).join("/");
   };
   const start = new URLSearchParams(location.search);
+  let last: { key: string; m: MatrixData } | undefined;
+  const matrixOf = (level: string, tests: boolean) => {
+    if (last?.key !== `${level}:${tests}`) last = { key: `${level}:${tests}`, m: matrix(ix, { level, tests }) };
+    return last.m;
+  };
+  const cellSizeOf = (width: number, n: number) => Math.max(16, Math.min(30, Math.floor((width - 230) / Math.max(n, 1))));
 
   return Html.component({
     name: "Matrix",
@@ -77,19 +83,22 @@ export const Matrix = ({ data, ix, cite }: ExploreFacts) => {
       ToggledTests: ($, { on }) => $.evolve({ tests: on }).run(SyncUrl.make({ level: $.model.level, tests: on })),
       Opened: ($, { i, j }) => (i === j ? $.evolve({ sel: null }) : $.evolve({ sel: { i, j } }).run(HtmlCommand.scrollIntoView(Cell.at(`${i}-${j}`), () => Component.noop, { block: "nearest", inline: "nearest" }))),
       Closed: ($) => $.evolve({ sel: null }),
-      Measured: ($, { width }) => $.evolve({ width }),
+      Measured: ($, { width }) => {
+        const n = matrixOf($.model.level, $.model.tests).rows.length;
+        return cellSizeOf(width, n) === cellSizeOf($.model.width, n) ? $.model : $.evolve({ width });
+      },
     },
     subscriptions: ({ model }) => [
       model.sel !== null && HtmlSubscription.onDocument("keydown", ({ key }) => (key === "Escape" && !document.getElementById("pop") ? Message.Closed() : undefined), { capture: true }),
     ],
     view: (h, { level, tests, sel, width }) => {
-      const m = matrix(ix, { level, tests });
+      const m = matrixOf(level, tests);
       const n = m.rows.length;
       const short = shortestUniqueLabels(level, m.rows);
       const groups = [...new Set(m.rows.map((r) => groupOf(level, r)))];
       const at = new Map(m.cells.map((c) => [c.i * n + c.j, c]));
       const max = Math.max(1, ...m.cells.map((c) => c.value));
-      const cellSize = Math.max(16, Math.min(30, Math.floor((width - 230) / Math.max(n, 1))));
+      const cellSize = cellSizeOf(width, n);
       const open = (i: number, j: number) => Message.Opened({ i, j });
 
       const head = h.tr.children(
@@ -137,13 +146,13 @@ export const Matrix = ({ data, ix, cite }: ExploreFacts) => {
         const answer = ask(ix, "why", { thing: a.thing, to: b.thing }, { tests });
         return h.aside.class("dsm-sheet").children(
           h.header.children(h.b(`${a.label} → ${b.label}`), h.button.class("ui-btn outline sm").on("click", Message.Closed()).children("Close")),
-          h.div.class("qa").key(`${sel.i}-${sel.j}`).onMount(FillEvidence({ answer: `${level}:${sel.i}-${sel.j}:${tests}` })).children(
+          h.div.class("qa").key(`${sel.i}-${sel.j}`).children(
             h.p.class("dsm-note").children(
               note,
               back ? " " : "",
               back ? h.button.class("linkish").on("click", open(sel.j, sel.i)).children(`Reverse: ${back.value} value, ${back.type} type-only`) : "",
               " ",
-              h.a.attr("href", `explore.html?q=why&thing=${encodeURIComponent(a.thing)}&to=${encodeURIComponent(b.thing)}${tests ? "&tests=1" : ""}`).children("Open in Explore"),
+              h.a.attr("href", exploreHref({ q: "why", thing: a.thing, to: b.thing, tests })).children("Open in Explore"),
             ),
             ...AnswerView(h, ix, answer, { cite, href: exploreUses }),
           ),

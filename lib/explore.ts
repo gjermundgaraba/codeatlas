@@ -2,7 +2,7 @@
 //   ![How a request reaches the database](query:path?thing=handleRequest&to=SqlClient)
 //   ![Users of billing](query:uses?thing=module:apps/api/src/billing&types=1)
 //
-// Parameters: thing (or from), to, focus; options types, tests, depth, limit. `atlas check` runs every
+// Parameters: thing, to, focus; options types, tests, depth, limit. `atlas check` runs every
 // embed and reports one that no longer resolves, is ambiguous, or comes back empty.
 import path from "node:path";
 import * as Effect from "effect/Effect";
@@ -10,30 +10,19 @@ import * as Schema from "effect/Schema";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { writeText, type Atlas } from "./io.ts";
 import { esc } from "./util.ts";
-import { QUESTION, ask, buildIndex, cliLine, levels, packFacts, type Answer, type Index, type IndexFacts, type Params } from "./query-core.ts";
-import { AnswerView, type Cite, type Evidence } from "./answer-view.ts";
+import { QUESTION, askQuestion, buildIndex, cliLine, exploreHref, levels, packFacts, readQuestion, unknownKeys, type Answer, type Index, type IndexFacts } from "./query-core.ts";
+import { AnswerView, citeSpan, type Cite } from "./answer-view.ts";
 import { markdownLines, type Page } from "./content.ts";
 
 export const QUERY_EMBED_RE = /!\[([^\]]*)\]\(query:([^)\s]+)\)/g;
-const PARAMS = new Set(["thing", "to", "focus"]), OPTS = new Set(["types", "tests", "depth", "limit"]);
 
 export function parseQueryEmbed(arg: string) {
   const [q, qs = ""] = arg.split("?");
-  const params: Params = {}, opts: Record<string, string | boolean> = {}, unknown: string[] = [];
-  for (const [k0, v] of new URLSearchParams(qs)) {
-    const k = k0 === "from" ? "thing" : k0;
-    if (PARAMS.has(k)) params[k] = v;
-    else if (OPTS.has(k)) opts[k] = v === "" || v === "1" || v === "true" ? true : v === "0" || v === "false" ? false : v;
-    else unknown.push(k0);
-  }
-  return { q, params, opts, unknown };
+  const u = new URLSearchParams(qs);
+  const unknown = unknownKeys(u);
+  u.set("q", q);
+  return { ...readQuestion(u), unknown };
 }
-
-const exploreHref = (q: string, params: Params, opts: Record<string, string | boolean>) => {
-  const u = new URLSearchParams({ q, ...(params as Record<string, string>) });
-  for (const [k, v] of Object.entries(opts)) if (v) u.set(k, v === true ? "1" : v);
-  return `explore.html?${u}`;
-};
 
 /** Problems with the `query:` embeds in pages (run by `atlas check`). */
 export function checkQueryEmbeds(facts: Required<IndexFacts>, pages: Page[]) {
@@ -48,10 +37,10 @@ export function checkQueryEmbeds(facts: Required<IndexFacts>, pages: Page[]) {
         const spec = QUESTION[e.q];
         if (!spec) { problems.push(`${where}: unknown question ${e.q} (use ${Object.keys(QUESTION).join(", ")})`); continue; }
         if (e.unknown.length) problems.push(`${where}: unknown parameter ${e.unknown.join(", ")}`);
-        const missing = spec.args.filter((k) => !e.params[k]);
+        const missing = spec.args.filter((k) => !e[k]);
         if (missing.length) { problems.push(`${where}: needs ${missing.join(" and ")}`); continue; }
         ix ??= buildIndex(facts);
-        const a = ask(ix, e.q, e.params, e.opts);
+        const a = askQuestion(ix, e);
         if (a.error !== undefined) problems.push(`${where}: ${a.error.split("\n")[0]}`);
         else if (a.empty) problems.push(`${where}: the pinned answer is empty (${a.summary || "nothing found"})`);
       }
@@ -66,31 +55,25 @@ export function exploreSite(atlas: Atlas, facts: Required<IndexFacts>, head: str
   const ix = buildIndex(facts);
   const css = (up: string) => `<link rel="stylesheet" href="${up}assets/explore.css">`;
 
-  // Evidence for one answer part: a reference line shows a few lines around it, a declaration its head.
-  const span = ({ file, line = 1, end, decl }: Evidence, lines: (p: string) => string[] | null) => {
-    const n = (lines(file) ?? []).length || line;
-    return decl ? [line, Math.min(end ?? line, line + 40, n)] : [Math.max(1, line - 3), Math.min(n, line + 5)];
-  };
-
   function embed(arg: string, caption: string, up: string, register: Register, lines: (p: string) => string[] | null) {
     const e = parseQueryEmbed(arg);
-    const a: Answer = QUESTION[e.q] ? ask(ix, e.q, e.params, e.opts) : { q: e.q, error: `unknown question ${e.q}`, choices: [] };
+    const a: Answer = QUESTION[e.q] ? askQuestion(ix, e) : { q: e.q, error: `unknown question ${e.q}`, choices: [] };
     const cite: Cite = (ev) => {
-      const [s = 1, t = 1] = span(ev, lines);
+      const [s, t] = citeSpan(ev, (lines(ev.file) ?? []).length || (ev.line ?? 1) + 5);
       const [k, payload] = register(ev.file, s, t);
       if (!ev.decl && ev.line != null) payload.hl = ev.line;
       return { href: payload.gh, "data-k": k };
     };
-    const href = (thing: string) => up + exploreHref("uses", { thing }, {});
+    const href = (thing: string) => up + exploreHref({ q: "uses", thing });
     const title = a.error === undefined ? a.title : "";
     const Embed = Html.component({ name: "QueryEmbed", model: Schema.Struct({}), message: Schema.Never }).make({
       init: () => ({}),
       update: ($) => $.model,
       view: (h) => h.figure.class("qa qa-embed").children(
-        h.figcaption.children(h.span.class("qa-cap").children(caption || title || e.q), h.a.class("qa-open").attr("href", up + exploreHref(e.q, e.params, e.opts)).children("Open in Explore")),
+        h.figcaption.children(h.span.class("qa-cap").children(caption || title || e.q), h.a.class("qa-open").attr("href", up + exploreHref(e)).children("Open in Explore")),
         title && caption ? h.p.class("qa-q").children(title) : "",
         ...AnswerView(h, ix, a, { cite, href }),
-        h.p.class("qa-cli").children(h.code(cliLine(e.q, e.params, e.opts))),
+        h.p.class("qa-cli").children(h.code(cliLine(e))),
       ),
     });
     return css(up) + Effect.runSync(HtmlServer.renderToHtml(Embed, {}, { budget: 0 })).html;

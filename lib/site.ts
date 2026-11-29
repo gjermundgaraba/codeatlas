@@ -19,12 +19,12 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import { marked } from "marked";
 import { diffLines } from "diff";
-import { ROOT, esc, linker, type CitedMap } from "./util.ts";
+import { ROOT, esc, type CitedMap } from "./util.ts";
 import { loadFacts, copyFile, exists, listFiles, makeDirectory, readDirectory, readJSON, readJSONL, readText, remove, likec4, loadLines, writeText, type Atlas } from "./io.ts";
 import type { Reflexion } from "./reflexion.ts";
 import type { Claim, Evidence } from "./check.ts";
 import type { Change } from "./diff.ts";
-import type { Modules, WalkthroughSpec } from "./facts.ts";
+import { linker, type Modules, type WalkthroughSpec } from "./facts.ts";
 import type { RulesResult } from "./rules.ts";
 import { citationGroups, loadDiagrams, markdownLines, loadPages, type parseDiagram } from "./content.ts";
 import { invariantsPage } from "./rules.ts";
@@ -102,7 +102,7 @@ const loadSite = (atlas: Atlas, out: string, model: boolean) =>
 
 function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkthroughs, views, diagrams, evals, agentFiles: drafts, facts, likec4Model: lm, viewerOk, inlineOk, rules, changes, reflexion, summary }: Effect.Success<ReturnType<typeof loadSite>>, lines: (p: string) => string[] | null) {
   const short = head.slice(0, 8);
-  const link = linker(atlas.config, head);
+  const link = linker(atlas.config.repoUrl, head);
   const claimById = new Map(claims.map((c) => [c.id, c]));
   const bySlug = new Map(pages.map((p) => [p.slug, p]));
   const agentFiles = [...drafts.keys()];

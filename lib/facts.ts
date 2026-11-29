@@ -91,3 +91,11 @@ export const ReflexionLevel = Schema.Struct({
   arrows: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String, cls: Schema.Literals(REFLEXION_CLASSES), total: Schema.Number, weak: Schema.Boolean, row: Schema.String })),
 });
 export type ReflexionLevel = typeof ReflexionLevel.Type;
+
+export function linker(repoUrl: string | undefined, head: string) {
+  const base = (repoUrl || "").replace(/\.git$/, "").replace(/\/$/, "");
+  return {
+    file: (p: string, a?: number | string, b?: number | string) => (base ? `${base}/blob/${head}/${p}${a ? `#L${a}${b && b !== a ? `-L${b}` : ""}` : ""}` : "#"),
+    commit: (sha: string) => (base ? `${base}/commit/${sha}` : "#"),
+  };
+}

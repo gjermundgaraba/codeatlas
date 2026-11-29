@@ -5,10 +5,10 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { AnswerView } from "../../lib/answer-view.ts";
-import { QUESTION, QUESTIONS, ask, catalog, cliLine, resolveThing } from "../../lib/query-core.ts";
-import { FillEvidence, type ExploreFacts } from "./ExploreFacts.ts";
+import { QUESTION, QUESTIONS, askQuestion, catalog, cliLine, exploreHref, readQuestion, resolveThing, type Answer } from "../../lib/query-core.ts";
+import type { ExploreFacts } from "./ExploreFacts.ts";
 
-const Query = Schema.Struct({ q: Schema.String, thing: Schema.String, to: Schema.String, focus: Schema.String, types: Schema.Boolean, tests: Schema.Boolean, depth: Schema.String });
+const Query = Schema.Struct({ q: Schema.String, thing: Schema.String, to: Schema.String, focus: Schema.String, types: Schema.Boolean, tests: Schema.Boolean, depth: Schema.String, limit: Schema.String });
 type Query = typeof Query.Type;
 const Field = Schema.Literals(["thing", "to"]);
 type Field = typeof Field.Type;
@@ -16,14 +16,8 @@ const Combo = Schema.Struct({ text: Schema.String, open: Schema.Boolean, active:
 const History = Schema.Literals(["push", "replace"]);
 
 const readQuery = (search: string): Query => {
-  const p = Object.fromEntries(new URLSearchParams(search));
-  return { q: QUESTION[p.q ?? ""] ? p.q! : "uses", thing: p.thing || p.from || "", to: p.to || "", focus: p.focus || "", types: p.types === "1", tests: p.tests === "1", depth: p.depth || "" };
-};
-const urlOf = (s: Query) => {
-  const u = new URLSearchParams({ q: s.q });
-  for (const k of ["thing", "to", "focus", "depth"] as const) if (s[k]) u.set(k, s[k]);
-  for (const k of ["types", "tests"] as const) if (s[k]) u.set(k, "1");
-  return `?${u}`;
+  const query = readQuestion(new URLSearchParams(search));
+  return { ...query, q: QUESTION[query.q] ? query.q : "uses" };
 };
 
 const GoTo = Command.make("GoTo", { args: { url: Schema.String, history: History, top: Schema.Boolean } }, ({ url, history: how, top }) => Effect.sync(() => {
@@ -85,7 +79,12 @@ export const Explore = ({ data, ix, cite }: ExploreFacts) => {
   };
   const arrive = (query: Query) => ({ query, combos: { thing: { text: query.thing ? labelOf(query.thing) : "", open: false, active: -1 }, to: { text: query.to ? labelOf(query.to) : "", open: false, active: -1 } } });
   const missingArgs = (query: Query) => QUESTION[query.q].args.filter((k) => !query[k]);
-  const answerOf = (query: Query) => missingArgs(query).length ? null : ask(ix, query.q, { thing: query.thing, to: query.to, focus: query.focus }, { types: query.types, tests: query.tests, ...(query.depth ? { depth: query.depth } : {}) });
+  let last: { url: string; answer: Answer | null } | undefined;
+  const answerOf = (query: Query) => {
+    const url = exploreHref(query);
+    if (last?.url !== url) last = { url, answer: missingArgs(query).length ? null : askQuestion(ix, query) };
+    return last.answer;
+  };
 
   return Html.component({
     name: "Explore",
@@ -94,12 +93,12 @@ export const Explore = ({ data, ix, cite }: ExploreFacts) => {
   }).make({
     init: () => arrive(readQuery(location.search)),
     update: {
-      Went: ($, { query, history }) => $.set(arrive(query)).run(GoTo.make({ url: urlOf(query), history, top: false })),
+      Went: ($, { query, history }) => $.set(arrive(query)).run(GoTo.make({ url: exploreHref(query), history, top: false })),
       Navigated: ($, { search }) => $.set(arrive(readQuery(search))),
       FollowedLink: ($, { search }) => {
         const p = readQuery(search);
         const query = { ...$.model.query, q: new URLSearchParams(search).get("q") ? p.q : $.model.query.q, thing: p.thing };
-        return $.set(arrive(query)).run(GoTo.make({ url: urlOf(query), history: "push", top: true }));
+        return $.set(arrive(query)).run(GoTo.make({ url: exploreHref(query), history: "push", top: true }));
       },
       Typed: ($, { field, text }) => $.evolve({ combos: { ...$.model.combos, [field]: { text, open: true, active: 0 } } }),
       Focused: ($, { field }) => {
@@ -118,7 +117,7 @@ export const Explore = ({ data, ix, cite }: ExploreFacts) => {
         const c = $.model.combos[field];
         const pick = c.open ? search(c.text, $.model.query.tests)[c.active] : undefined;
         const query = { ...$.model.query, [field]: pick ? pick.q : c.text.trim() };
-        return $.set(arrive(query)).run(GoTo.make({ url: urlOf(query), history: "push", top: false }));
+        return $.set(arrive(query)).run(GoTo.make({ url: exploreHref(query), history: "push", top: false }));
       },
     },
     head: ({ model }) => {
@@ -160,13 +159,12 @@ export const Explore = ({ data, ix, cite }: ExploreFacts) => {
 
       const missing = missingArgs(query);
       const a = answerOf(query);
-      const href = (thing: string) => urlOf({ ...query, q: spec.args.includes("thing") && !(spec.needs === "service" && !isService(thing)) ? query.q : "uses", thing });
-      const opts = { types: query.types, tests: query.tests, ...(query.depth ? { depth: query.depth } : {}) };
+      const href = (thing: string) => exploreHref({ ...query, q: spec.args.includes("thing") && !(spec.needs === "service" && !isService(thing)) ? query.q : "uses", thing });
 
       const start = () => {
         const top = (pred: (x: (typeof things)[number]) => boolean, n: number) => things.filter((x) => !x.test && pred(x)).sort((a, b) => (b.uses ?? 0) - (a.uses ?? 0)).slice(0, n);
         const chips = (xs: typeof things) => h.div.class("qx-chips").children(...xs.map((x) =>
-          h.a.class("qx-chip").attrs({ href: urlOf({ ...query, thing: x.q }), title: x.sub ?? x.q }).children(x.label, h.span.class("qa-kind").children(x.kind))));
+          h.a.class("qx-chip").attrs({ href: exploreHref({ ...query, thing: x.q }), title: x.sub ?? x.q }).children(x.label, h.span.class("qa-kind").children(x.kind))));
         const services = top((x) => x.kind === "service" || x.kind === "external", 10);
         const decls = top((x) => !["module", "file", "component", "service", "external", "layer"].includes(x.kind), 10);
         const mods = things.filter((x) => x.kind === "module" && !x.test).sort((a, b) => parseInt(b.sub ?? "") - parseInt(a.sub ?? "")).slice(0, 8);
@@ -193,12 +191,12 @@ export const Explore = ({ data, ix, cite }: ExploreFacts) => {
             opt("depth", "depth ", h.input.attrs({ type: "number", min: "1", max: "99", placeholder: "all" }).value(query.depth).on("change", ({ value }) => go({ depth: value }, "replace"))),
           ),
         ),
-        h.section.class("qa").attrs({ id: "qx-answer", "aria-live": "polite" }).onMount(FillEvidence({ answer: urlOf(query) })).children(
+        h.section.class("qa").attrs({ id: "qx-answer", "aria-live": "polite" }).children(
           a
             ? [h.h2.class("qa-title").children((a.error === undefined ? a.title : undefined) ?? spec.ask), ...AnswerView(h, ix, a, { cite, href })]
             : h.p.class("ui-muted").children(missing.includes("thing") ? "Type a name above or pick one below." : missing.includes("to") ? "Name the target too." : "Type a few words."),
         ),
-        h.p.class("qa-cli").children(a ? h.code(cliLine(query.q, { thing: query.thing, to: query.to, focus: query.focus }, opts)) : ""),
+        h.p.class("qa-cli").children(a ? h.code(cliLine(query)) : ""),
         query.thing || !spec.args.includes("thing") ? "" : start(),
       );
     },

@@ -14,7 +14,6 @@ import { loadExploreFacts, type ExploreFacts } from "./ExploreFacts.ts";
 import { Matrix } from "./Matrix.ts";
 
 Object.assign(evidence, readIsland<Record<string, Cited>>(document.getElementById("ev")));
-Object.assign(window, { atlasEV: evidence });
 
 const reflexion = readIsland<Record<string, ReflexionLevel>>(document.getElementById("rx-data"));
 const each = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
@@ -22,7 +21,11 @@ const withFacts = (el: HTMLElement, mount: (facts: ExploreFacts) => Layer.Layer<
   Layer.unwrap(loadExploreFacts.pipe(
     Effect.map((facts) => { el.replaceChildren(); return mount(facts); }),
     Effect.catch((e) => Effect.sync(() => {
-      el.innerHTML = `<p class="marker">Could not load the facts: ${e.message.replace(/</g, "&lt;")}. Serve the site over HTTP (for example <code>python3 -m http.server -d build/site</code>).</p>`;
+      const p = el.ownerDocument.createElement("p"), code = el.ownerDocument.createElement("code");
+      p.className = "marker";
+      code.textContent = "python3 -m http.server -d build/site";
+      p.append(`Could not load the facts: ${e.message}. Serve the site over HTTP (for example `, code, ").");
+      el.replaceChildren(p);
       return Layer.empty;
     })),
   ));
