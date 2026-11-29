@@ -37,15 +37,17 @@
 // Facts used: edges.json (file imports, typeOnly), files.json (external imports), graph.json (declaration
 // references, value or type) and units.json (a layer or function that yields a service, layer composition,
 // a layer providing a service; a yield of an external service such as SqlClient is a dependency on it).
-import fs from "node:fs";
 import path from "node:path";
-import { CITE_RE, esc, hash16, readJSON, revReader, writeJSON, type Atlas, type CitedMap } from "./util.ts";
-import { citationGroups } from "./content.ts";
+import * as Effect from "effect/Effect";
+import { exists, readText, remove, writeJSON, type Atlas, type Io } from "./io.ts";
+import { CITE_RE, esc, hash16, type CitedMap } from "./util.ts";
+import { citationGroups, markdownLines } from "./content.ts";
 import type { Claim, Evidence } from "./check.ts";
-import type { Files, FileEdge, Graph, Units } from "./facts.ts";
+import type { Files } from "./facts.ts";
+import type { Facts } from "./io.ts";
 
 interface Endpoint { file?: string; node?: string; external?: string; package?: string }
-interface DepEdge { from: Endpoint; to: Endpoint; kind: string; file: string; line?: number; spec?: string; names?: string[] }
+interface DepEdge { from: Endpoint; to: Endpoint; kind: string; file: string; line: number; names?: string[] }
 interface Selector { raw: string; neg: boolean; kind: string; value: string; re: RegExp; exact: RegExp }
 interface Side { pos: Selector[]; neg: Selector[]; all: Selector[] }
 interface BlockLine { text: string; line: number }
@@ -205,17 +207,15 @@ export function compileRule(block: Block | null | undefined) {
 
 // --- Facts ----------------------------------------------------------------------------------------
 /** Every dependency the facts know, as edges between endpoints {file, node, external, package}. */
-export function loadFacts(atlas: Atlas) {
-  const files: Files = readJSON(atlas.facts("files.json"), {});
-  const graph: Graph = readJSON(atlas.facts("graph.json"), { decls: {}, refs: [] });
-  const units: Units | null = readJSON(atlas.facts("units.json"), null);
+export type RuleFacts = ReturnType<typeof ruleFacts>;
+export function ruleFacts({ files, graph, units, fileEdges, owner }: Pick<Facts, "files" | "graph" | "units" | "fileEdges" | "owner">) {
   const edges: DepEdge[] = [];
-  const specOf = (f: string, t: string) => files[f]?.imports.find((i) => i.file === t)?.spec;
-  for (const e of readJSON(atlas.facts("edges.json"), []) as FileEdge[]) edges.push({ from: { file: e.from }, to: { file: e.to }, kind: e.typeOnly ? "import-type" : "import", file: e.from, spec: specOf(e.from, e.to), names: e.names });
+  const importLine = (f: string, hit: (i: Files[string]["imports"][number]) => boolean) => files[f]?.imports.find(hit)?.line ?? 1;
+  for (const e of fileEdges) edges.push({ from: { file: e.from }, to: { file: e.to }, kind: e.typeOnly ? "import-type" : "import", file: e.from, line: importLine(e.from, (i) => i.file === e.to), names: e.names });
   for (const [f, r] of Object.entries(files)) {
     const kinds = new Map<string, string>();
     for (const i of r.imports) if (i.external && kinds.get(i.spec) !== "package") kinds.set(i.spec, i.typeOnly ? "package-type" : "package");
-    for (const [spec, kind] of kinds) edges.push({ from: { file: f }, to: { package: spec }, kind, file: f, spec });
+    for (const [spec, kind] of kinds) edges.push({ from: { file: f }, to: { package: spec }, kind, file: f, line: importLine(f, (i) => !!i.external && i.spec === spec) });
   }
   for (const r of graph.refs) {
     const a = graph.decls[r.from], b = graph.decls[r.to];
@@ -230,15 +230,10 @@ export function loadFacts(atlas: Atlas) {
       for (const p of L.provides) edges.push({ from: ep(L.id), to: ep(p), kind: "provides", file: L.file, line: L.start });
     }
   }
-  return { files, edges, compOf: componentResolver(atlas), units: !!units, decls: Object.keys(graph.decls).length };
+  return { files, edges, compOf: (f: string): string | null => owner[f] ?? null, units: !!units, decls: Object.keys(graph.decls).length };
 }
 
-function componentResolver(atlas: Atlas) {
-  const owner: Record<string, string> = readJSON(atlas.facts("model-map.json"), {});
-  return (f: string): string | null => owner[f] ?? null;
-}
-
-function matcher(facts: ReturnType<typeof loadFacts>) {
+function matcher(facts: RuleFacts) {
   const one = (s: Selector, ep: Endpoint) => {
     const v = s.value;
     switch (s.kind) {
@@ -257,31 +252,19 @@ function matcher(facts: ReturnType<typeof loadFacts>) {
 
 // --- Evaluation ---------------------------------------------------------------------------------
 /** Evaluates rules.md text; returns per-rule results and the problems `atlas check` reports. */
-export function runRules(atlas: Atlas, text: string, { only }: { only?: RuleSection[] } = {}) {
+export function runRules(facts: RuleFacts, head: string, text: string, { only }: { only?: RuleSection[] } = {}) {
   const parsed = only ? { rules: only, problems: [] as string[] } : parseRules(text);
-  const facts = loadFacts(atlas);
-  const head = fs.readFileSync(atlas.facts("head.txt"), "utf8").trim();
-  const lines = revReader(atlas.git, head);
   const { one, side } = matcher(facts);
   const endpoints: Endpoint[] = [...Object.keys(facts.files).map((file) => ({ file })), ...facts.edges.flatMap((e) => [e.from, e.to])];
   const problems = [...parsed.problems];
 
-  const lineOf = (e: DepEdge) => {
-    if (e.line) return e.line;
-    const L = lines(e.file) ?? [];
-    const spec = e.spec ?? "";
-    const q = [`"${spec}"`, `'${spec}'`, `\`${spec}\``];
-    let i = spec ? L.findIndex((l) => q.some((x) => l.includes(x))) : -1;
-    if (i < 0 && spec) { const py = new RegExp(`^\\s*(from\\s+${reEsc(spec)}\\s+import\\b|import\\s+.*\\b${reEsc(spec)}\\b)`); i = L.findIndex((l) => py.test(l)); }
-    return (e.line = i >= 0 ? i + 1 : 1);
-  };
   const short = (id: string | undefined) => (id ? id.split("#")[1] ?? id : null);
   const target = (ep: Endpoint) => ep.file ?? (ep.external ? `external:${ep.external}` : `package:${ep.package}`);
   const describe = (e: DepEdge) => {
     const to = short(e.to.node) ?? e.to.external ?? (e.to.package && !e.to.external ? e.to.package : e.to.file);
     return `${short(e.from.node) ?? path.posix.basename(e.from.file!)} ${VERB[e.kind]} ${to}`;
   };
-  const evidence = (es: DepEdge[]): EvidenceRow[] => [...es].sort((a, b) => RANK[a.kind] - RANK[b.kind]).slice(0, 4).map((e) => ({ file: e.file, line: lineOf(e), kind: e.kind, what: describe(e) }));
+  const evidence = (es: DepEdge[]): EvidenceRow[] => [...es].sort((a, b) => RANK[a.kind] - RANK[b.kind]).slice(0, 4).map((e) => ({ file: e.file, line: e.line, kind: e.kind, what: describe(e) }));
 
   const results = parsed.rules.map((rule): RuleResult => {
     const c = compileRule(rule.block);
@@ -388,31 +371,25 @@ export function runRules(atlas: Atlas, text: string, { only }: { only?: RuleSect
 }
 
 /** The `atlas check` hook: verifies the reasons' citations as claims, evaluates the rules, writes build/rules.json. */
-export function checkRules(atlas: Atlas, { evidenceFor, hasCommit, problems, claims }: { evidenceFor: (p: string, a: number, b: number, where: string) => Evidence; hasCommit: (sha: string) => boolean; problems: string[]; claims: Claim[] }) {
-  const f = atlas.content("rules.md");
-  if (!fs.existsSync(f)) { fs.rmSync(atlas.build("rules.json"), { force: true }); return null; }
-  const text = fs.readFileSync(f, "utf8");
-  // Claim ids follow the site's renderMarkdown, which skips fenced blocks: invariants#<n>.
-  let n = 0, fence = false;
-  text.split("\n").forEach((line, i) => {
-    if (/^\s*```/.test(line)) { fence = !fence; return; }
-    if (fence) return;
-    for (const g of citationGroups(line)) {
-      const where = `rules.md:${i + 1}`;
-      const evidence = g.items.map((m) => {
-        if (!m[4]) return evidenceFor(m[1].trim(), +m[2], +(m[3] ?? m[2]), where);
-        const ok = hasCommit(m[4]);
-        if (!ok) problems.push(`${where}: unknown commit ${m[4]}`);
-        return { commit: m[4], ok };
-      });
-      claims.push({ id: `invariants#${++n}`, key: hash16("invariants\n" + g.claim), kind: "page", page: "invariants", line: i + 1, claim: g.claim, evidence });
+export const checkRules = (atlas: Atlas, facts: Io<Facts>, { citations, problems, claims }: { citations: (items: RegExpExecArray[], where: string) => Io<Evidence[]>; problems: string[]; claims: Claim[] }) =>
+  Effect.gen(function* () {
+    const f = atlas.content("rules.md");
+    if (!(yield* exists(f))) { yield* remove(atlas.build("rules.json")); return null; }
+    const text = yield* readText(f);
+    let n = 0;
+    for (const [i, { line, prose }] of markdownLines(text).entries()) {
+      if (!prose) continue;
+      for (const g of citationGroups(line)) {
+        const evidence = yield* citations(g.items, `rules.md:${i + 1}`);
+        claims.push({ id: `invariants#${++n}`, key: hash16("invariants\n" + g.claim), kind: "page", page: "invariants", line: i + 1, claim: g.claim, evidence });
+      }
     }
+    const loaded = yield* facts;
+    const r = runRules(ruleFacts(loaded), loaded.head, text);
+    problems.push(...r.problems);
+    yield* writeJSON(atlas.build("rules.json"), r);
+    return r.summary;
   });
-  const r = runRules(atlas, text);
-  problems.push(...r.problems);
-  writeJSON(atlas.build("rules.json"), r);
-  return r.summary;
-}
 
 // --- Site -----------------------------------------------------------------------------------------
 const STATUS_BADGE: Record<string, string> = { holds: "confirmed", "holds with exceptions": "partial", violated: "wrong", invalid: "unsupported" };

@@ -10,10 +10,11 @@
 //   unresolved a service member no layer in the repository implements
 // Each step gets path, lines and expect strings read from the code at the atlas commit, so `atlas check`
 // verifies them; label, text, out, title, background, intuition and quiz are left for the writer.
-import fs from "node:fs";
 import path from "node:path";
-import { fail, readJSON, revReader, writeJSON, type Atlas } from "./util.ts";
-import type { Calls, Cond, Entry, Scope, Site, Units } from "./facts.ts";
+import * as Effect from "effect/Effect";
+import { exists, loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
+import { AtlasError, fail } from "./util.ts";
+import type { Calls, Cond, Entry, Files, Scope, Site, Units } from "./facts.ts";
 
 interface Reader { e: Entry; at: string }
 interface Stop { kind: string; site: Site; system?: string; note?: string; tables?: { writes: string[]; reads: string[] }; table?: string; readers?: Reader[] }
@@ -38,12 +39,17 @@ const STOP_SERVICE = /sql|client|db|database|redis|queue|storage|cache/i; // ext
 const ERROR_BRANCH = new Set(["handler", "catch"]);
 
 interface FlowOpts { to?: string; via?: string; then?: string; max?: number; depth?: number; cross?: string; noCross?: boolean; id?: string; tree?: boolean }
-export function flow(atlas: Atlas, entryArg: string, opts: FlowOpts = {}) {
-  const calls: Calls | null = readJSON(atlas.facts("calls.json"), null);
-  if (!calls) fail("no facts/calls.json: call-level facts exist for TypeScript/JavaScript and Python; run `atlas analyze`, or trace this flow by hand with `atlas brief walkthrough`");
-  const units: Units = readJSON(atlas.facts("units.json"), { services: [], layers: [], entries: [] });
-  const head = fs.readFileSync(atlas.facts("head.txt"), "utf8").trim();
-  const read = revReader(atlas.git, head);
+export type Flow = Effect.Success<ReturnType<typeof flow>>;
+export const flow = (atlas: Atlas, entryArg: string, opts: FlowOpts = {}) => Effect.gen(function* () {
+  const calls: Calls | null = yield* readJSON(atlas.facts("calls.json"), null);
+  if (!calls) return yield* new AtlasError({ message: "no facts/calls.json: call-level facts exist for TypeScript/JavaScript and Python; run `atlas analyze`, or trace this flow by hand with `atlas brief walkthrough`" });
+  const units: Units = yield* readJSON(atlas.facts("units.json"), { services: [], layers: [], entries: [] });
+  const head = (yield* readText(atlas.facts("head.txt"))).trim();
+  const traced = trace(calls, units, yield* readJSON(atlas.facts("files.json"), {}), head, entryArg, opts);
+  return traced.skeleton(yield* loadLines(atlas.git, head, traced.files));
+});
+
+function trace(calls: Calls, units: Units, files: Files, head: string, entryArg: string, opts: FlowOpts) {
   const { scopes, sites, impls } = calls;
   const maxSteps = opts.max ?? 12, maxDepth = opts.depth ?? 10;
 
@@ -51,7 +57,7 @@ export function flow(atlas: Atlas, entryArg: string, opts: FlowOpts = {}) {
   const byScope = new Map<string, Site[]>(), children = new Map<string, Scope[]>();
   for (const s of sites) (byScope.get(s.scope) ?? byScope.set(s.scope, []).get(s.scope)!).push(s);
   for (const sc of Object.values(scopes)) if (sc.parent) (children.get(sc.parent) ?? children.set(sc.parent, []).get(sc.parent)!).push(sc);
-  const scopeOf = (id: string) => scopes[id] ?? (id.endsWith("#(top-level)") ? { id, file: id.split("#")[0], name: "(top-level)", start: 1, end: (read(id.split("#")[0]) ?? []).length } : null);
+  const scopeOf = (id: string) => scopes[id] ?? (id.endsWith("#(top-level)") ? { id, file: id.split("#")[0], name: "(top-level)", start: 1, end: files[id.split("#")[0]]?.loc ?? 0 } : null);
   // Sites a scope runs itself: its own and those of inline members (callbacks handed to a library call).
   const ownSites = (id: string): Site[] => {
     const out = [...(byScope.get(id) ?? [])];
@@ -283,6 +289,7 @@ export function flow(atlas: Atlas, entryArg: string, opts: FlowOpts = {}) {
   const omitted = cands.filter((n) => !chosen.has(n) && n.stops.some((s) => BOUND.has(s.kind) || s.kind === "store")).slice(0, 15)
     .map((n) => ({ scope: n.scope, at: `${n.file}:${n.start}`, why: `not in the skeleton (--max ${maxSteps}): ${n.stops.filter((s) => s.kind !== "target").map((s) => s.kind).filter((k, i, a) => a.indexOf(k) === i).join(", ")}` }));
 
+  const skeleton = (read: (f: string) => string[] | null) => {
   // --- Walkthrough JSON -----------------------------------------------------------------------------
   const ids = new Set<string>();
   const idFor = (scope: string) => {
@@ -365,6 +372,8 @@ export function flow(atlas: Atlas, entryArg: string, opts: FlowOpts = {}) {
     },
   };
   return { id, walkthrough: wt, tree: segments, boundaries, omitted, text: render(segments, start, boundaries, omitted, all, steps, opts.tree) };
+  };
+  return { files: [...new Set(all.map((r) => r.n.file))], skeleton };
 }
 
 // --- Resolution --------------------------------------------------------------------------------------
@@ -487,9 +496,9 @@ function render(segments: TraceNode[], start: Start, boundaries: { step: string;
   return out.join("\n");
 }
 
-export function writeFlow(atlas: Atlas, r: ReturnType<typeof flow>, opts: { out?: string; force?: boolean }) {
+export const writeFlow = (atlas: Atlas, r: Flow, opts: { out?: string; force?: boolean }) => Effect.gen(function* () {
   const out = path.resolve(opts.out ?? atlas.content("..", "work", "flows", `${r.id}.json`));
-  if (fs.existsSync(out) && !opts.force) fail(`${out} exists; pass --force to replace it`);
-  writeJSON(out, r.walkthrough);
+  if ((yield* exists(out)) && !opts.force) return yield* new AtlasError({ message: `${out} exists; pass --force to replace it` });
+  yield* writeJSON(out, r.walkthrough);
   return out;
-}
+});

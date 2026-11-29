@@ -20,11 +20,11 @@
 // comes from a single file pair is weak. It is a dependency, so it satisfies a declared relation (no
 // absence), but a weak divergence is listed without a warning unless `reflexion.weak` is "warn".
 // `reflexion.strict`: true (or ["divergence", "absence"]) turns the warnings into check problems.
-import { spawnSync } from "node:child_process";
-import fs from "node:fs";
 import path from "node:path";
-import { ROOT, listFiles, readJSON, writeJSON, type Atlas, fail } from "./util.ts";
-import type { Files, Graph, Units } from "./facts.ts";
+import * as Effect from "effect/Effect";
+import { exists, likec4, listFiles, makeDirectory, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
+import { AtlasError, fail, type AtlasConfig } from "./util.ts";
+import type { Facts } from "./io.ts";
 
 interface Item { kind: string; file: string; line: number; target?: string; targetLine?: number; detail: string }
 interface Declared { id: string; from: string; to: string; title: string; source: string; evidence: string; declaredAs?: string }
@@ -38,25 +38,29 @@ export const CLASSES = ["convergence", "divergence", "absence"];
 const MAX_ITEMS = 200;
 
 /** Exports the LikeC4 model to build/likec4-model.json (as `atlas check` does) and returns it, or null. */
-export function exportModel(atlas: Atlas) {
+export const exportModel = (atlas: Atlas) => Effect.gen(function* () {
   const mdir = atlas.content("model");
-  if (!listFiles(mdir, ".c4").length) return null;
-  const env = { ...process.env };
-  delete env.OPENAI_API_KEY; delete env.ANTHROPIC_API_KEY;
+  if (!(yield* listFiles(mdir, ".c4")).length) return null;
   const out = atlas.build("likec4-model.json");
-  fs.mkdirSync(path.dirname(out), { recursive: true });
-  const x = spawnSync(path.join(ROOT, "node_modules/.bin/likec4"), ["export", "json", "-o", out, mdir], { encoding: "utf8", env });
-  if (x.status !== 0) fail(`likec4 export json failed: ${(x.stderr || x.stdout).slice(-600)}`);
-  return readJSON(out);
-}
+  yield* makeDirectory(path.dirname(out));
+  const x = yield* likec4(["export", "json", "-o", out, mdir]);
+  if (x.code !== 0) return yield* new AtlasError({ message: `likec4 export json failed: ${(x.stderr || x.stdout).slice(-600)}` });
+  return yield* readJSON(out);
+});
 
-export function reflexion(atlas: Atlas, model: any) {
-  const cfg = atlas.config.reflexion ?? {};
-  const files: Files = readJSON(atlas.facts("files.json"), {});
-  const owner: Record<string, string> | null = readJSON(atlas.facts("model-map.json"), null);
-  if (!owner) fail("facts/model-map.json is missing; run `atlas analyze` first");
-  const graph: Graph = readJSON(atlas.facts("graph.json"), { decls: {}, refs: [] });
-  const units: Units | null = readJSON(atlas.facts("units.json"), null);
+type ReflexionFacts = Pick<Facts, "head" | "files" | "owner" | "graph" | "units"> & { generated: string[] };
+
+export const loadGenerated = (atlas: Atlas) => Effect.flatMap(listFiles(atlas.content("model"), ".generated.c4"), (fs) => Effect.forEach(fs, readText));
+
+export const writeReflexion = (atlas: Atlas, model: unknown, facts: Facts) => Effect.gen(function* () {
+  if (!(yield* exists(atlas.facts("model-map.json")))) return yield* new AtlasError({ message: "facts/model-map.json is missing; run `atlas analyze` first" });
+  const r = reflexion(atlas.config, model, { ...facts, generated: yield* loadGenerated(atlas) });
+  yield* writeJSON(atlas.build("reflexion.json"), r);
+  return r;
+});
+
+export function reflexion(config: AtlasConfig, model: any, { head, files, owner, graph, units, generated: generatedC4 }: ReflexionFacts) {
+  const cfg = config.reflexion ?? {};
   const elements = model?.elements ?? {};
   const title = (id: string): string => elements[id]?.title ?? id;
 
@@ -109,8 +113,8 @@ export function reflexion(atlas: Atlas, model: any) {
 
   // --- Declared relations --------------------------------------------------------------------------
   const generated = new Set<string>();
-  for (const f of listFiles(atlas.content("model"), ".generated.c4")) {
-    for (const m of fs.readFileSync(f, "utf8").matchAll(/^\s*([\w.]+)\s+-(?:\[[\w-]+\])?>\s+([\w.]+)\s+'((?:[^'\\]|\\.)*)'/gm)) generated.add(`${m[1]}\t${m[2]}\t${m[3].replace(/\\(.)/g, "$1")}`);
+  for (const text of generatedC4) {
+    for (const m of text.matchAll(/^\s*([\w.]+)\s+-(?:\[[\w-]+\])?>\s+([\w.]+)\s+'((?:[^'\\]|\\.)*)'/gm)) generated.add(`${m[1]}\t${m[2]}\t${m[3].replace(/\\(.)/g, "$1")}`);
   }
   const declared: Declared[] = [], unchecked: (Declared & { reason: string })[] = [];
   for (const [id, r] of Object.entries<any>(model?.relations ?? {})) {
@@ -190,19 +194,12 @@ export function reflexion(atlas: Atlas, model: any) {
   }
   const counts: Record<string, Record<string, number>> = Object.fromEntries(Object.keys(levels).map((l) => [l, Object.fromEntries(CLASSES.map((c) => [c, levels[l].filter((r) => r.class === c).length]))]));
   for (const l of Object.keys(levels)) counts[l].weak = levels[l].filter((r) => r.weak && r.total).length;
-  return { head: fs.readFileSync(atlas.facts("head.txt"), "utf8").trim(), weakRule, strict, counts, declared: declared.length, unchecked, levels, warnings, problems, bound: [...bound] };
+  return { head, weakRule, strict, counts, declared: declared.length, unchecked, levels, warnings, problems, bound: [...bound] };
 }
 
 // A declared relation belongs to the component table unless both ends are containers.
 function isComponentRule(d: { from: string; to: string }, lift: (k: string) => string) {
   return lift(d.from) !== d.from || lift(d.to) !== d.to;
-}
-
-/** Runs the comparison and writes build/reflexion.json. */
-export function writeReflexion(atlas: Atlas, model: unknown) {
-  const r = reflexion(atlas, model);
-  writeJSON(atlas.build("reflexion.json"), r);
-  return r;
 }
 
 /** Text for `atlas reflexion`. */

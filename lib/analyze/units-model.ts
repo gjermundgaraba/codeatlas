@@ -20,9 +20,8 @@
 //
 // Unit edges replace the import edges they explain: an import edge between two areas stays, tagged #imports, only
 // when no unit edge connects them in that direction (helper-level coupling, wire types, code with no adapter).
-import fs from "node:fs";
 import path from "node:path";
-import { listFiles, readJSON, type Atlas } from "../util.ts";
+import type { AtlasConfig } from "../util.ts";
 import type { Files, Graph, Layer, Service, Units } from "../facts.ts";
 
 interface EntryUnit { unit: string; kind?: string; label: string; file: string; line: number | undefined; wiring?: boolean }
@@ -47,11 +46,10 @@ const KNOWN: [RegExp, string][] = [
 const ENTRY_KINDS = ["main", "route", "http", "worker", "process", "background"];
 
 // LikeC4 rejects a second declaration of an element kind or tag.
-export function unitsSpec(atlas: Atlas) {
+export function unitsSpec(handC4: string[]) {
   const handKinds = new Set<string>(), handTags = new Set<string>();
-  for (const f of listFiles(atlas.content("model"), ".c4")) {
-    if (path.basename(f) === "components.generated.c4") continue;
-    for (const m of fs.readFileSync(f, "utf8").matchAll(/^\s*(element|tag)\s+(\w+)\s*(\{|$)/gm)) (m[1] === "element" ? handKinds : handTags).add(m[2]);
+  for (const text of handC4) {
+    for (const m of text.matchAll(/^\s*(element|tag)\s+(\w+)\s*(\{|$)/gm)) (m[1] === "element" ? handKinds : handTags).add(m[2]);
   }
   return [
     ...["component", "external"].filter((k) => !handKinds.has(k)).map((k) => (k === "external" ? "  element external {\n    style {\n      color muted\n    }\n  }" : `  element ${k}`)),
@@ -59,11 +57,9 @@ export function unitsSpec(atlas: Atlas) {
   ];
 }
 
-export function unitsModel(atlas: Atlas, { owner, comp, files, q, ident }: { owner: Record<string, string>; comp: Record<string, { id: string; container: string }>; files: Files; q: (s: unknown) => string; ident: (s: string) => string }) {
-  const units: Units | null = readJSON(atlas.facts("units.json"), null);
+export function unitsModel(config: AtlasConfig, { units, graph, handC4, owner, comp, files, q, ident }: { units: Units | null; graph: Graph; handC4: string[]; owner: Record<string, string>; comp: Record<string, { id: string; container: string }>; files: Files; q: (s: unknown) => string; ident: (s: string) => string }) {
   if (!units) return { note: "no framework units in facts/units.json (no adapter for this code); components come from folders" };
-  const graph: Graph = readJSON(atlas.facts("graph.json"), { decls: {}, refs: [] });
-  const cfgExt = atlas.config.units?.externals ?? {};
+  const cfgExt = config.units?.externals ?? {};
   const declOf = (id: string) => id.replace(/(#[^.#]+)\..*$/, "$1");
   const areaOfFile = (f: string): string | undefined => owner[f];
   const containerOf = (key: string | undefined) => key?.split(".")[0];
@@ -206,7 +202,7 @@ export function unitsModel(atlas: Atlas, { owner, comp, files, q, ident }: { own
   }
 
   // --- LikeC4 -----------------------------------------------------------------------------------------
-  const spec = unitsSpec(atlas);
+  const spec = unitsSpec(handC4);
   const ev = (id: string) => {
     const L = layers[id], d = graph.decls[declOf(id)];
     const s = L && !graph.decls[id] ? L : d;

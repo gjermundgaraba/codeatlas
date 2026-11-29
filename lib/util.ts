@@ -1,7 +1,4 @@
-// Shared helpers: atlas loading, git access, file reading, citation parsing.
-import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as Schema from "effect/Schema";
@@ -25,9 +22,6 @@ export interface AtlasConfig {
   model?: { containers?: Container[]; components?: ComponentRule[]; componentsFrom?: "folders" | "units" };
   reflexion?: { strict?: boolean | string[]; bind?: ReflexionBind[]; weak?: "warn" | "allow" };
 }
-export type Git = (...args: string[]) => string;
-export type Atlas = ReturnType<typeof loadAtlas>;
-export type Lines = (p: string) => string[] | null;
 /** The cited lines a page's popover shows, keyed by `path#La-Lb` in the page's `#ev` payload. */
 export type CitedMap = Record<string, Cited>;
 
@@ -36,75 +30,8 @@ export function fail(message: string): never {
   throw new AtlasError({ message });
 }
 
-export const readJSON = (p: string, fallback?: any): any => {
-  if (!fs.existsSync(p)) {
-    if (fallback !== undefined) return fallback;
-    fail(`missing ${p}`);
-  }
-  return JSON.parse(fs.readFileSync(p, "utf8"));
-};
-export const writeJSON = (p: string, v: unknown) => {
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  fs.writeFileSync(p, JSON.stringify(v, null, 1) + "\n");
-};
-export const readJSONL = (p: string): any[] =>
-  fs.existsSync(p) ? fs.readFileSync(p, "utf8").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l)) : [];
-export const writeJSONL = (p: string, rows: unknown[]) => {
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join("\n") + (rows.length ? "\n" : ""));
-};
-
 export const hash16 = (text: string) => crypto.createHash("sha256").update(text).digest("hex").slice(0, 16);
 export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c as "&"]);
-
-/** Loads the atlas (the output workspace for one target repo) from a directory, default cwd. */
-export function loadAtlas(dir = ".") {
-  let d = path.resolve(dir);
-  while (!fs.existsSync(path.join(d, "atlas.json"))) {
-    const up = path.dirname(d);
-    if (up === d) fail(`no atlas.json in ${path.resolve(dir)} or its parents; run \`atlas init <target>\` first or pass --atlas <dir>`);
-    d = up;
-  }
-  const config: AtlasConfig = readJSON(path.join(d, "atlas.json"));
-  const target = path.resolve(d, config.target);
-  if (!fs.existsSync(path.join(target, ".git"))) fail(`target ${target} is not a git checkout`);
-  const p = (...a: string[]) => path.join(d, ...a);
-  return {
-    dir: d,
-    config,
-    target,
-    facts: (...a: string[]) => p("facts", ...a),
-    content: (...a: string[]) => p("content", ...a),
-    build: (...a: string[]) => p("build", ...a),
-    git: gitIn(target),
-    save() {
-      writeJSON(p("atlas.json"), config);
-    },
-  };
-}
-
-export function gitIn(repo: string): Git {
-  return (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "pipe"] });
-}
-
-/** Lines of a file at a revision (cached). Returns null when the file does not exist there. */
-export function revReader(git: Git, rev: string): Lines {
-  const cache = new Map<string, string[] | null>();
-  return (p) => {
-    if (!cache.has(p)) {
-      try {
-        cache.set(p, git("show", `${rev}:${p}`).split("\n"));
-      } catch {
-        cache.set(p, null);
-      }
-    }
-    return cache.get(p)!;
-  };
-}
-
-export function trackedFiles(git: Git) {
-  return git("ls-files", "-z").split("\0").filter(Boolean);
-}
 
 /** GitHub-style links; repoUrl may be empty, then links point nowhere useful but still render. */
 export function linker(config: AtlasConfig, head: string) {
@@ -118,24 +45,6 @@ export function linker(config: AtlasConfig, head: string) {
 // Citation syntax used everywhere in content: ⟦path#L10-L20⟧, ⟦path#L10⟧, and commit:<sha>.
 export const CITE_RE = /⟦([^⟧#]+)#L(\d+)(?:-L(\d+))?⟧|commit:([0-9a-f]{7,40})\b/g;
 export const citeKey = (p: string, a: number | string, b: number | string) => `${p}#L${a}-L${b}`;
-
-export function have(cmd: string) {
-  return spawnSync("sh", ["-c", `command -v ${cmd}`], { stdio: "ignore" }).status === 0;
-}
-
-export function listFiles(dir: string, ext?: string) {
-  if (!fs.existsSync(dir)) return [];
-  const out: string[] = [];
-  const walk = (d: string) => {
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      const f = path.join(d, e.name);
-      if (e.isDirectory()) walk(f);
-      else if (!ext || f.endsWith(ext)) out.push(f);
-    }
-  };
-  walk(dir);
-  return out.sort();
-}
 
 export const GRAPH_BUDGET = { nodes: 12, edgesPerNode: 2 };
 const STEP_BUDGET: Record<string, { nodes: number; steps: number }> = { sequence: { nodes: 8, steps: 30 }, dynamic: { nodes: 20, steps: 30 } };

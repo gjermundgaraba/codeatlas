@@ -7,14 +7,14 @@
 //   content/model/*.c4             via `likec4 validate` + export json: evidence on every item
 //   content/audits/*.jsonl         every audit row must point at an existing claim
 //   content/rules.md               architecture rules, evaluated over facts/ (see rules.ts)
-import { spawnSync } from "node:child_process";
-import fs from "node:fs";
 import path from "node:path";
-import { ROOT, hash16, listFiles, overBudget, readJSON, readJSONL, revReader, trackedFiles, writeJSONL, type Atlas, type Lines } from "./util.ts";
-import { citationGroups, parseDiagram, parsePage } from "./content.ts";
+import * as Effect from "effect/Effect";
+import { loadFacts, exists, likec4, listFiles, readJSON, readJSONL, readText, revReader, trackedFiles, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
+import { hash16, overBudget } from "./util.ts";
+import { citationGroups, loadDiagrams, loadPages, markdownLines } from "./content.ts";
 import { checkRules } from "./rules.ts";
-import { checkQueryEmbeds } from "./explore.ts";
-import { writeReflexion } from "./reflexion.ts";
+import { QUERY_EMBED_RE, checkQueryEmbeds } from "./explore.ts";
+import { exportModel, writeReflexion } from "./reflexion.ts";
 
 export type Evidence =
   | { path: string; start: number; end: number; ok: boolean; sha256?: string; error?: string }
@@ -24,75 +24,71 @@ export interface Claim {
   evidence: Evidence[]; source?: string; evidenceText?: string; head?: string;
   audit?: { verdict: string; note?: string; by: string; fixed?: boolean };
 }
-export function check(atlas: Atlas, { model = true } = {}) {
-  const head = fs.readFileSync(atlas.facts("head.txt"), "utf8").trim();
+export type CheckResult = Effect.Success<ReturnType<typeof check>>;
+export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(function* () {
+  const head = (yield* readText(atlas.facts("head.txt"))).trim();
   const lines = revReader(atlas.git, head);
-  const tracked = new Set(trackedFiles(atlas.git));
+  const facts = yield* Effect.cached(loadFacts(atlas));
+  const tracked = new Set(yield* trackedFiles(atlas.git));
   const commits = new Map<string, boolean>();
-  const hasCommit = (sha: string) => {
-    if (!commits.has(sha)) {
-      try { atlas.git("cat-file", "-e", `${sha}^{commit}`); commits.set(sha, true); } catch { commits.set(sha, false); }
-    }
-    return commits.get(sha)!;
-  };
+  const hasCommit = (sha: string) =>
+    commits.has(sha) ? Effect.succeed(commits.get(sha)!) : atlas.git("cat-file", "-e", `${sha}^{commit}`).pipe(
+      Effect.as(true), Effect.orElseSucceed(() => false), Effect.tap((ok) => Effect.sync(() => commits.set(sha, ok))));
   const problems: string[] = [], warnings: string[] = [];
   const claims: Claim[] = [];
   const stats: Record<string, { claims: number; cites: number; bad: number; unverified: number; inferred: number }> = {};
 
-  const evidenceFor = (p: string, a: number, b: number, where: string, read: Lines = lines) => {
+  const evidenceFor = (p: string, a: number, b: number, where: string, read: Lines = lines) => Effect.gen(function* () {
     const ev: Extract<Evidence, { start: number }> = { path: p, start: a, end: b, ok: false };
     if (read === lines && !tracked.has(p)) ev.error = "untracked path";
     else {
-      const L = read(p);
+      const L = yield* read(p);
       if (!L) ev.error = "missing at atlas commit";
       else if (a < 1 || b < a || b > L.length) ev.error = `range outside 1-${L.length}`;
       else { ev.ok = true; ev.sha256 = hash16(L.slice(a - 1, b).join("\n")); }
     }
     if (!ev.ok) problems.push(`${where}: ${p}#L${a}-L${b} ${ev.error}`);
     return ev;
-  };
+  });
+  const citations = (items: RegExpExecArray[], where: string, read: Lines = lines): Io<Evidence[]> => Effect.forEach(items, (m) => m[4]
+    ? Effect.map(hasCommit(m[4]), (ok): Evidence => { if (!ok) problems.push(`${where}: unknown commit ${m[4]}`); return { commit: m[4]!, ok }; })
+    : evidenceFor(m[1].trim(), +m[2], +(m[3] ?? m[2]), where, read));
 
   // --- Pages -----------------------------------------------------------------------------------
-  const pages = listFiles(atlas.content("pages"), ".md").map((f) => parsePage(atlas, f));
+  const pages = yield* loadPages(atlas);
+  const views = new Set((yield* listFiles(atlas.content("views"))).map((f) => path.basename(f)));
   const slugs = new Set(pages.map((p) => p.slug));
   for (const page of pages) {
     const s = (stats[page.slug] = { claims: 0, cites: 0, bad: 0, unverified: 0, inferred: 0 });
     let n = 0;
-    page.body.split("\n").forEach((line, li) => {
+    for (const [li, { line, prose }] of markdownLines(page.body).entries()) {
+      if (!prose) continue;
       if (/\bUNVERIFIED:/.test(line)) s.unverified++;
       if (/\bINFERRED:/.test(line)) s.inferred++;
-      for (const m of line.matchAll(/!\[[^\]]*\]\(view:([^)\s]+)\)/g)) if (![".json", ".html"].some((x) => fs.existsSync(atlas.content("views", m[1] + x)))) problems.push(`${page.slug}:${li + 1 + page.bodyOffset}: view:${m[1]} has no content/views/${m[1]}.json or .html`);
+      for (const m of line.matchAll(/!\[[^\]]*\]\(view:([^)\s]+)\)/g)) if (![".json", ".html"].some((x) => views.has(m[1] + x))) problems.push(`${page.slug}:${li + 1 + page.bodyOffset}: view:${m[1]} has no content/views/${m[1]}.json or .html`);
       for (const m of line.matchAll(/\[\[([a-z0-9][a-z0-9/-]*)\]\]/g)) if (!slugs.has(m[1])) problems.push(`${page.slug}:${li + 1}: dangling [[${m[1]}]]`);
       for (const g of citationGroups(line)) {
-        const evidence = g.items.map((m) => {
-          let ev: Evidence;
-          if (m[4]) {
-            ev = { commit: m[4], ok: hasCommit(m[4]) };
-            if (!ev.ok) problems.push(`${page.slug}:${li + 1 + page.bodyOffset}: unknown commit ${m[4]}`);
-          } else {
-            s.cites++;
-            ev = evidenceFor(m[1].trim(), +m[2], +(m[3] ?? m[2]), `${page.slug}:${li + 1 + page.bodyOffset}`);
-          }
-          if (!ev.ok) s.bad++;
-          return ev;
-        });
+        const evidence = yield* citations(g.items, `${page.slug}:${li + 1 + page.bodyOffset}`);
+        s.cites += evidence.filter((e) => e.path).length;
+        s.bad += evidence.filter((e) => !e.ok).length;
         claims.push({ id: `${page.slug}#${++n}`, key: hash16(page.slug + "\n" + g.claim), kind: "page", page: page.slug, line: li + 1 + page.bodyOffset, claim: g.claim, evidence });
         s.claims++;
       }
-    });
+    }
     if (page.slug === "guide") {
       const pictures = (page.body.match(/!\[[^\]]*\]\((?:view|model):/g) ?? []).length;
       if (pictures < 3) problems.push(`guide: ${pictures} diagrams; embed at least 3 (view: or model:)`);
     }
     if (page.meta.requireCitations !== false && page.kind !== "note" && s.claims === 0) problems.push(`${page.slug}: no citations (set requireCitations: false in frontmatter for prose-only pages)`);
   }
-  problems.push(...checkQueryEmbeds(atlas, pages));
+  if (pages.some((p) => p.body.match(QUERY_EMBED_RE))) problems.push(...checkQueryEmbeds(yield* facts, pages));
 
   // --- Walkthroughs ----------------------------------------------------------------------------
-  for (const f of listFiles(atlas.content("walkthroughs"), ".json")) {
+  for (const f of yield* listFiles(atlas.content("walkthroughs"), ".json")) {
     const slug = "walkthrough/" + path.basename(f, ".json");
+    const raw = yield* readText(f);
     let spec;
-    try { spec = JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { problems.push(`${slug}: invalid JSON ${(e as Error).message}`); continue; }
+    try { spec = JSON.parse(raw); } catch (e) { problems.push(`${slug}: invalid JSON ${(e as Error).message}`); continue; }
     const nodes: any[] = (spec.steps ?? []).flatMap((s: any) => [s, ...(s.branches ?? [])]);
     const steps = spec.steps?.length ?? 0;
     if (steps < 3 || steps > 12) problems.push(`${slug}: ${steps} main steps (keep 5-12; branches do not count)`);
@@ -102,67 +98,61 @@ export function check(atlas: Atlas, { model = true } = {}) {
       if (q.node && !ids.has(q.node)) problems.push(`${slug}: quiz node ${q.node} is not a node`);
       if (!(q.answer >= 0 && q.answer < (q.options?.length ?? 0))) problems.push(`${slug}: quiz answer out of range: ${q.q}`);
     }
-    nodes.forEach((node, i) => {
+    for (const [i, node] of nodes.entries()) {
       const ranges: [number, number?][] = node.lines ?? [];
-      if (!node.path || !ranges.length) { problems.push(`${slug}/${node.id}: needs path and lines`); return; }
-      const evs = ranges.map(([a, b]) => evidenceFor(node.path, a, b ?? a, `${slug}/${node.id}`));
-      const text = evs.filter((e) => e.ok).flatMap((e) => lines(node.path)!.slice(e.start - 1, e.end)).join("\n");
+      if (!node.path || !ranges.length) { problems.push(`${slug}/${node.id}: needs path and lines`); continue; }
+      const evs = yield* Effect.forEach(ranges, ([a, b]) => evidenceFor(node.path, a, b ?? a, `${slug}/${node.id}`));
+      const L = (yield* lines(node.path)) ?? [];
+      const text = evs.filter((e) => e.ok).flatMap((e) => L.slice(e.start - 1, e.end)).join("\n");
       for (const x of node.expect ?? []) if (evs.every((e) => e.ok) && !text.includes(x)) problems.push(`${slug}/${node.id}: expected ${JSON.stringify(x)} not in ${node.path} ${JSON.stringify(ranges)}`);
       if (!(node.expect ?? []).length) problems.push(`${slug}/${node.id}: add at least one expect string so the snippet is checked`);
       if (!node.label || !node.text) problems.push(`${slug}/${node.id}: write its label and text (a skeleton from \`atlas flow\` leaves them empty)`);
       if (node.boundary && !node.boundary.note) problems.push(`${slug}/${node.id}: a boundary needs a note saying how control gets across`);
       claims.push({ id: `${slug}#${node.id}`, key: hash16(slug + "\n" + node.id + "\n" + node.text), kind: "walkthrough", page: slug, line: i + 1, claim: node.text, evidence: evs });
-    });
+    }
     stats[slug] = { claims: nodes.length, cites: nodes.length, bad: 0, unverified: 0, inferred: 0 };
   }
 
   // --- Diagrams (content/views/*.json) -------------------------------------------------------------
-  for (const f of listFiles(atlas.content("views"), ".json")) {
-    const dg = parseDiagram(f);
+  for (const dg of yield* loadDiagrams(atlas)) {
     const slug = `view/${dg.name}`;
     for (const e of dg.errors) problems.push(`${slug}: ${e}`);
     for (const r of dg.refs) {
-      const ev = evidenceFor(r.path, r.start, r.end, `${slug} ${r.where}`);
+      const ev = yield* evidenceFor(r.path, r.start, r.end, `${slug} ${r.where}`);
       claims.push({ id: `${slug}#${r.where}`, key: hash16(`${slug}\n${r.where}\n${r.text}`), kind: "view", page: slug, line: 0, claim: r.text, evidence: [ev] });
     }
     stats[slug] = { claims: dg.refs.length, cites: dg.refs.length, bad: 0, unverified: 0, inferred: 0 };
   }
 
-  for (const f of listFiles(atlas.content("changes"), ".json")) {
+  for (const f of yield* listFiles(atlas.content("changes"), ".json")) {
     const id = path.basename(f, ".json"), slug = `change/${id}`;
-    const facts = readJSON(atlas.facts("changes", `${id}.json`), null);
+    const facts = yield* readJSON(atlas.facts("changes", `${id}.json`), null);
     if (!facts) { problems.push(`${slug}: no facts/changes/${id}.json; run \`atlas diff <base>..<head> --id ${id}\` first`); continue; }
+    const raw = yield* readText(f);
     let n;
-    try { n = JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { problems.push(`${slug}: invalid JSON ${(e as Error).message}`); continue; }
+    try { n = JSON.parse(raw); } catch (e) { problems.push(`${slug}: invalid JSON ${(e as Error).message}`); continue; }
     const atHead = revReader(atlas.git, facts.head);
     for (const x of (n.chapters ?? []).flatMap((c: any) => c.files ?? [])) if (!facts.files.some((y: { path: string }) => y.path === x)) problems.push(`${slug}: chapter file ${x} is not in the change`);
     const texts: [string, unknown][] = [["intent", n.intent], ...(n.chapters ?? []).map((c: any, i: number) => [`chapter ${i + 1}`, c.text]), ...(n.callouts ?? []).map((c: any, i: number) => [`callout ${i + 1}`, c.text])];
     for (const [where, text] of texts) for (const g of citationGroups(String(text ?? ""))) for (const m of g.items) {
-      if (m[4]) { if (!hasCommit(m[4])) problems.push(`${slug} ${where}: unknown commit ${m[4]}`); }
-      else evidenceFor(m[1].trim(), +m[2], +(m[3] ?? m[2]), `${slug} ${where} at ${facts.head.slice(0, 8)}`, atHead);
+      if (m[4]) { if (!(yield* hasCommit(m[4]))) problems.push(`${slug} ${where}: unknown commit ${m[4]}`); }
+      else yield* evidenceFor(m[1].trim(), +m[2], +(m[3] ?? m[2]), `${slug} ${where} at ${facts.head.slice(0, 8)}`, atHead);
     }
   }
 
   // --- Model -----------------------------------------------------------------------------------
   let modelStats = null;
   const mdir = atlas.content("model");
-  if (model && fs.existsSync(mdir) && listFiles(mdir, ".c4").length) {
-    const bin = path.join(ROOT, "node_modules/.bin/likec4");
-    const env: NodeJS.ProcessEnv = { ...process.env, OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "" };
-    delete env.OPENAI_API_KEY;
-    const v = spawnSync(bin, ["validate", mdir], { encoding: "utf8", env });
-    if (v.status !== 0) problems.push(`model: likec4 validate failed:\n${(v.stdout + v.stderr).trim().split("\n").slice(-25).join("\n")}`);
+  if (model && (yield* listFiles(mdir, ".c4")).length) {
+    const v = yield* likec4(["validate", mdir]);
+    if (v.code !== 0) problems.push(`model: likec4 validate failed:\n${(v.stdout + v.stderr).trim().split("\n").slice(-25).join("\n")}`);
     else {
-      const out = atlas.build("likec4-model.json");
-      fs.mkdirSync(path.dirname(out), { recursive: true });
-      const x = spawnSync(bin, ["export", "json", "-o", out, mdir], { encoding: "utf8", env });
-      if (x.status !== 0) problems.push(`model: likec4 export json failed: ${(x.stderr || x.stdout).slice(-600)}`);
-      else {
-        const exported = readJSON(out);
-        modelStats = checkModel(exported, tracked, lines, problems, warnings, claims);
+      const exported = yield* exportModel(atlas).pipe(Effect.catchTag("AtlasError", (e) => Effect.sync(() => { problems.push(`model: ${e.message}`); return null; })));
+      if (exported) {
+        modelStats = yield* checkModel(exported, tracked, lines, problems, warnings, claims);
         for (const page of pages) for (const m of page.body.matchAll(/!\[[^\]]*\]\(model:([^)\s]+)\)/g)) if (!exported.views?.[m[1]]) problems.push(`${page.slug}: model:${m[1]} is not a view in content/model`);
-        if (fs.existsSync(atlas.facts("model-map.json"))) {
-          const rx = writeReflexion(atlas, exported);
+        if (yield* exists(atlas.facts("model-map.json"))) {
+          const rx = yield* writeReflexion(atlas, exported, yield* facts);
           warnings.push(...rx.warnings);
           problems.push(...rx.problems);
         }
@@ -170,7 +160,7 @@ export function check(atlas: Atlas, { model = true } = {}) {
     }
   }
 
-  const rules = checkRules(atlas, { evidenceFor, hasCommit, problems, claims });
+  const rules = yield* checkRules(atlas, facts, { citations, problems, claims });
 
   // --- Audits ----------------------------------------------------------------------------------
   const byKey = new Map(claims.map((c) => [c.key, c]));
@@ -178,8 +168,8 @@ export function check(atlas: Atlas, { model = true } = {}) {
   const norm = (t: unknown) => String(t ?? "").replace(/[`*_]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
   const byText = new Map(claims.map((c) => [`${c.page}\n${norm(c.claim)}`, c]));
   const verdicts: Record<string, number> = { confirmed: 0, partial: 0, wrong: 0, unsupported: 0 };
-  for (const f of listFiles(atlas.content("audits"), ".jsonl")) {
-    for (const row of readJSONL(f)) {
+  for (const f of yield* listFiles(atlas.content("audits"), ".jsonl")) {
+    for (const row of yield* readJSONL(f)) {
       // Match by key, then by the claim's text on its page, then by id (ids renumber when a page changes).
       const page = row.page ?? String(row.id ?? "").split("#")[0];
       const c = byKey.get(row.key) ?? (row.text ? byText.get(`${page}\n${norm(row.text)}`) : undefined) ?? (row.text ? undefined : byId.get(row.id));
@@ -193,13 +183,13 @@ export function check(atlas: Atlas, { model = true } = {}) {
     }
   }
 
-  writeJSONL(atlas.build("claims.jsonl"), claims.map((c) => ({ head, ...c })));
+  yield* writeJSONL(atlas.build("claims.jsonl"), claims.map((c) => ({ head, ...c })));
   return { head, claims: claims.length, problems, warnings, stats, model: modelStats, verdicts, rules };
-}
+});
 
 const PATH_IN_EVIDENCE = /(?<![\w/.-])((?:[\w.-]+\/)+[\w.-]*\w|[\w-]+\.(?:md|json|toml|ya?ml|tf|lock|txt|cfg|ini|mod))(?::(\d+)(?:-(\d+))?)?/g;
 
-function checkModel(model: any, tracked: Set<string>, lines: Lines, problems: string[], warnings: string[], claims: Claim[]) {
+const checkModel = (model: any, tracked: Set<string>, lines: Lines, problems: string[], warnings: string[], claims: Claim[]) => Effect.gen(function* () {
   const items: [string, string, any][] = [
     ...Object.entries<any>(model.elements ?? {}).map(([k, v]): [string, string, any] => ["element", k, v]),
     ...Object.entries<any>(model.relations ?? {}).map(([k, v]): [string, string, any] => ["relation", k, v]),
@@ -232,7 +222,7 @@ function checkModel(model: any, tracked: Set<string>, lines: Lines, problems: st
       }
       paths++;
       if (m[2] && tracked.has(p)) {
-        const L = lines(p), a = +m[2], b = +(m[3] ?? m[2]);
+        const L = yield* lines(p), a = +m[2], b = +(m[3] ?? m[2]);
         if (!L || b > L.length) problems.push(`model ${kind} ${label}: ${p}:${a} past end of file`);
         else evs.push({ path: p, start: a, end: b, ok: true, sha256: hash16(L.slice(a - 1, b).join("\n")) });
       }
@@ -245,4 +235,4 @@ function checkModel(model: any, tracked: Set<string>, lines: Lines, problems: st
     if (over) problems.push(`model view ${v.id}: ${over} (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
   }
   return { items: items.length, sources, paths };
-}
+});

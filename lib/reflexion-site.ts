@@ -1,15 +1,12 @@
 import path from "node:path";
-import { esc, readJSON, type Atlas, type CitedMap } from "./util.ts";
+import { esc, type CitedMap } from "./util.ts";
 import type { Reflexion, ReflexionRow } from "./reflexion.ts";
 
 const EVIDENCE_SHOWN = 40;
 const KIND_LABEL: Record<string, string> = { import: "import", "type-import": "type import", ref: "reference", "type-ref": "type reference", service: "Effect service", "external-import": "package import", "external-service": "external service" };
 
-type Shell = (rel: string, current: string, title: string, body: string, ev?: CitedMap) => string;
-export function reflexionPage(atlas: Atlas, { shell, write, evidencePayload }: { shell: Shell; write: (rel: string, html: string) => void; evidencePayload: (ev: CitedMap, p: string, a: number, b: number, claim: string) => string }) {
-  const r: Reflexion | null = readJSON(atlas.build("reflexion.json"), null);
-  if (!r) return false;
-  const ev: Record<string, any> = {};
+export function reflexionPage(r: Reflexion, evidencePayload: (ev: CitedMap, p: string, a: number, b: number, claim: string) => string) {
+  const ev: CitedMap = {};
   const short = (id: string) => id.replace(/^system\./, "");
   const chip = (i: ReflexionRow["items"][number]) => {
     const k = evidencePayload(ev, i.file, i.line, i.line, i.detail);
@@ -43,6 +40,5 @@ ${sections.join("")}
 ${r.unchecked.length ? `<h2>Declared but not checkable</h2><p class="ui-muted" style="max-width:76ch">One end is neither mapped to code nor bound to an external package or service. Bind it in <code>atlas.json</code> under <code>reflexion.bind</code> to check it.</p><ul>${r.unchecked.map((u) => `<li><code>${esc(short(u.from))} → ${esc(short(u.to))}</code> '${esc(u.title)}'</li>`).join("")}</ul>` : ""}
 <p class="ui-caption">Weak edges ${r.weakRule === "allow" ? "count as present, and weak divergences do not warn" : "warn like any other divergence"}. ${r.strict.length ? `atlas check fails on: ${r.strict.join(", ")}.` : "atlas check reports divergences and absences as warnings."}</p></article>
 <script type="application/json" id="rx-data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script><script src="assets/reflexion.js" defer></script>`;
-  write("reflexion.html", shell("reflexion.html", "reflexion.html", "Reflexion", body, ev));
-  return true;
+  return { body, ev };
 }

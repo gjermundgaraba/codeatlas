@@ -1,10 +1,10 @@
 // Deterministic skeleton: inventory, symbols, resolved import graph, modules, topological order, repo map.
 // Language adapters: JS/TS (TypeScript compiler API), Python (stdlib ast), Go (go.mod + import blocks). Other languages
 // get files, sizes and git signals but no import edges; say so in the summary instead of guessing.
-import { spawnSync } from "node:child_process";
-import fs from "node:fs";
 import path from "node:path";
-import { ROOT, trackedFiles, writeJSON, type Atlas } from "../util.ts";
+import * as Effect from "effect/Effect";
+import { readText, remove, run, trackedFiles, writeJSON, writeText, fsStatSize, type Atlas } from "../io.ts";
+import { ROOT } from "../util.ts";
 import type { Calls, FileEdge, Files, ModuleEdge, Modules, Units } from "../facts.ts";
 import { analyzeTs } from "./ts.ts";
 import { effectUnits } from "./effect.ts";
@@ -28,12 +28,14 @@ const CI_FILES = /^(\.github\/workflows\/[^/]+\.ya?ml|\.gitlab-ci\.yml|\.circlec
 const DEPLOY_FILES = /(^|\/)(Dockerfile[^/]*|docker-compose[^/]*\.ya?ml|compose\.ya?ml|fly\.toml|Procfile|app\.yaml|vercel\.json|netlify\.toml|render\.yaml|[^/]+\.tf|Chart\.yaml|values[^/]*\.yaml|kustomization\.yaml|k8s\/[^/]+\.ya?ml|serverless\.ya?ml|nginx[^/]*\.conf)$/;
 const ENTRY_NAMES = /(^|\/)(main|index|cli|server|app|__main__|manage|wsgi|asgi|cmd)\.[a-z]+$|(^|\/)cmd\/[^/]+\/main\.go$|(^|\/)bin\/[^/]+$/;
 
-export function analyzeGraph(atlas: Atlas) {
+export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
   const { target, git, config } = atlas;
   const exclude = [...DEFAULT_EXCLUDE, ...(config.scope?.exclude ?? []).map((r) => new RegExp(r))];
-  const all = trackedFiles(git);
+  const all = yield* trackedFiles(git);
   const inScope = all.filter((f) => !exclude.some((r) => r.test(f)));
-  const head = git("rev-parse", "HEAD").trim();
+  const head = (yield* git("rev-parse", "HEAD")).trim();
+  const sources = new Map<string, string>();
+  const source = (f: string) => sources.has(f) ? Effect.succeed(sources.get(f)!) : Effect.tap(readText(path.join(target, f)), (t) => Effect.sync(() => sources.set(f, t)));
 
   // Package roots: directories holding a manifest. A file's package is the deepest root above it.
   const manifests = inScope.filter((f) => MANIFESTS.test(f));
@@ -57,10 +59,9 @@ export function analyzeGraph(atlas: Atlas) {
     if (/^\.(?!github\/)[^/]+\//.test(f) && !include.some((r) => r.test(f))) continue;
     const lang = LANG.find(([re]) => re.test(f))?.[1];
     if (!lang) continue;
-    let size = 0;
-    try { size = fs.statSync(path.join(target, f)).size; } catch { continue; }
-    if (size > 1_000_000) continue;
-    const src = fs.readFileSync(path.join(target, f), "utf8");
+    const size = yield* fsStatSize(path.join(target, f));
+    if (size === null || size > 1_000_000) continue;
+    const src = yield* source(f);
     files[f] = { lang, loc: src.split("\n").length, test: TEST_RE.test(f), package: pkgOf(f), module: moduleOf(f), defs: [], imports: [] };
   }
   const fileSet = new Set(Object.keys(files));
@@ -83,11 +84,10 @@ export function analyzeGraph(atlas: Atlas) {
   const pyFiles = Object.keys(files).filter((f) => files[f].lang === "python");
   if (pyFiles.length) {
     const listing = atlas.facts(".py-files.txt");
-    fs.mkdirSync(path.dirname(listing), { recursive: true });
-    fs.writeFileSync(listing, pyFiles.join("\n"));
-    const r = spawnSync("python3", ["-I", path.join(ROOT, "lib/analyze/python_graph.py"), target, listing], { encoding: "utf8", maxBuffer: 1 << 30 });
-    fs.rmSync(listing);
-    if (r.status === 0) {
+    yield* writeText(listing, pyFiles.join("\n"));
+    const r = yield* run("python3", ["-I", path.join(ROOT, "lib/analyze/python_graph.py"), target, listing]);
+    yield* remove(listing);
+    if (r.code === 0) {
       const res: Record<string, { defs: Files[string]["defs"]; imports: Files[string]["imports"]; parseError?: string }> = JSON.parse(r.stdout);
       let parseErrors = 0;
       for (const [f, v] of Object.entries(res)) {
@@ -95,30 +95,29 @@ export function analyzeGraph(atlas: Atlas) {
         if (v.parseError) { files[f].parseError = v.parseError; parseErrors++; }
       }
       adapters.python = { files: pyFiles.length, parseErrors };
-      calls = pythonCalls(calls, { target, listing, files: pyFiles.filter((f) => !files[f].test), manifests });
+      calls = yield* pythonCalls(calls, { target, listing, files: pyFiles.filter((f) => !files[f].test), manifests });
     } else adapters.python = { files: pyFiles.length, error: (r.stderr || "python3 failed").slice(0, 300) };
   }
 
   // --- Go --------------------------------------------------------------------------------------
   const goFiles = Object.keys(files).filter((f) => files[f].lang === "go");
   if (goFiles.length) {
-    const mods = manifests.filter((m) => m.endsWith("go.mod")).map((m) => {
-      const mod = fs.readFileSync(path.join(target, m), "utf8").match(/^module\s+(\S+)/m)?.[1];
-      return { dir: path.posix.dirname(m), mod };
-    }).filter((m): m is { dir: string; mod: string } => !!m.mod).sort((a, b) => b.mod.length - a.mod.length);
+    const mods = (yield* Effect.forEach(manifests.filter((m) => m.endsWith("go.mod")), (m) => Effect.map(source(m), (t) => ({ dir: path.posix.dirname(m), mod: t.match(/^module\s+(\S+)/m)?.[1] }))))
+      .filter((m): m is { dir: string; mod: string } => !!m.mod).sort((a, b) => b.mod.length - a.mod.length);
     const byDir: Record<string, string[]> = {};
     for (const f of goFiles) (byDir[path.posix.dirname(f)] ??= []).push(f);
     for (const f of goFiles) {
-      const src = fs.readFileSync(path.join(target, f), "utf8");
+      const src = yield* source(f);
       const block = [...src.matchAll(/^import\s*\(([\s\S]*?)\)|^import\s+(?:\w+\s+)?"([^"]+)"/gm)];
-      const specs = block.flatMap((m) => (m[2] ? [m[2]] : [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1])));
-      for (const spec of specs) {
+      const lineAt = (i: number) => src.slice(0, i).split("\n").length;
+      const specs = block.flatMap((m) => (m[2] ? [{ spec: m[2], line: lineAt(m.index) }] : [...m[1].matchAll(/"([^"]+)"/g)].map((x) => ({ spec: x[1], line: lineAt(m.index + m[0].indexOf("(") + 1 + x.index) }))));
+      for (const { spec, line } of specs) {
         const m = mods.find((m) => spec === m.mod || spec.startsWith(m.mod + "/"));
-        if (!m) { files[f].imports.push({ spec, external: true }); continue; }
+        if (!m) { files[f].imports.push({ spec, external: true, line }); continue; }
         const dir = path.posix.join(m.dir, spec.slice(m.mod.length).replace(/^\//, "")).replace(/^\.\//, "");
         const targets = (byDir[dir === "" ? "." : dir] ?? []).filter((t) => !files[t].test);
-        if (!targets.length) files[f].imports.push({ spec, unresolved: true });
-        for (const t of targets) files[f].imports.push({ spec, file: t, names: ["*"], weight: 1 / targets.length });
+        if (!targets.length) files[f].imports.push({ spec, unresolved: true, line });
+        for (const t of targets) files[f].imports.push({ spec, file: t, names: ["*"], weight: 1 / targets.length, line });
       }
       for (const m of src.matchAll(/^func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)|^type\s+([A-Za-z_]\w*)/gm)) {
         const name = m[1] ?? m[2];
@@ -202,7 +201,7 @@ export function analyzeGraph(atlas: Atlas) {
     const r = files[f];
     const u = uses[f] ?? {};
     const defs = [...r.defs].sort((a, b) => (u[b.name] ?? 0) - (u[a.name] ?? 0) || a.start - b.start).slice(0, 8);
-    const lines = fs.readFileSync(path.join(target, f), "utf8").split("\n");
+    const lines = (yield* source(f)).split("\n");
     const block = `${f}  (rank ${r.rank}, ${r.loc} lines, imported by ${r.inbound})\n` + defs.map((d) => `  L${d.start}: ${lines[d.start - 1]?.trim().slice(0, 140)}${u[d.name] ? `   [used by ${u[d.name]}]` : ""}`).join("\n") + "\n";
     if (map.length + block.length > budget) break;
     map += block;
@@ -213,7 +212,8 @@ export function analyzeGraph(atlas: Atlas) {
   for (const r of Object.values(files)) { const l = (langs[r.lang] ??= { files: 0, testFiles: 0, loc: 0 }); r.test ? l.testFiles++ : (l.files++, (l.loc += r.loc)); }
   const pkgScripts: Record<string, unknown> = {};
   for (const m of manifests.filter((m) => m.endsWith("package.json"))) {
-    try { const j = JSON.parse(fs.readFileSync(path.join(target, m), "utf8")); if (j.scripts) pkgScripts[m] = j.scripts; } catch {}
+    const text = yield* source(m);
+    try { const j = JSON.parse(text); if (j.scripts) pkgScripts[m] = j.scripts; } catch {}
   }
   const inventory = {
     head, files: all.length, inScope: inScope.length, analysedFiles: Object.keys(files).length, langs, adapters,
@@ -228,18 +228,16 @@ export function analyzeGraph(atlas: Atlas) {
     moduleCycles: [...new Set(cycles)],
   };
 
-  writeJSON(atlas.facts("files.json"), files);
-  writeJSON(atlas.facts("edges.json"), edgeList);
-  writeJSON(atlas.facts("graph.json"), { head, decls: tsGraph?.decls ?? {}, refs: tsGraph?.refs ?? [] });
-  if (calls) writeJSON(atlas.facts("calls.json"), calls);
-  else fs.rmSync(atlas.facts("calls.json"), { force: true });
-  if (units) writeJSON(atlas.facts("units.json"), units);
-  else fs.rmSync(atlas.facts("units.json"), { force: true });
-  writeJSON(atlas.facts("modules.json"), modules);
-  writeJSON(atlas.facts("module-edges.json"), Object.values(modEdges).sort((a, b) => b.imports - a.imports));
-  writeJSON(atlas.facts("inventory.json"), inventory);
-  fs.writeFileSync(atlas.facts("module-order.txt"), order.join("\n") + "\n");
-  fs.writeFileSync(atlas.facts("repo-map.md"), map);
-  fs.writeFileSync(atlas.facts("head.txt"), head + "\n");
+  yield* writeJSON(atlas.facts("files.json"), files);
+  yield* writeJSON(atlas.facts("edges.json"), edgeList);
+  yield* writeJSON(atlas.facts("graph.json"), { head, decls: tsGraph?.decls ?? {}, refs: tsGraph?.refs ?? [] });
+  yield* (calls ? writeJSON(atlas.facts("calls.json"), calls) : remove(atlas.facts("calls.json")));
+  yield* (units ? writeJSON(atlas.facts("units.json"), units) : remove(atlas.facts("units.json")));
+  yield* writeJSON(atlas.facts("modules.json"), modules);
+  yield* writeJSON(atlas.facts("module-edges.json"), Object.values(modEdges).sort((a, b) => b.imports - a.imports));
+  yield* writeJSON(atlas.facts("inventory.json"), inventory);
+  yield* writeText(atlas.facts("module-order.txt"), order.join("\n") + "\n");
+  yield* writeText(atlas.facts("repo-map.md"), map);
+  yield* writeText(atlas.facts("head.txt"), head + "\n");
   return { files: Object.keys(files).length, edges: edgeList.length, modules: Object.keys(modules).length, adapters };
-}
+});
