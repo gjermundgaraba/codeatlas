@@ -102,7 +102,7 @@ for f, tree in trees.items():
         for c in ast.iter_child_nodes(n):
             if isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 if any(ast.unparse(d).split(".")[-1] == "overload" for d in c.decorator_list):
-                    continue  # a typing stub; the implementation follows under the same name
+                    continue  # typing.overload declares signatures, not the runtime implementation
                 sid = add_scope(f, c, c.name, parent, "member" if cls else ("local" if parent else "decl"))
                 if cls:
                     classes[cls]["methods"][c.name] = sid

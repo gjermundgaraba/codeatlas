@@ -138,6 +138,7 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
     };
     visit(sf);
   }
+  // Effect 3's Effect.Service generates the static Default layer; there is no property declaration to visit.
   for (const cls of effectServiceClasses) {
     const id = declOfNode.get(cls)!;
     layer(`${id}.Default`, cls).provides.add(id);

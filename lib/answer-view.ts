@@ -10,7 +10,6 @@ export const citeSpan = ({ line = 1, end, decl }: Evidence, loc: number): [numbe
 
 const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
-/** One answer as page content: the summary and its rows, with nodes linked through `href` and evidence as citation chips whose attributes `cite` gives. */
 export const AnswerView = <M>(h: Html.H<M>, ix: Index, a: Answer, { cite, href }: { cite: Cite; href: (thing: string) => string }) => {
   const chip = (ev: Evidence, label?: string) => h.a.class("cite").attrs({ tabindex: "0", ...cite(ev) }).children(label ?? `${base(ev.file)}:${ev.line}`);
   if (a.error !== undefined) {

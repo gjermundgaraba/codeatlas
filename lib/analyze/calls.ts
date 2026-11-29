@@ -1,26 +1,22 @@
 // facts/calls.json holds:
 //   scopes   code regions a flow can enter: top-level declarations (ids as in graph.json), class members
 //            (`path#Class.member`), local functions (`path#Outer.inner`) and object-literal members
-//            (`path#Layer.accept`). `callable` members run only when called by name; members of an object
-//            passed to a library call (`{ try: … }`, `{ execute: … }`) are `inline` and traced with their parent.
-//   sites    in source order, every hop a flow can take or stop at:
+//            (`path#Layer.accept`). The tracer visits `inline` scopes with their parent.
+//   sites    hops a flow can take or stop at:
 //              call      a call or value reference to an in-repo scope
 //              service   `svc.m` where `svc` came from `yield* Service` (or a parameter typed with it); `impls`
 //                        maps it to the layer code that implements `m`
-//              dynamic   a call through an in-repo interface method, whose implementation is chosen at runtime
-//              sql       a tagged SQL template on a store client, with the tables it reads and writes, and `from`,
-//                        the table a SELECT reads rows from (not one it only joins)
-//              external  a method call on a client of an outside system (an object built by, or a parameter
-//                        typed with, a non-framework package; an external Effect service; global fetch)
+//              dynamic   a call with runtime dispatch, with candidate scopes in `ifaceImpls`
+//              sql       detected SQL, with the tables it reads and writes, and `from` for the table a SELECT
+//                        reads rows from (not one it only joins)
+//              external  a call into an outside system, such as a client method or global fetch
 //              register  a call that hands in-repo functions to such a client (`chat.onMessage(handler)`): a
-//                        callback. `bind` names the client object, so a later call on the same client
-//                        (`chat.handleWebhook(req)`) can be linked to the handlers it may call back
-//            Each site has `cond` when it runs only on one side of an if, ternary, catch, case, `&&`/`||`, or
-//            inside an error handler such as `Effect.catch`.
+//                        callback. `bind` identifies the client binding so the tracer can match it to later calls.
+//            `cond` describes a detected branch or error handler enclosing the site.
 //   impls    service id -> member -> implementing scopes
-//   ifaceImpls  in-repo interface or type (`path#Name`) -> member -> object-literal members written against it, and
-//               `param:<function>#<index>` -> member -> members of the object literals callers pass at that position
-//   entries  units.json entries with the end line of their call
+//   ifaceImpls  dispatch key (`path#Name` for an interface, type alias or class, or `param:<function>#<index>`) -> member
+//               -> candidate scopes
+//   entries  Effect entries with call spans, plus Python entries such as routes and console scripts
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import type ts from "typescript";

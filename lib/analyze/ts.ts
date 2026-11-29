@@ -1,4 +1,4 @@
-// JS/TS adapter on the TypeScript compiler API (typescript 6.x, the last release with the full JS API).
+// This adapter uses the TypeScript 6 compiler's JavaScript API, which the TypeScript 7 native compiler does not provide.
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
@@ -37,7 +37,6 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
     try { const j = JSON.parse(fs.readFileSync(abs(m), "utf8")); if (j.name) pkgDirs[j.name] = { dir: path.posix.dirname(m), main: j.main || j.module || j.types || exportOf(j.exports, "."), exports: j.exports }; } catch {}
   }
   const names = Object.keys(pkgDirs).sort((a, b) => b.length - a.length);
-  // package.json "exports": a string, or {".": …, "./sub": …} with conditions such as import, default, types.
   function exportOf(ex: any, key: string): string | undefined {
     let v = typeof ex === "string" ? (key === "." ? ex : undefined) : ex?.[key];
     while (v && typeof v === "object") v = v.import ?? v.default ?? v.types ?? v.node ?? Object.values(v)[0];
