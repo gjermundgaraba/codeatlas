@@ -157,6 +157,31 @@ export function batchOrder(body: string) { return [auditOrder(), handleRequest(b
   assert.equal(new Set(scopes).size, scopes.length, scopes.join("\n"));
 });
 
+test("atlas flow --to tries each queue reader on its own, whichever order the readers come in", () => {
+  const file = "packages/api/src/server.ts";
+  const scope = (name) => ({ id: `${file}#${name}`, file, name, start: 1, end: 6, kind: "function", fn: true });
+  const call = (from, to) => ({ scope: `${file}#${from}`, file, line: 2, end: 2, text: `${to}()`, via: "call", to: `${file}#${to}` });
+  const sql = (from, op) => ({ scope: `${file}#${from}`, file, line: 3, end: 3, text: "db.query()", via: "sql", system: "postgres", op, from: "jobs", writes: op === "insert" ? ["jobs"] : [], reads: op === "insert" ? [] : ["jobs"] });
+  const entry = (name) => ({ kind: "worker", label: name, file, line: 1, end: 6, unit: `${file}#${name}` });
+  const readers = { deep: [sql("deepWorker", "select"), call("deepWorker", "middle"), call("middle", "shared")], near: [sql("nearWorker", "select"), call("nearWorker", "shared")] };
+  const facts = (order) => JSON.stringify({
+    scopes: Object.fromEntries(["enqueue", "deepWorker", "nearWorker", "middle", "shared", "target"].map((n) => [`${file}#${n}`, scope(n)])),
+    sites: [sql("enqueue", "insert"), ...order.flatMap((r) => readers[r]), call("shared", "target")],
+    impls: {}, ifaceImpls: {},
+    entries: [{ ...entry("enqueue"), kind: "http" }, ...order.map((r) => entry(`${r}Worker`))],
+  });
+  const analyzed = f.read("facts/calls.json");
+  for (const order of [["deep", "near"], ["near", "deep"]]) {
+    f.write("facts/calls.json", facts(order));
+    const r = f.atlas("flow", "enqueue", "--to", "target", "--depth", "2", "--json");
+    assert.equal(r.code, 0, `${order}: ${r.out}`);
+  }
+  const none = f.atlas("flow", "enqueue", "--to", "target", "--depth", "1", "--json");
+  assert.equal(none.code, 1, none.out);
+  assert.match(none.out, /no traced path from enqueue reaches target/);
+  f.write("facts/calls.json", analyzed);
+});
+
 test("the component views analyze writes stay within the view budget for a densely coupled container", () => {
   const mods = [0, 1, 2, 3, 4, 5, 6, 7];
   for (const i of mods) for (const file of ["a", "b"]) {

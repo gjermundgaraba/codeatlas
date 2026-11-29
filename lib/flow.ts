@@ -96,7 +96,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   }
   const throughVia = (n: TraceNode) => { for (let p: TraceNode | undefined = n; p; p = p.parent) if (viaScopes.has(p.scope)) return true; return false; };
 
-  const visited = new Set<string>();
+  let visited = new Set<string>();
   let budget = 0;
   const isHit = (scopeId: string) => !!target && (target.scopes.has(scopeId) || enclosing(scopeId).some((x) => target.scopes.has(x)));
   const visit = (scopeId: string, via: Via | undefined, depth: number, range?: Span): TraceNode => {
@@ -169,31 +169,33 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const hops: Start[] = [start, ...(opts.then ?? "").split(",").map((x) => x.trim()).filter(Boolean).map((x) => ({ ...resolveStart(calls, x), named: x }))];
   hops.forEach((h, hi) => {
   const isLast = hi === hops.length - 1;
-  visited.clear();
+  const toTarget = isLast && !!target;
+  visited = new Set();
   const root = trace(h.scope, hi ? { kind: "then", entry: h.entry, named: h.named } : { kind: "entry", entry: h.entry }, h.range, h.entry);
   annotateQueues(root);
   const first = segments.length;
   segments.push(root);
-  const guided = viaScopes.size > 0 && !(isLast && target);
+  const guided = viaScopes.size > 0 && !toTarget;
   const perHop = (opts.cross ?? "").split(",");
   const given = perHop.length > 1 ? perHop[hi] : isLast ? perHop[0] : "";
   const crossings = given !== "" && given !== undefined ? +given : isLast ? (target || guided ? 4 : hops.length > 1 ? 0 : 2) : 0;
   for (let i = 0; !opts.noCross && i < crossings; i++) {
     const seg = segments.at(-1)!;
-    if (isLast && target && reached(seg)) break;
+    if (toTarget && reached(seg)) break;
     const queues: { n: TraceNode; st: Stop }[] = [];
     walkNodes(seg, (n) => { for (const st of n.stops) if (st.kind === "queue" && !crossed.has(st.table!)) queues.push({ n, st }); });
     queues.sort((a, b) => +throughVia(b.n) - +throughVia(a.n));
-    const tries = queues.flatMap((q) => q.st.readers!.filter((r) => !guided || leadsToVia.has(r.e.unit)).map((r) => ({ q, r }))).slice(0, isLast && target ? 8 : 1);
-    let pick: { q: (typeof queues)[number]; tr: TraceNode; snapshot: Set<string> } | null = null;
+    const tries = queues.flatMap((q) => q.st.readers!.filter((r) => !guided || leadsToVia.has(r.e.unit)).map((r) => ({ q, r }))).slice(0, toTarget ? 8 : 1);
+    const before = visited;
+    let pick: { q: (typeof queues)[number]; tr: TraceNode; visited: Set<string> } | null = null;
     for (const { q, r } of tries) {
-      const snapshot = new Set(visited);
+      visited = new Set(before);
       const tr = trace(r.e.unit, { kind: "queue", table: q.st.table, entry: r.e, site: q.st.site, readAt: r.at, others: q.st.readers!.filter((x) => x !== r).map((x) => `${x.e.kind} ${x.e.label}`) }, [r.e.line, r.e.end!], r.e);
-      const want = isLast && target;
-      if (!want || reached(tr) || !pick) { pick = { q, tr, snapshot }; if (!want || reached(tr)) break; }
-      else { visited.clear(); for (const v of snapshot) visited.add(v); }
+      if (!pick || reached(tr)) pick = { q, tr, visited };
+      if (reached(tr)) break;
     }
     if (!pick) break;
+    visited = pick.visited;
     crossed.add(pick.q.st.table!);
     pick.q.n.crossed = true;
     annotateQueues(pick.tr);
