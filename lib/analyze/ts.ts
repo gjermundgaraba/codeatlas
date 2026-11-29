@@ -38,7 +38,8 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
   }
   const names = Object.keys(pkgDirs).sort((a, b) => b.length - a.length);
   function exportOf(ex: any, key: string): string | undefined {
-    let v = typeof ex === "string" ? (key === "." ? ex : undefined) : ex?.[key];
+    const onlyRoot = typeof ex === "string" || !Object.keys(ex ?? {}).some((k) => k.startsWith("."));
+    let v = onlyRoot ? (key === "." ? ex : undefined) : ex[key];
     while (v && typeof v === "object") v = v.import ?? v.default ?? v.types ?? v.node ?? Object.values(v)[0];
     return typeof v === "string" ? v : undefined;
   }

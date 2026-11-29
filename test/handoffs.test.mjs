@@ -209,3 +209,16 @@ forbid: path:packages/store -> path:packages/api
   assert.match(f.read("build/site/invariants.html"), /<p>Reason:[^\n]*<span class="badge confirmed"[^>]*Store boundary audit/);
   assert.match(f.read("build/site/fenced.html"), /The store keeps the orders\.[^\n]*<span class="badge confirmed"[^>]*Page fence audit/);
 });
+
+test("a workspace package's root conditional export resolves to its tracked entry without node_modules", () => {
+  const w = (p, t) => { fs.mkdirSync(path.dirname(path.join(f.repo, p)), { recursive: true }); fs.writeFileSync(path.join(f.repo, p), t); };
+  w("packages/store/package.json", JSON.stringify({ name: "@shop/store", type: "module", exports: { import: "./src/orders.ts" } }));
+  w("packages/gone/package.json", JSON.stringify({ name: "@shop/gone", type: "module", exports: { import: "./src/missing.ts" } }));
+  w("packages/api/src/checkout.ts", 'import { saveOrder } from "@shop/store";\nimport "@shop/gone";\nexport const checkout = saveOrder;\n');
+  f.git("add", ".");
+  f.git("commit", "-qm", "conditional exports");
+  const a = f.atlas("analyze");
+  assert.equal(a.code, 0, a.out);
+  const imports = JSON.parse(f.read("facts/files.json"))["packages/api/src/checkout.ts"].imports.map((i) => [i.spec, i.file ?? "unresolved"]);
+  assert.deepEqual(imports, [["@shop/store", "packages/store/src/orders.ts"], ["@shop/gone", "unresolved"]]);
+});
