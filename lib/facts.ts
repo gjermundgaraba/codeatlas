@@ -37,7 +37,9 @@ export const providers = (s: Service) => [...s.providedBy, ...s.providedInline];
 export interface Service { id: string; name: string; key?: string; file: string; start: number; end: number; style: string; providedBy: string[]; providedInline: string[]; usedBy: string[] }
 export interface Layer { id: string; name: string; file: string; start: number; end: number; provides: string[]; requires: string[]; composes: string[]; kinds: string[] }
 export interface External { name: string; module: string; requiredBy: string[] }
-export interface Entry { kind: string; label: string; file: string; line: number; unit: string; method?: string; path?: string; end?: number }
+export interface Entry { kind: string; label: string; file: string; line: number; unit: string; method?: string; path?: string }
+/** An entry point in facts/calls.json, with the last line of its call */
+export interface CallEntry extends Entry { end: number }
 export interface Use { from: string; to: string; count: number; file: string; line: number }
 /** facts/units.json */
 export interface Units { framework: string; services: Service[]; layers: Layer[]; externals: External[]; uses: Use[] }
@@ -52,7 +54,7 @@ export interface Site {
   op?: string; from?: string; writes?: string[]; reads?: string[]; keyword?: string; ordered?: true;
 }
 /** facts/calls.json */
-export interface Calls { scopes: Record<string, Scope>; sites: Site[]; impls: Record<string, Record<string, string[]>>; ifaceImpls: Record<string, Record<string, string[]>>; entries: Entry[] }
+export interface Calls { scopes: Record<string, Scope>; sites: Site[]; impls: Record<string, Record<string, string[]>>; ifaceImpls: Record<string, Record<string, string[]>>; entries: CallEntry[] }
 
 export interface ModuleRecord { package: string; files: number; testFiles: number; loc: number; langs: Record<string, number>; inbound: number; outbound: number }
 /** facts/modules.json */
