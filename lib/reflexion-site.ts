@@ -12,7 +12,7 @@ export function reflexionPage(atlas: Atlas, { shell, write, evidencePayload }: {
   const ev: Record<string, any> = {};
   const short = (id: string) => id.replace(/^system\./, "");
   const chip = (i: ReflexionRow["items"][number]) => {
-    const k = evidencePayload(ev, i.file, i.line, i.line, esc(i.detail));
+    const k = evidencePayload(ev, i.file, i.line, i.line, i.detail);
     return `<li><a class="cite" tabindex="0" href="${esc(ev[k].gh)}" data-k="${esc(k)}">${esc(path.posix.basename(i.file))}#L${i.line}</a> <span class="rx-kind">${esc(KIND_LABEL[i.kind] ?? i.kind)}</span> ${esc(i.detail)}${i.target ? ` <span class="ui-muted">→ ${esc(i.target)}${i.targetLine ? `:${i.targetLine}` : ""}</span>` : ""}</li>`;
   };
   const rowHtml = (row: ReflexionRow, n: number) => {

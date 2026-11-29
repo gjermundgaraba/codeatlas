@@ -36,7 +36,7 @@ export async function fillEvidence(root, atlas) {
 		const text = await source(a.dataset.f)
 		if (text == null) return
 		const s = +a.dataset.s, t = +a.dataset.t
-		const lines = text.split('\n').slice(s - 1, t).map(esc)
+		const lines = text.split('\n').slice(s - 1, t)
 		EV[k] = { path: a.dataset.f, start: s, end: s + lines.length - 1, lines, cut: 0, gh: a.href, claims: [], sha: '', hl: a.dataset.h ? +a.dataset.h : undefined }
 	}))
 }

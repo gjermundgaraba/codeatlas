@@ -53,7 +53,6 @@ test("pages draw diagrams and model views inline instead of linking them", () =>
   const html = f.read("build/site/orders.html");
   assert.match(html, /<figure class="diagram">/);
   assert.match(html, /<likec4-view view-id="containers"/);
-  assert.match(html, /assets\/diagram\.js/);
   assert.match(html, /assets\/likec4-views\.js/);
   assert.doesNotMatch(html, /class="card"/);
   assert.ok(fs.existsSync(path.join(f.dir, "build/site/assets/likec4-views.js")));

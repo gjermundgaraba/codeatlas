@@ -1,11 +1,12 @@
 // The page for one `atlas diff` result (facts/changes/<id>.json): the architecture delta drawn as a
-// diagram (site/assets/diagram.js), the blast radius, the risks, and the files in review order with
+// diagram (drawn by the site script), the blast radius, the risks, and the files in review order with
 // their hunks. `changePage` returns the body and its citation payload; the site wraps it in its shell,
 // and `standalonePage` inlines the assets into one file for CI artifacts and PR links.
 import fs from "node:fs";
 import path from "node:path";
 import { CITE_RE, GRAPH_BUDGET, ROOT, esc, linker, readJSON, revReader, type Atlas, type CitedMap } from "./util.ts";
 import type { Change } from "./diff.ts";
+import { siteScript } from "./site-script.ts";
 
 type Rev = "base" | "head";
 interface Story { intent?: string; callouts?: { text: string }[]; chapters?: { title: string; text?: string; files?: string[] }[] }
@@ -20,7 +21,7 @@ export function changePage(atlas: Atlas, r: Change) {
     const k = `${rev}:${p}#L${a}-L${b}`;
     if (!ev[k]) {
       const L = (at[rev](p) ?? []).slice(a - 1, b);
-      ev[k] = { path: `${p} (${rev === "base" ? r.base.slice(0, 7) : r.head.slice(0, 7)})`, start: a, end: b, lines: L.map(esc), cut: 0, gh: links[rev].file(p, a, b), claims: [], sha: "" };
+      ev[k] = { path: `${p} (${rev === "base" ? r.base.slice(0, 7) : r.head.slice(0, 7)})`, start: a, end: b, lines: L, cut: 0, gh: links[rev].file(p, a, b), claims: [], sha: "" };
     }
     return k;
   };
@@ -110,6 +111,6 @@ export function standalonePage(atlas: Atlas, r: Change) {
   const asset = (f: string) => fs.readFileSync(path.join(ROOT, "site/assets", f), "utf8").replace(/<\/script/gi, "<\\/script");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(r.subject)} · ${esc(atlas.config.name)}</title>
 <style>${asset("kit.css")}\n${asset("site.css")}\n${CHANGE_CSS}\nmain.solo { max-width: 1000px; margin: 0 auto; padding: 24px 20px 48px; }</style></head>
-<body><main class="solo">${body}</main><div id="pop" role="dialog" aria-label="Cited lines"></div>
-<script type="application/json" id="ev">${JSON.stringify(ev).replace(/</g, "\\u003c")}</script><script>${asset("kit.js")}</script><script>${asset("site.js")}</script><script>${asset("diagram.js")}</script></body></html>`;
+<body><main class="solo">${body}</main>
+<script type="application/json" id="ev">${JSON.stringify(ev).replace(/</g, "\\u003c")}</script><script>${asset("kit.js")}</script><script>${siteScript().replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
 }

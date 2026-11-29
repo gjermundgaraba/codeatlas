@@ -29,6 +29,7 @@ import { invariantsPage } from "./rules.ts";
 import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
 import { CHANGE_CSS, changePage } from "./diff-site.ts";
+import { siteScript } from "./site-script.ts";
 
 const MAX_LINES = 160;
 const MIN_VIEW_SCALE = 0.5;
@@ -49,6 +50,7 @@ export function buildSite(atlas: Atlas, { model = true } = {}) {
   fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(path.join(out, "assets"), { recursive: true });
   for (const f of fs.readdirSync(path.join(ROOT, "site/assets"))) fs.copyFileSync(path.join(ROOT, "site/assets", f), path.join(out, "assets", f));
+  fs.writeFileSync(path.join(out, "assets", "site.js"), siteScript());
 
   const head = fs.readFileSync(atlas.facts("head.txt"), "utf8").trim();
   const short = head.slice(0, 8);
@@ -124,10 +126,10 @@ export function buildSite(atlas: Atlas, { model = true } = {}) {
     const navHtml = groups.map((g) => `<div class="group">${esc(g)}</div>` + nav.filter((n) => n.group === g).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title)).map((n) => `<a href="${up}${n.href}"${n.href === current ? ' aria-current="page"' : ""}>${esc(n.title)}</a>`).join("")).join("");
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} · ${esc(atlas.config.name)} atlas</title><link rel="stylesheet" href="${up}assets/kit.css"><link rel="stylesheet" href="${up}assets/site.css"></head>
-<body><button class="ui-btn outline sm menu-toggle">Menu</button><div class="shell"><nav class="side" aria-label="Atlas"><div class="brand">${esc(atlas.config.name)} atlas</div><div class="meta">${short}${atlas.config.repoUrl ? ` · <a href="${esc(link.commit(head))}">commit</a>` : ""}</div>${navHtml}
-<div class="theme">Theme <button data-t="">system</button><button data-t="light">light</button><button data-t="dark">dark</button></div></nav>
-<main>${body}</main></div><div id="pop" role="dialog" aria-label="Cited lines"></div>
-<script type="application/json" id="ev">${JSON.stringify(ev).replace(/</g, "\\u003c")}</script><script src="${up}assets/kit.js"></script><script src="${up}assets/site.js"></script>${body.includes("<likec4-view") ? `<script src="${up}assets/likec4-views.js"></script>` : ""}${body.includes('<figure class="diagram">') ? `<script src="${up}assets/diagram.js"></script>` : ""}</body></html>`;
+<body><div data-mount="menu"></div><div class="shell"><nav class="side" aria-label="Atlas"><div class="brand">${esc(atlas.config.name)} atlas</div><div class="meta">${short}${atlas.config.repoUrl ? ` · <a href="${esc(link.commit(head))}">commit</a>` : ""}</div>${navHtml}
+<div class="theme" data-mount="theme"></div></nav>
+<main>${body}</main></div>
+<script type="application/json" id="ev">${JSON.stringify(ev).replace(/</g, "\\u003c")}</script><script src="${up}assets/kit.js"></script><script src="${up}assets/site.js"></script>${body.includes("<likec4-view") ? `<script src="${up}assets/likec4-views.js"></script>` : ""}</body></html>`;
   };
   const write = (rel: string, html: string) => { const f = path.join(out, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, html); };
 
@@ -136,7 +138,7 @@ export function buildSite(atlas: Atlas, { model = true } = {}) {
     const k = `${p}#L${a}-L${b}`;
     if (!ev[k]) {
       const L = (lines(p) ?? []).slice(a - 1, b);
-      ev[k] = { path: p, start: a, end: b, lines: L.slice(0, MAX_LINES).map(esc), cut: Math.max(0, L.length - MAX_LINES), gh: link.file(p, a, b), claims: [], sha: "" };
+      ev[k] = { path: p, start: a, end: b, lines: L.slice(0, MAX_LINES), cut: Math.max(0, L.length - MAX_LINES), gh: link.file(p, a, b), claims: [], sha: "" };
     }
     if (claimText && ev[k].claims.length < 3 && !ev[k].claims.includes(claimText)) ev[k].claims.push(claimText);
     return k;
@@ -146,7 +148,7 @@ export function buildSite(atlas: Atlas, { model = true } = {}) {
     const p = m[1]!.trim(), a = +m[2]!, b = +(m[3] ?? m[2]!);
     const text = (claim?.claim ?? "").replace(/`|\*\*/g, "").replace(/\[\[([^\]]+)\]\]/g, (_, x: string) => bySlug.get(x)?.title ?? x);
     const short = text.length > 280 ? text.slice(0, 260).replace(/\s+\S*$/, "") + " …" : text;
-    const k = evidencePayload(ev, p, a, b, short ? esc(short) : "");
+    const k = evidencePayload(ev, p, a, b, short);
     const e = claim && claim.evidence?.find?.((x) => x.path === p && "start" in x && x.start === a && x.end === b);
     if (e && "sha256" in e && e.sha256) ev[k].sha = e.sha256;
     return `<a class="cite${cls}" tabindex="0" href="${esc(ev[k].gh)}" data-k="${esc(k)}">${esc(path.posix.basename(p))}#L${a}${b !== a ? `-L${b}` : ""}</a>`;
@@ -167,11 +169,11 @@ export function buildSite(atlas: Atlas, { model = true } = {}) {
     if (kind === "query") return explore.embed(arg, caption, up, (p, a, b) => { const k = evidencePayload(ev, p, a, b, ""); return [k, ev[k]]; });
     return `<p class="marker">unknown embed ${esc(kind)}:${esc(arg)}</p>`;
   };
-  // A checked diagram: the spec goes into the page and assets/diagram.js draws it; every node and edge
+  // A checked diagram: the spec goes into the page and the site script draws it; every node and edge
   // with evidence opens the cited lines in the popover, like a citation.
   const diagramFigure = (dg: ReturnType<typeof parseDiagram>, caption: string, ev: CitedMap) => {
     const d = dg.spec;
-    const k = (x: { evidence?: string; label?: string }) => { const m = String(x.evidence ?? "").match(/^(.+?)#L(\d+)(?:-L(\d+))?$/); return m ? evidencePayload(ev, m[1], +m[2], +(m[3] ?? m[2]), esc(x.label ?? "")) : undefined; };
+    const k = (x: { evidence?: string; label?: string }) => { const m = String(x.evidence ?? "").match(/^(.+?)#L(\d+)(?:-L(\d+))?$/); return m ? evidencePayload(ev, m[1], +m[2], +(m[3] ?? m[2]), x.label ?? "") : undefined; };
     const data = { title: d.title, kind: d.kind, nodes: d.nodes.map((n: any) => ({ id: n.id, label: n.label, sub: n.sub, highlight: !!n.highlight, k: k(n) })), edges: d.edges.map((e: any) => ({ from: e.from, to: e.to, label: e.label, highlight: !!e.highlight, dashed: !!e.dashed, k: k(e) })) };
     return `<figure class="diagram"><p class="dg-title">${esc(d.title)}</p><script type="application/json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script><figcaption class="ui-caption">${esc(String(caption || d.caption || "").replace(/([^.])$/, "$1."))}${caption || d.caption ? " " : ""}Select an arrow or box for the code behind it.</figcaption></figure>`;
   };
@@ -225,7 +227,7 @@ export function buildSite(atlas: Atlas, { model = true } = {}) {
     const { html, ev } = renderMarkdown(p.body, rel, p.slug);
     const own = claims.filter((c) => c.page === p.slug);
     const audited = own.filter((c) => c.audit);
-    const meta = `<div class="pagemeta"><span>${own.length} claims</span>${audited.length ? `<span>${audited.length} audited: ${["confirmed", "partial", "wrong", "unsupported"].map((v) => `${audited.filter((c) => c.audit!.verdict === v).length} ${v}`).join(", ")}</span><label><input type="checkbox" id="toggle-badges" checked> show verdicts</label>` : ""}${refresh ? `<span>${refresh.stale.filter((s: Claim) => s.page === p.slug).length} stale at ${refresh.to.slice(0, 8)}</span>` : ""}<span>commit ${short}</span></div>`;
+    const meta = `<div class="pagemeta"><span>${own.length} claims</span>${audited.length ? `<span>${audited.length} audited: ${["confirmed", "partial", "wrong", "unsupported"].map((v) => `${audited.filter((c) => c.audit!.verdict === v).length} ${v}`).join(", ")}</span><span data-mount="badges"></span>` : ""}${refresh ? `<span>${refresh.stale.filter((s: Claim) => s.page === p.slug).length} stale at ${refresh.to.slice(0, 8)}</span>` : ""}<span>commit ${short}</span></div>`;
     write(rel, shell(rel, rel, p.title, `<article class="prose">${own.length ? meta : ""}${html}</article>`, ev));
   }
 
@@ -319,7 +321,7 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
     }).join("");
     const body = `<article class="prose" style="max-width:none"><h1>All claims and verdicts</h1>
 <div class="stats"><div class="stat"><div class="v">${claims.length}</div><div class="l">grounded claims</div></div>${["confirmed", "partial", "wrong", "unsupported"].map((v) => `<div class="stat"><div class="v">${verdicts[v] ?? 0}</div><div class="l">audited ${v}</div></div>`).join("")}${refresh ? `<div class="stat"><div class="v">${refresh.stale.length}</div><div class="l">stale at ${refresh.to.slice(0, 8)}</div></div>` : ""}</div>
-<div class="filter"><input type="search" placeholder="Filter claims" data-filter="claims-table" aria-label="Filter claims"></div>
+<div class="filter" data-mount="filter" data-table="claims-table" data-placeholder="Filter claims"></div>
 <table class="claims-table" id="claims-table"><thead><tr><th>Claim</th><th>Text</th><th>Evidence</th><th>Verdict</th></tr></thead><tbody>${rows}</tbody></table></article>`;
     write("claims.html", shell("claims.html", "claims.html", "All claims", body, ev));
   }
