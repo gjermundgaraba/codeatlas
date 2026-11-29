@@ -1,7 +1,3 @@
-// The structural questions behind `atlas query`, the site's Explore and matrix pages, and `query:` embeds.
-// Pure functions over the facts that `atlas analyze` writes; no Node APIs, so the site ships this file
-// with its types stripped (assets/query-core.mjs) and the browser answers with the same code as the CLI.
-//
 //   buildIndex(facts)          facts = { graph, units, files, fileEdges, components?, moduleOrder? }
 //   ask(ix, q, params, opts)   one answer: { q, title, summary, rows, empty, json } or { error, choices }
 //   answerText / answerHtml    render an answer for the terminal or the page
@@ -15,7 +11,6 @@
 
 import type { Entry, Graph, Layer, Service, Units } from "./facts.ts";
 
-/** The facts a question reads: the full facts/ files, or the reduced copy the site rebuilds from data/explore.json. */
 export interface IndexFile { module: string; test: boolean; loc: number; defs: { name: string; start: number }[] }
 export interface IndexEdge { from: string; to: string; weight: number; names: string[]; typeOnly?: true | undefined }
 export interface IndexFacts {
@@ -421,8 +416,8 @@ export function matrix(ix: Index, { level = "module", tests = false }: { level?:
   if (!L) throw new Error(`unknown level ${level}; use ${Object.keys(LEVELS).join(", ")}`);
   const own = L.owner(ix);
   const live = (n: Node | undefined): n is Node => !!n && (tests || !n.test);
-  const names = new Map<string, string | undefined>(); // group -> first file (for ordering)
-  for (const n of ix.nodes.values()) { if (!live(n) || n.kind === "Entry") continue; const o = own(n); if (o && !names.has(o)) names.set(o, n.file); }
+  const firstFileByGroup = new Map<string, string | undefined>();
+  for (const n of ix.nodes.values()) { if (!live(n) || n.kind === "Entry") continue; const o = own(n); if (o && !firstFileByGroup.has(o)) firstFileByGroup.set(o, n.file); }
   const cells = new Map<string, { from: string; to: string; value: number; type: number; edges: number }>();
   for (const [from, es] of ix.out) {
     const fn = ix.nodes.get(from);
@@ -441,12 +436,13 @@ export function matrix(ix: Index, { level = "module", tests = false }: { level?:
   }
   const rankOf = (g: string): [number, string] => {
     if (level === "module") return [ix.modIndex.get(g) ?? 1e6, g];
-    const f = names.get(g);
-    return [f ? (ix.modIndex.get(ix.files[f]?.module ?? "") ?? 1e6) + 0.5 : -1, g]; // externals sit below everything
+    const file = firstFileByGroup.get(g);
+    if (!file) return [-1, g];
+    return [(ix.modIndex.get(ix.files[file]?.module ?? "") ?? 1e6) + 0.5, g];
   };
   const valueDeps: Record<string, string[]> = {};
   for (const c of cells.values()) if (c.value) (valueDeps[c.from] ??= []).push(c.to);
-  const order = layerOrder([...names.keys()], valueDeps, rankOf);
+  const order = layerOrder([...firstFileByGroup.keys()], valueDeps, rankOf);
   const pos = new Map(order.map((g, i) => [g, i]));
   const comps = scc(Object.fromEntries(order.map((g) => [g, valueDeps[g] ?? []])));
   const cycleOf = new Map<number, number>();

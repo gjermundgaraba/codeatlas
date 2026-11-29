@@ -26,8 +26,8 @@ export interface AtlasConfig {
 export type Git = (...args: string[]) => string;
 export type Atlas = ReturnType<typeof loadAtlas>;
 export type Lines = (p: string) => string[] | null;
-/** The cited lines a page's popover shows, keyed by `path#La-Lb` in the page's `#ev` payload. */
 export interface Cited { path: string; start: number; end: number; lines: string[]; cut: number; gh: string; claims: string[]; sha: string }
+/** The cited lines a page's popover shows, keyed by `path#La-Lb` in the page's `#ev` payload. */
 export type CitedMap = Record<string, Cited>;
 
 export function die(msg: string): never {

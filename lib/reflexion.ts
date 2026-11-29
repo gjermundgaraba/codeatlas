@@ -70,7 +70,7 @@ export function reflexion(atlas: Atlas, model: any) {
   const checkable = (e: string) => bound.has(e) || [...code].some((k) => covers(e, k));
 
   // --- Actual dependencies -------------------------------------------------------------------------
-  const deps = new Map<string, { from: string; to: string; items: Item[] }>(); // "a\tb" -> { from, to, items: [] }
+  const deps = new Map<string, { from: string; to: string; items: Item[] }>();
   const add = (a: string | null, b: string | null, item: Item) => {
     if (!a || !b || a === b) return;
     const k = `${a}\t${b}`;

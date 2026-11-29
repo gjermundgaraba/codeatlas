@@ -84,8 +84,8 @@ export function flow(atlas: Atlas, entryArg: string, opts: Opts = {}) {
     return found;
   };
 
-  const registersOn = new Map<string, Site[]>(); // client binding -> sites that hand it in-repo handlers
-  for (const s of sites) if (s.via === "register" && s.bind) (registersOn.get(s.bind) ?? registersOn.set(s.bind, []).get(s.bind)!).push(s);
+  const registrationsByBinding = new Map<string, Site[]>();
+  for (const s of sites) if (s.via === "register" && s.bind) (registrationsByBinding.get(s.bind) ?? registrationsByBinding.set(s.bind, []).get(s.bind)!).push(s);
   // --- What the user named -------------------------------------------------------------------------
   const start = resolveStart(calls, entryArg);
   const target = opts.to ? resolveTarget(calls, units, opts.to as string) : null;
@@ -94,7 +94,7 @@ export function flow(atlas: Atlas, entryArg: string, opts: Opts = {}) {
   // Where a site can go next, and which scopes can reach a --via declaration (reverse calls, enclosing scopes).
   const followTargets = (s: Site): string[] => s.via === "call" ? [s.to!] : s.via === "service" ? impls[s.service!]?.[s.member!] ?? []
     : s.via === "dynamic" ? calls.ifaceImpls?.[s.ifaceKey!]?.[s.member!] ?? []
-    : s.via === "external" && s.bind ? (registersOn.get(s.bind) ?? []).flatMap((r) => r.handlers!) : [];
+    : s.via === "external" && s.bind ? (registrationsByBinding.get(s.bind) ?? []).flatMap((r) => r.handlers!) : [];
   // leadsToVia: scope -> how many --via declarations it can reach; the trace takes the call that reaches most first.
   const leadsToVia = new Map<string, number>();
   for (const v of viaScopes) {
@@ -145,7 +145,7 @@ export function flow(atlas: Atlas, entryArg: string, opts: Opts = {}) {
       else if (s.via === "external") {
         node.stops.push({ kind: s.store ? "store" : "external", system: s.system, site: s });
         // A call into a client that the code gave handlers to may come back into those handlers.
-        const regs = (s.bind && registersOn.get(s.bind)) || [];
+        const regs = (s.bind && registrationsByBinding.get(s.bind)) || [];
         const hs = [...new Set(regs.flatMap((r) => r.handlers!))].filter((h) => !enclosing(scopeId).includes(h));
         if (hs.length) {
           node.stops.push({ kind: "callback", system: s.system, site: s, note: `\`${s.text}\` hands control to ${s.system}, which calls back the handlers registered on the same client: ${regs.slice(0, 4).map((r) => `\`${r.text}\` → ${shortId(r.handlers![0]!)} (${r.file}:${r.line})`).join(", ")}${regs.length > 4 ? ", …" : ""}; which one runs depends on the input` });

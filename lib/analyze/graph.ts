@@ -66,7 +66,6 @@ export function analyzeGraph(atlas: Atlas) {
   const fileSet = new Set(Object.keys(files));
   const adapters: Record<string, Record<string, unknown>> = {};
 
-  // --- JS / TS (TypeScript compiler API, see ts.ts) ---------------------------------------------
   const jsFiles = Object.keys(files).filter((f) => files[f].lang === "typescript" || files[f].lang === "javascript");
   let tsGraph: ReturnType<typeof analyzeTs> | null = null, units: Units | null = null, calls: Calls | null = null;
   if (jsFiles.length) {

@@ -99,7 +99,7 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
   const lineOf = (sf: ts.SourceFile, pos: number) => sf.getLineAndCharacterOfPosition(pos).line + 1;
   const isExported = (n: ts.Node) => !!(ts.getCombinedModifierFlags(n as ts.Declaration) & ts.ModifierFlags.Export);
   const decls: Record<string, Decl> = {};
-  const declOfNode = new Map<ts.Node, string>(); // top-level declaration node -> decl id
+  const declOfNode = new Map<ts.Node, string>();
   const sources: [string, ts.SourceFile][] = [];
 
   for (const f of jsFiles) {

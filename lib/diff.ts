@@ -147,7 +147,7 @@ function compare(atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const link = (to: string, from: string) => { if (!users.has(to)) users.set(to, new Set()); users.get(to)!.add(from); };
   for (const r of H.graph.refs) if (r.kind !== "type") link(r.to, r.from);
   for (const e of H.edges) if (!e.typeOnly) link(e.to, e.from);
-  for (const k of Object.keys(H.graph.decls)) link(k, k.split("#")[0]!); // a file reaches what its declarations reach
+  for (const decl of Object.keys(H.graph.decls)) link(decl, decl.split("#")[0]!);
   const seeds = [...touched, ...files.filter((f) => H.files[f.path]).map((f) => f.path)];
   const seen = new Set(seeds), queue = [...seeds];
   while (queue.length) for (const u of users.get(queue.shift()!) ?? []) if (!seen.has(u)) { seen.add(u); queue.push(u); }

@@ -233,7 +233,6 @@ export function loadFacts(atlas: Atlas) {
   return { files, edges, compOf: componentResolver(atlas), units: !!units, decls: Object.keys(graph.decls).length };
 }
 
-// The file-to-component mapping `atlas analyze` wrote (lib/analyze/model.ts).
 function componentResolver(atlas: Atlas) {
   const owner: Record<string, string> = readJSON(atlas.facts("model-map.json"), {});
   return (f: string): string | null => owner[f] ?? null;

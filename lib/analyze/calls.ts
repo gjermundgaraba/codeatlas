@@ -1,5 +1,3 @@
-// Call sites for `atlas flow`, read from the TypeScript program built in ts.ts.
-//
 // facts/calls.json holds:
 //   scopes   code regions a flow can enter: top-level declarations (ids as in graph.json), class members
 //            (`path#Class.member`), local functions (`path#Outer.inner`) and object-literal members

@@ -75,7 +75,6 @@ export function generateModel(atlas: Atlas) {
     for (const n of e.names) if (n !== "*" && n !== "default") s[n] = (s[n] ?? 0) + 1;
   }
   if (!fs.existsSync(views)) fs.writeFileSync(views, starterViews(cfg.containers, comp, pairs));
-  // atlas.json model.componentsFrom "units": framework units nested in these components (units-model.ts).
   const units = cfg.componentsFrom === "units" ? unitsModel(atlas, { owner, comp, files, q, ident }) : null;
   const unitsOn = units?.children ? units : null;
   const L = [
@@ -242,8 +241,6 @@ ${containers.map((c) => containerBlock(c, inv, "    ")).join("\n")}
 `;
 }
 
-// Starter views stay inside the view budget `atlas check` enforces (VIEW_BUDGET in check.ts): a container
-// with more than VIEW_MAX components gets several views, each a group of components that import each other.
 const VIEW_MAX = 12;
 
 function starterViews(containers: Container[], comp: Record<string, Comp>, pairs: Pairs) {

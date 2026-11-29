@@ -1,5 +1,3 @@
-// Effect adapter: the units an Effect program declares, read from the TypeScript program built in ts.ts.
-//
 //   services   classes extending Context.Service / Context.Tag / Effect.Service / ServiceMap.Service
 //              (and Context.GenericTag constants)
 //   layers     every top-level declaration or static class member that builds a Layer: what it provides
@@ -119,8 +117,8 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
   };
 
   // --- Walk ----------------------------------------------------------------------------------------
-  const inline: Record<string, Set<string>> = {}; // service -> owners that provide it without a Layer constructor (provideService, Context.add)
-  const compositeCandidates = new Map<string, ts.Node>(); // owner -> Set of referenced unit ids, resolved after all layers are known
+  const inlineProvidersByService: Record<string, Set<string>> = {};
+  const compositeCallByOwner = new Map<string, ts.CallExpression>();
   for (const [f, sf] of sources) {
     if (isTest(f)) continue;
     const visit = (n: ts.Node) => {
@@ -143,8 +141,8 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
           if (/Discard$/.test(m[1])) entries.push({ kind: "process", label: `${L.name} (Layer.${m[1]})`, file: f, line: lineOf(sf, n.getStart(sf)), unit: L.id });
           if (!/Discard$/.test(m[1]) && n.arguments[0]) { const s = serviceOf(n.arguments[0]); if (s) L.provides.add(s); }
         }
-        if (/^Layer\./.test(callee) || /\.pipe$/.test(callee)) { const o = ownerOf(n); if (!compositeCandidates.has(o)) compositeCandidates.set(o, n); }
-        if (/^(Effect\.provideService|Context\.(add|make)|Layer\.succeedContext)$/.test(callee)) for (const a of n.arguments) { const s = serviceOf(a); if (s && services[s]) (inline[s] ??= new Set()).add(ownerOf(n)); }
+        if (/^Layer\./.test(callee) || /\.pipe$/.test(callee)) { const o = ownerOf(n); if (!compositeCallByOwner.has(o)) compositeCallByOwner.set(o, n); }
+        if (/^(Effect\.provideService|Context\.(add|make)|Layer\.succeedContext)$/.test(callee)) for (const a of n.arguments) { const s = serviceOf(a); if (s && services[s]) (inlineProvidersByService[s] ??= new Set()).add(ownerOf(n)); }
         const lit = n.arguments.filter((a) => ts.isStringLiteralLike(a)).map((a) => (a as ts.StringLiteralLike).text);
         if (/\.runMain$/.test(callee) || callee === "Layer.launch") entries.push({ kind: "main", label: `${callee}(${text(n.arguments[0] ?? n).slice(0, 60)})`, file: f, line: lineOf(sf, n.getStart(sf)), unit: ownerOf(n) });
         else if (ROUTE_RE.test(callee) && lit.length) {
@@ -177,8 +175,8 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
     }
     return null;
   };
-  for (const [owner, anyNode] of compositeCandidates) {
-    const top = topNode(anyNode);
+  for (const [owner, call] of compositeCallByOwner) {
+    const top = topNode(call);
     const found = new Set<string>();
     const walk = (n: ts.Node) => {
       const ownerHere = ownerOf(n);
@@ -190,7 +188,7 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
     };
     walk(top);
     if (!found.size) continue;
-    const L = layer(owner, anyNode);
+    const L = layer(owner, call);
     if (!L.kinds.size) L.kinds.add(owner.endsWith("#(top-level)") ? "program" : "composite");
     for (const r of found) L.composes.add(r);
   }
@@ -202,7 +200,7 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
   for (const u of uses.values()) (usedBy[u.to] ??= []).push(u.from);
   const arr = (s: Iterable<string>) => [...s].sort();
   return {
-    services: Object.values(services).map((s) => ({ ...s, providedBy: providedBy[s.id] ?? [], providedInline: arr(inline[s.id] ?? []), usedBy: [...new Set(usedBy[s.id] ?? [])].sort() })),
+    services: Object.values(services).map((s) => ({ ...s, providedBy: providedBy[s.id] ?? [], providedInline: arr(inlineProvidersByService[s.id] ?? []), usedBy: [...new Set(usedBy[s.id] ?? [])].sort() })),
     layers: Object.values(layers).map((L) => ({ ...L, provides: arr(L.provides), requires: arr(L.requires), composes: arr(L.composes), kinds: arr(L.kinds) })),
     externals: Object.values(externals).map((e) => ({ ...e, requiredBy: arr(e.requiredBy) })),
     entries: entries.filter((e, i) => entries.findIndex((x) => x.file === e.file && x.line === e.line) === i),

@@ -1,9 +1,3 @@
-// Question-shaped views of the facts in the site: the Explore page (pick a thing, pick a question, get
-// the answer with file:line evidence), the layered dependency matrix, and `query:` embeds that pin one
-// answer in a page. Every answer comes from query-core.ts, the same code `atlas query` runs; the site
-// ships it as assets/query-core.mjs together with the facts (data/explore.json) and the analysed
-// sources (data/src/<path>.txt, read lazily for the evidence popovers).
-//
 //   ![Who provides the outbox](query:who-provides?thing=Outbox)
 //   ![How a request reaches the database](query:path?thing=handleRequest&to=SqlClient)
 //   ![Users of billing](query:uses?thing=module:apps/api/src/billing&types=1)

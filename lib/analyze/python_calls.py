@@ -313,7 +313,6 @@ for name, target in scripts.items():
     if sid in scopes:
         entries.append({"kind": "main", "label": f"{name} (console script)", "file": f, "line": scopes[sid]["start"], "end": scopes[sid]["start"], "unit": sid})
 
-# Dynamic sites carry their candidates directly; flow.ts reads them through ifaceImpls.
 iface_impls = {}
 for s in sites:
     if s["via"] == "dynamic":

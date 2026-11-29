@@ -1,5 +1,3 @@
-// The site's reflexion page: build/reflexion.json (written by `atlas check`) as an arrow view colored by
-// class and a table with the file:line evidence behind every present arrow. See lib/reflexion.ts.
 import path from "node:path";
 import { esc, readJSON, type Atlas, type CitedMap } from "./util.ts";
 import type { Reflexion, ReflexionRow } from "./reflexion.ts";

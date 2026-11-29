@@ -283,7 +283,6 @@ ${inferred.length ? `<h2>Inferred items (no direct evidence)</h2><ul>${inferred.
     explore.write(shell, write, out);
   }
 
-  // --- Invariants (lib/rules.ts) ----------------------------------------------------------------
   if (rules) {
     const { body, ev } = invariantsPage(rules, { render: (md: string) => renderMarkdown(md, "invariants.html", "invariants"), cite: citeHtml });
     write("invariants.html", shell("invariants.html", "invariants.html", "Invariants", body, ev));

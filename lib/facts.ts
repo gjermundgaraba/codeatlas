@@ -1,5 +1,3 @@
-// The shapes of the facts files `atlas analyze` writes under facts/; every reader takes them from here.
-
 export interface Def { name: string; kind: string; start: number; end: number; exported: boolean }
 export interface Import {
   spec: string;
@@ -52,8 +50,8 @@ export interface Site {
 /** facts/calls.json */
 export interface Calls { scopes: Record<string, Scope>; sites: Site[]; impls: Record<string, Record<string, string[]>>; ifaceImpls: Record<string, Record<string, string[]>>; entries: Entry[] }
 
-/** facts/modules.json */
 export interface ModuleRecord { package: string; files: number; testFiles: number; loc: number; langs: Record<string, number>; inbound: number; outbound: number }
+/** facts/modules.json */
 export type Modules = Record<string, ModuleRecord>;
 /** facts/module-edges.json */
 export interface ModuleEdge { from: string; to: string; imports: number; example: string }

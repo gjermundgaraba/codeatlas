@@ -1,7 +1,3 @@
-// `atlas query`: answers structural questions from facts/ (graph.json, units.json, files.json, edges.json),
-// for people and agents. Every answer carries file:line evidence. The questions themselves live in
-// query-core.ts, which the site also runs in the browser (Explore and matrix pages, `query:` embeds).
-//
 //   path <from> <to> [--types]   shortest chain of references from one thing to another
 //   who-provides <service>       layers that provide a service, and the composition chain up to an entry
 //   uses <thing>                 direct users: references, `yield*`s, compositions
@@ -27,7 +23,7 @@ export function loadFacts(atlas: Atlas): Required<IndexFacts> {
     units: readJSON(atlas.facts("units.json"), null),
     files,
     fileEdges: readJSON(atlas.facts("edges.json"), []),
-    components: componentsOf(atlas),
+    components: customComponentsOf(atlas),
     moduleOrder: order,
   };
 }
@@ -36,9 +32,7 @@ export function loadIndex(atlas: Atlas) {
   return { atlas, ...buildIndex(loadFacts(atlas)) };
 }
 
-// Components: the file-to-component mapping `atlas analyze` wrote (lib/analyze/model.ts). Without any
-// component rules in atlas.json the mapping is one component per module, which the module level already shows.
-function componentsOf(atlas: Atlas) {
+function customComponentsOf(atlas: Atlas) {
   if (!(atlas.config.model?.components ?? []).some((r) => r.id)) return null;
   const owner: Record<string, string> = readJSON(atlas.facts("model-map.json"), {});
   const out = Object.fromEntries(Object.entries(owner).filter(([, k]) => k.includes(".")));

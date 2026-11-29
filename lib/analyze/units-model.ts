@@ -47,9 +47,7 @@ const KNOWN: [RegExp, string][] = [
 ];
 const ENTRY_KINDS = ["main", "route", "http", "worker", "process", "background"];
 
-// The kinds and tags units mode uses, minus those the hand-owned files already declare (LikeC4 rejects a
-// second declaration). model.ts emits them in folder mode too, so views that filter on #wiring or #imports
-// stay valid when an atlas switches modes.
+// LikeC4 rejects a second declaration of an element kind or tag.
 export function unitsSpec(atlas: Atlas) {
   const handKinds = new Set<string>(), handTags = new Set<string>();
   for (const f of listFiles(atlas.content("model"), ".c4")) {
@@ -84,8 +82,8 @@ export function unitsModel(atlas: Atlas, { owner, comp, files, q, ident }: { own
   for (const s of units.services) for (const p of providersOf(s)) (byProvider[p] ??= []).push(s.id);
   for (const ss of Object.values(byProvider)) for (const s of ss.slice(1)) parent[find(s)] = find(ss[0]!);
 
-  const comps: Record<string, UnitComp> = {}; // key -> component
-  const member: Record<string, string> = {}; // decl id -> component key
+  const comps: Record<string, UnitComp> = {};
+  const member: Record<string, string> = {};
   const addMember = (c: UnitComp, d: string) => { if (d && !member[d] && graph.decls[d] && !files[graph.decls[d]!.file]?.test) { member[d] = c.key; c.decls.add(d); } };
   for (const s of units.services) {
     const root = find(s.id);
@@ -177,7 +175,7 @@ export function unitsModel(atlas: Atlas, { owner, comp, files, q, ident }: { own
     const o = cfgExt[x.name] || {};
     externals[x.name] = { ...x, ref: o.element ?? `ext${ident(x.name.split(".")[0]!).replace(/^./, (ch) => ch.toUpperCase())}`, own: !o.element, title: o.title ?? `${KNOWN.find(([re]) => re.test(x.name))?.[1] ?? x.name} (${x.name.split(".")[0]})`, users: [] };
   }
-  const rel: Record<string, Relation> = {}; // "from\tto" -> {from, to, names:Set, ev:[], count, tags}
+  const rel: Record<string, Relation> = {};
   let unattributed = 0;
   for (const u of units.uses) {
     const from = comps[member[declOf(u.from)] ?? ""];
