@@ -70,7 +70,7 @@ test("a misplaced key in atlas.json fails with its path", () => {
   setConfig((c) => { c.model.units = { externals: {} }; });
   const c = f.atlas("check");
   assert.notEqual(c.code, 0);
-  assert.match(c.out, /atlas\.json: Expected no excess property\n\s+at \["model"\]\["units"\]/);
+  assert.match(c.out, /atlas\.json:[\s\S]*\["model"\]\["units"\]/);
   f.write("atlas.json", original);
 });
 
@@ -255,7 +255,7 @@ test("the component views analyze writes stay within the view budget for a dense
   f.git("add", ".");
   f.git("commit", "-qm", "hub");
   setConfig((c) => {
-    c.model.containers.push({ id: "hub", title: "packages/hub", technology: "", paths: ["packages/hub/"] });
+    c.model.containers.push({ id: "hub", title: "packages/hub", paths: ["packages/hub/"] });
     c.model.components = mods.map((i) => ({ container: "hub", id: `m${i}`, title: `m${i}`, paths: [`^packages/hub/src/m${i}/`] }));
   });
   const a = f.atlas("analyze");

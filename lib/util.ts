@@ -8,7 +8,7 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 
 const opt = Schema.optionalKey;
 const Strings = Schema.Array(Schema.String);
-const Container = Schema.Struct({ id: Schema.String, title: Schema.String, technology: Schema.String, paths: Strings });
+const Container = Schema.Struct({ id: Schema.String, title: Schema.String, technology: opt(Schema.String), paths: Strings });
 export type Container = typeof Container.Type;
 const ComponentRule = Schema.Struct({ container: Schema.String, id: opt(Schema.String), title: opt(Schema.String), technology: opt(Schema.String), description: opt(Schema.String), paths: Strings });
 export type ComponentRule = typeof ComponentRule.Type;

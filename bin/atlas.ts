@@ -7,7 +7,7 @@ import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
-import { AtlasError, ROOT } from "../lib/util.ts";
+import { AtlasError, ROOT, type AtlasConfig } from "../lib/util.ts";
 import { loadFacts, exists, listFiles, loadAtlas, makeDirectory, readJSON, readText, run, writeJSON, writeText, type Atlas } from "../lib/io.ts";
 import { analyzeGraph, gitSignals } from "../lib/analyze/graph.ts";
 import { REFLEXION_CLASSES } from "../lib/facts.ts";
@@ -46,7 +46,7 @@ const init = Command.make("init", {
       repoUrl = m ? `https://github.com/${m[1]}` : "";
     }
     for (const d of ["facts", "content/pages", "content/walkthroughs", "content/model", "content/audits", "content/views", "content/agent-files", "content/evals", "work"]) yield* makeDirectory(path.join(out, d));
-    yield* writeJSON(path.join(out, "atlas.json"), { name: c.name ?? path.basename(target), target: path.relative(out, target) || ".", repoUrl, scope: { exclude: [] }, gitMonths: 12, reader: "a new engineer who must make a change within a week" });
+    yield* writeJSON(path.join(out, "atlas.json"), { name: c.name ?? path.basename(target), target: path.relative(out, target) || ".", repoUrl, scope: { exclude: [] }, gitMonths: 12, reader: "a new engineer who must make a change within a week" } satisfies AtlasConfig);
     yield* writeText(path.join(out, ".gitignore"), "build/\n");
     yield* writeText(path.join(out, "work", "README.md"), "Scratch space for mapper/verifier notes (findings.jsonl etc). Not rendered.\n");
     console.log(`atlas: created ${out}\nnext: cd ${path.relative(process.cwd(), out) || "."} && atlas analyze`);
