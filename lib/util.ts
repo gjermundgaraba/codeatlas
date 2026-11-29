@@ -8,7 +8,7 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 
 export interface Container { id: string; title: string; technology: string; paths: string[] }
 export interface ComponentRule { id?: string; container: string; title?: string; paths: string[] }
-export interface ReflexionBind { element: string; imports?: string[]; services?: string[] }
+export interface ReflexionBind { element: string; imports: string[] }
 export interface AtlasConfig {
   name: string;
   target: string;
