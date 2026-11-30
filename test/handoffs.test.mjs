@@ -286,6 +286,8 @@ import { WebClient } from "some-chat";
 import { modifyFields } from "some-store";
 import { makeLogger, withLogger } from "some-log";
 import { defineTask } from "some-tasks";
+import { sql } from "some-db";
+import type { Driver } from "some-driver";
 
 export class Chat extends Context.Service<Chat, {
   readonly call: <A>(run: (web: WebClient) => Promise<A>) => Effect.Effect<A>;
@@ -319,8 +321,26 @@ export const route = (command: unknown) => Command.match(command, { Send: () => 
 const select = (model: { id: string }) => model;
 export const next = (model: { id: string }) => modifyFields(select(model), { id: () => "next" });
 
-export const Reminder = defineTask({ phases: { remind: (text: string) => note(text) } });
+export const Reminder = defineTask({ phases: {
+  remind: (text: string) => note(text),
+  archive: (tasks: { create: (task: unknown) => void }, text: string) => Effect.gen(function* () {
+    yield* save(text);
+    tasks.create(Reminder);
+  }),
+  again: (text: string) => save(text),
+} });
+const save = (text: string) => sql\`INSERT INTO reminders (text) VALUES (\${text})\`;
+
+const makeBox = Effect.gen(function* () {
+  return { box: { put: (text: string) => sql\`INSERT INTO boxes (text) VALUES (\${text})\` } };
+});
+export const useBox = Effect.gen(function* () {
+  const { box } = yield* makeBox;
+  yield* box.put("x");
+});
 export const remindLater = (tasks: { create: (task: unknown) => void }) => tasks.create(Reminder);
+
+export const driver = (): Driver => ({ connect: () => note("x") });
 
 const logger = makeLogger();
 export function main() {
@@ -343,6 +363,21 @@ export function main() {
   assert.equal(later.code, 0, later.out);
   const steps = JSON.parse(later.out).steps;
   assert.deepEqual(steps.map((s) => [s.flow.scope.split("#")[1], s.boundary?.kind]).slice(0, 3), [["remindLater", undefined], ["Reminder", "callback"], ["Reminder.phases.remind", undefined]], later.out);
+  const toNotes = JSON.parse(f.atlas("flow", "remindLater", "--to", "Notes.add", "--json").out).steps;
+  const reminder = toNotes.find((s) => s.flow.scope.endsWith("#Reminder"));
+  const { scopes } = JSON.parse(f.read("facts/calls.json"));
+  for (const name of ["remind", "archive"]) {
+    const line = scopes[`packages/chat/src/chat.ts#Reminder.phases.${name}`].start;
+    assert.ok(reminder.lines.some(([a, b]) => a <= line && line <= b), `${name} ${JSON.stringify(reminder.lines)}`);
+  }
+  const archive = reminder.branches?.find((b) => b.flow.scope.endsWith("#Reminder.phases.archive"));
+  assert.ok(archive, JSON.stringify(toNotes, null, 1));
+  assert.ok(reminder.branches.some((b) => b.flow.scope.endsWith("#Reminder.phases.again")), JSON.stringify(toNotes, null, 1));
+  assert.ok(archive.flow.calls.some((c) => c.endsWith(" Reminder")), archive.flow.calls.join("\n"));
+  const box = JSON.parse(f.atlas("flow", "useBox", "--json").out).steps.map((s) => s.flow.scope.split("#")[1]);
+  assert.deepEqual(box, ["useBox", "makeBox.box.put"]);
+  const typed = JSON.parse(f.atlas("flow", "driver", "--json").out).steps.map((s) => [s.flow.scope.split("#")[1], s.boundary?.kind]);
+  assert.deepEqual(typed.slice(0, 3), [["driver", "callback"], ["driver.connect", undefined], ["note", undefined]], JSON.stringify(typed));
   const member = f.atlas("flow", "note", "--to", "Notes.add", "--json");
   assert.equal(member.code, 0, member.out);
   assert.deepEqual(JSON.parse(member.out).steps.map((s) => s.flow.scope.split("#")[1]), ["note", "Notes.layer.add"]);

@@ -132,6 +132,12 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     }
     return null;
   };
+  const returnedBy = (obj: ts.Node): ts.FunctionLikeDeclaration | null => {
+    const p = outer(obj);
+    let fn: any = ts.isReturnStatement(p) ? p.parent : ts.isArrowFunction(p) && unwrap(p.body) === obj ? p : null;
+    while (fn && !isFn(fn)) fn = fn.parent;
+    return fn;
+  };
   const implOf = (obj: ts.Node): Owner | null => {
     const p = outer(obj);
     if (ts.isCallExpression(p)) {
@@ -140,8 +146,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
       if (/^(Layer\.(succeed|sync)|Context\.(add|make)|Effect\.provideService)$/.test(c) && p.arguments[1] === obj) return service(serviceOf(p.arguments[0]));
       return contractOf(p);
     }
-    let fn: any = ts.isReturnStatement(p) ? p.parent : ts.isArrowFunction(p) && p.body === obj ? p : null;
-    while (fn && !isFn(fn)) fn = fn.parent;
+    const fn = returnedBy(obj);
     if (!fn) return null;
     let call: any = fn.parent;
     if (madeBy.has(call)) return service(madeBy.get(call)!);
@@ -161,7 +166,14 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     if (imp) return imp.external ? arg : null;
     return !symbolTarget(s) && !s?.declarations?.length ? arg : null;
   };
-  const defined = new Map<ts.Node, { system: string; handlers: string[] }>();
+  const defined = new Map<ts.Node, { system: string; handlers: string[]; text: string }>();
+  const libraryTyped = (obj: ts.Node) => {
+    const p = outer(obj);
+    const t = ts.isVariableDeclaration(p) ? p.type : returnedBy(obj)?.type;
+    const name = t && ts.isTypeReferenceNode(t) && ts.isIdentifier(t.typeName) ? t.typeName : null;
+    const system = name && libraryImport(sym(name));
+    return system ? { system, name: name.text } : null;
+  };
   const ifaceImpls: Record<string, Record<string, string[]>> = {};
   const objectMembers: { obj: ts.ObjectLiteralExpression; member: string; scope: string }[] = [];
   const ifaceKey = (d: ts.InterfaceDeclaration | ts.TypeAliasDeclaration) => { const f = rel(d.getSourceFile().fileName); return ctx.fileSet.has(f) && d.name ? `${f}#${d.name.text}` : null; };
@@ -238,11 +250,13 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
         const owner = implOf(n.parent);
         const svc = owner?.kind === "service" ? owner.id : null;
         const arg = svc ? null : libraryArg(n.parent);
-        const system = arg?.first && (ts.isMethodDeclaration(n) || isFn(unwrap(n.initializer))) && libraryCall(arg.call) ? libraryImport(sym(rootOf(arg.call.expression))) : null;
-        const handedTo = system ? arg!.call : null;
+        const fnMember = ts.isMethodDeclaration(n) || isFn(unwrap(n.initializer));
+        const typed = fnMember && !owner && !arg ? libraryTyped(n.parent) : null;
+        const system = typed?.system ?? (arg?.first && fnMember && libraryCall(arg.call) ? libraryImport(sym(rootOf(arg.call.expression))) : null);
+        const handedTo = typed ? n.parent : system ? arg!.call : null;
         const lib = !!arg && !handedTo;
         here = addScope(n, nameOf(n.name)!, parent, "member", lib ? { inline: true } : { callable: true, implements: svc ?? undefined });
-        if (handedTo) (defined.get(handedTo) ?? defined.set(handedTo, { system: system!, handlers: [] }).get(handedTo)!).handlers.push(here!);
+        if (handedTo) (defined.get(handedTo) ?? defined.set(handedTo, { system: system!, handlers: [], text: typed?.name ?? text(unwrap(arg!.call.expression)) }).get(handedTo)!).handlers.push(here!);
         if (svc) ((impls[svc] ??= {})[nameOf(n.name)!] ??= []).push(here!);
         else if (owner) ((ifaceImpls[owner.id] ??= {})[nameOf(n.name)!] ??= []).push(here!);
         else if (!lib) objectMembers.push({ obj: n.parent, member: nameOf(n.name)!, scope: here! });
@@ -316,6 +330,11 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
         if (r && ts.isIdentifier(r) && r !== id) { const rb = bindingOf(r); if (rb?.kind === "client" || rb?.kind === "service") b = rb; }
       }
       if (!b && d.type) b = typeBinding(d.type);
+    } else if (ts.isBindingElement(d) && ts.isObjectBindingPattern(d.parent) && ts.isVariableDeclaration(d.parent.parent) && d.parent.parent.initializer) {
+      const init = unwrap(d.parent.parent.initializer);
+      const maker = ts.isYieldExpression(init) && init.asteriskToken && init.expression && ts.isIdentifier(unwrap(init.expression)) ? scopeTarget(unwrap(init.expression)) : null;
+      const made = maker && `${maker}.${nameOf(d.propertyName ?? d.name)}`;
+      if (made && scopes[made]) b = { kind: "made", made };
     } else if (ts.isParameter(d)) b = typeBinding(d.type ?? contextualType(d));
     else if (ts.isPropertyDeclaration(d) && d.type) b = typeBinding(d.type);
     bindCache.set(d, b);
@@ -440,7 +459,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
           ((ifaceImpls[contract] ??= {})[FUNCTION_PARAMETER_MEMBER] ??= []).push(scope!);
         const callee = unwrap(n.expression);
         const definition = defined.get(n);
-        if (definition) add(callee, owner, scopeNode, { via: "define", ...definition, text: text(callee) });
+        if (definition) add(callee, owner, scopeNode, { via: "define", ...definition });
         const tcall = ts.isIdentifier(callee) ? declTarget(callee) : ts.isPropertyAccessExpression(callee) ? declTarget(callee.name) : null;
         if (tcall) (n.arguments ?? []).forEach((a: any, i: number) => {
           a = unwrap(a);
@@ -482,6 +501,8 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
               : { via: "external", system: b.client, bind: b.key, store: (b.kind === "client" && b.store) || isStoreName(b.client) || undefined, text: chain });
           }
         }
+      } else if (ts.isObjectLiteralExpression(n) && defined.has(n)) {
+        add(n, owner, scopeNode, { via: "define", ...defined.get(n)! });
       } else if (ts.isTaggedTemplateExpression(n)) {
         const r = rootOf(n.tag);
         const b = r && ts.isIdentifier(r) ? bindingOf(r) : null;
@@ -493,7 +514,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
         else if (b?.kind === "client" && !DATA_METHOD.test(n.name.text) && (ts.isCallExpression(n.parent) && n.parent.arguments.includes(n))) add(n, owner, scopeNode, { via: "external", system: b.client, bind: b.key, store: b.store || isStoreName(b.client) || undefined, text: n.getText() });
       } else if (ts.isIdentifier(n) && n.parent && !(ts.isCallExpression(n.parent) && n.parent.expression === n) && !(ts.isNewExpression(n.parent) && n.parent.expression === n) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) && !("name" in n.parent && n.parent.name === n) && !ts.isPropertyAssignment(n.parent)) {
         const t = scopeTarget(n);
-        if (t && t !== owner && !scopes[owner]?.id?.startsWith(t + ".")) add(n, owner, scopeNode, { via: "call", to: t, ref: true, text: n.text });
+        if (t && t !== owner) add(n, owner, scopeNode, { via: "call", to: t, ref: true, text: n.text });
       }
       if (!call) ts.forEachChild(n, (c: ts.Node) => visit(c, scope, scopeNode));
     };
