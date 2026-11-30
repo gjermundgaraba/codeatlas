@@ -36,14 +36,14 @@ Citations are `⟦path#La-Lb⟧` against the target, exactly as on every other a
 A rule block has one rule line and optional options:
 
 - `forbid: <A> -> <B>`: nothing matching A depends on anything matching B.
-- `only: <A> -> <B>`: only A (and B itself) may depend on B. Use it for "only the adapters touch the SDK".
+- `only: <A> -> <B>`: only A (and B itself) may depend on B. Use it for "only the adapters touch the SDK". It examines only edges into B from outside B, so it cannot say what B's own files do: "only `main.ts` wires layers in `src/`" is `forbid: path:src/**, !path:src/main.ts -> unit:*; edges: wires`.
 - `independent: <A>, <B>, …`: none of them depends on another, for sibling features.
 - `acyclic: <scope>` with `level: file | module | component | package`: no dependency cycle inside the scope at that granularity (default: file).
 - `edges: …`: which facts count. `all` (default for every rule but acyclic), `runtime` (everything except type-only imports and type references; default for acyclic), `imports`, `refs`, `units`, `types`, or single kinds: `import`, `import-type`, `package`, `package-type`, `ref`, `ref-type`, `needs` (code that `yield*`s an Effect service or external), `wires` (a layer that composes another), `provides` (a layer that provides a service). Use `runtime` when the reason is about what runs or ships (a bundle, a process), and `all` when it is about who may know about whom.
 - `tests: include`: also check edges from test files, which are exempt by default.
-- `except: <from> -> <to>: <reason>`: a known violation. Each side is a selector list like the rule's own sides (below), matched against the violating edge's two ends. For acyclic rules, each side is a glob over the keys at the rule's `level`, naming one edge of the cycle (`module-a -> module-b`), and the exception removes it.
+- `except: <from> -> <to>: <reason>`: a known violation. Each side is a selector list like the rule's own sides (below), matched against the violating edge's two ends; `*` matches any end, as in `except: src/main.ts -> *: the composition root`. One `except:` line is one known exception however many file pairs it excuses. For acyclic rules, each side is instead one glob over the keys at the rule's `level`, naming one edge of the cycle (`module-a -> module-b`), and the exception removes it.
 
-A side (A, B, scope) is a comma list of selectors; `!` before one excludes it:
+A side (A, B, scope) is a comma list of selectors; `!` before one excludes it, and a bare `*` is anything:
 
 - `path:<glob>`: files; `**` and `*` work, and a bare directory matches everything under it. A value with `/` or `*` and no prefix is a path.
 - `module:<name>`: a module from `facts/modules.json`.

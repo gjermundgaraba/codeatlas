@@ -4,22 +4,24 @@ import { cycles, scc, shortestCycle } from "./digraph.ts";
 import { EDGES, EDGE_RANK, declName, depEdges, packageEdges, typeOnly, type Edge, type EdgeKind, type Endpoint } from "./edges.ts";
 import type { Facts } from "./io.ts";
 
-interface Selector { raw: string; neg: boolean; kind: string; value: string; re: RegExp; exact: RegExp }
+interface Selector { raw: string; neg: boolean; kind: string; value: string; re: RegExp; exact: RegExp; at: string }
 interface Side { pos: Selector[]; neg: Selector[]; all: Selector[] }
 interface BlockLine { text: string; line: number }
 interface Block { rule: boolean; lines: BlockLine[]; line: number }
 interface RuleSection { id: string; line: number; block: Block | null; statement?: string; reason?: string; reasonLine?: number }
 type ExceptMatch = { kind: "edge"; from: Side; to: Side } | { kind: "key"; from: RegExp; to: RegExp };
-interface Except { from: string; to: string; reason: string; line: number; used: number; match: ExceptMatch }
+interface RuleError { at: string; message: string }
 interface Compiled {
-  type: string | null; edges: Set<EdgeKind> | null; edgesText?: string; level: string; tests: boolean; except: Except[]; errors: string[];
+  type: string | null; edges: Set<EdgeKind> | null; edgesText?: string; level: string; tests: boolean; except: { exception: Exception; match: ExceptMatch }[]; errors: RuleError[];
   from?: Side; to?: Side; sets?: Side[]; scope?: Side;
 }
 export interface EvidenceRow { file: string; line: number; kind: string; what: string }
-export interface Violation { from: string; to: string; count: number; evidence: EvidenceRow[]; members?: string[]; cycle?: string[]; reason?: string }
+export interface Violation { from: string; to: string; count: number; evidence: EvidenceRow[]; members?: string[]; cycle?: string[] }
+export interface Exception { from: string; to: string; reason: string; at: string; excused: Violation[] }
+export const violationLabel = (v: Violation) => (v.cycle ? `cycle ${v.cycle.join(" -> ")}` : `${v.from} -> ${v.to}`);
 export interface RuleResult {
   id: string; line: number; statement: string; reason: string; block: string; type: string | null; checked: number;
-  violations: Violation[]; exceptions: Violation[]; unusedExceptions: { from: string; to: string; reason: string; line: number }[]; errors: string[];
+  violations: Violation[]; exceptions: Exception[]; staleExceptions: Exception[]; errors: string[];
   edgesLabel?: string; status?: "invalid" | "violated" | "holds with exceptions" | "holds";
 }
 export type RulesResult = ReturnType<typeof runRules>;
@@ -50,7 +52,9 @@ const exactRe = (g: string) => new RegExp(`^${globBody(g)}$`);
 const selectorRe = (kind: string, value: string) => globRe(value, kind === "package" ? ".*" : undefined);
 
 type ParsedRules = ReturnType<typeof parseRules>;
+const position = (draft: boolean, line: number) => (!draft ? `rules.md:${line}` : line ? `--try option ${line}` : "--try");
 export function parseRules(text: string) {
+  const at = (line: number) => position(false, line);
   const rules: RuleSection[] = [], problems: string[] = [];
   let cur: RuleSection | null = null, fence: Block | null = null, para: { line: number; text: string[] } | null = null;
   const endPara = () => {
@@ -65,7 +69,7 @@ export function parseRules(text: string) {
     const ln = i + 1;
     if (fence) {
       if (/^\s*```\s*$/.test(line)) {
-        if (fence.rule && cur) { if (cur.block) problems.push(`rules.md:${fence.line}: ${cur.id}: more than one rule block`); else cur.block = fence; }
+        if (fence.rule && cur) { if (cur.block) problems.push(`${at(fence.line)}: ${cur.id}: more than one rule block`); else cur.block = fence; }
         fence = null;
       } else fence.lines.push({ text: line, line: ln });
       return;
@@ -74,7 +78,7 @@ export function parseRules(text: string) {
     if (f) {
       endPara();
       fence = { rule: f[1] === "rule", lines: [], line: ln };
-      if (fence.rule && !cur) problems.push(`rules.md:${ln}: rule block before the first "## <id>" heading`);
+      if (fence.rule && !cur) problems.push(`${at(ln)}: rule block before the first "## <id>" heading`);
       return;
     }
     const h = line.match(/^##\s+(.+?)\s*$/);
@@ -86,75 +90,78 @@ export function parseRules(text: string) {
   endPara();
   const seen = new Set();
   for (const r of rules) {
-    const at = `rules.md:${r.line}: ${r.id}`;
-    if (!/^[a-z0-9][a-z0-9-]*$/.test(r.id)) problems.push(`${at}: rule ids are kebab-case, such as web-not-server`);
-    if (seen.has(r.id)) problems.push(`${at}: duplicate rule id`);
+    const rule = `${at(r.line)}: ${r.id}`;
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(r.id)) problems.push(`${rule}: rule ids are kebab-case, such as web-not-server`);
+    if (seen.has(r.id)) problems.push(`${rule}: duplicate rule id`);
     seen.add(r.id);
-    if (!r.statement) problems.push(`${at}: needs a plain-language statement below the heading`);
-    if (!r.reason) problems.push(`${at}: needs a "Reason:" paragraph with a citation`);
-    else if (!new RegExp(CITE_RE.source).test(r.reason)) problems.push(`rules.md:${r.reasonLine}: ${r.id}: the reason needs a ⟦path#La-Lb⟧ or commit:<sha> citation`);
-    if (!r.block) problems.push(`${at}: needs a \`\`\`rule block`);
+    if (!r.statement) problems.push(`${rule}: needs a plain-language statement below the heading`);
+    if (!r.reason) problems.push(`${rule}: needs a "Reason:" paragraph with a citation`);
+    else if (!new RegExp(CITE_RE.source).test(r.reason)) problems.push(`${at(r.reasonLine!)}: ${r.id}: the reason needs a ⟦path#La-Lb⟧ or commit:<sha> citation`);
+    if (!r.block) problems.push(`${rule}: needs a \`\`\`rule block`);
   }
-  return { rules, problems: problems as string[], source: text };
+  return { rules, problems: problems as string[], source: text, draft: false };
 }
 
-function parseSelector(raw: string, errors: string[]): Selector | null {
+function parseSelector(raw: string, at: string, errors: RuleError[]): Selector | null {
   let s = raw.trim(), neg = false;
   if (s.startsWith("!")) { neg = true; s = s.slice(1).trim(); }
+  if (s === "*") return { raw: raw.trim(), neg, kind: "any", value: s, re: /^/, exact: /^/, at };
   let m = s.match(/^([a-z]+):(.+)$/);
   let parts: string[] | null = m;
   if (!parts && /[/*]/.test(s)) parts = [s, "path", s];
-  if (!parts || !SELECTORS.includes(parts[1])) { errors.push(`"${raw.trim()}" is not a selector; write ${SELECTORS.map((k) => k + ":").join(", ")} or a path glob`); return null; }
+  if (!parts || !SELECTORS.includes(parts[1])) { errors.push({ at, message: `"${raw.trim()}" is not a selector; write ${SELECTORS.map((k) => k + ":").join(", ")}, a path glob or * for anything` }); return null; }
   const value = parts[2].trim();
-  return { raw: raw.trim(), neg, kind: parts[1], value, re: selectorRe(parts[1], parts[1] === "package" ? value.split("#")[0] : value), exact: exactRe(value) };
+  return { raw: raw.trim(), neg, kind: parts[1], value, re: selectorRe(parts[1], parts[1] === "package" ? value.split("#")[0] : value), exact: exactRe(value), at };
 }
-function parseSide(text: string, errors: string[]): Side {
-  const sels = text.split(",").map((x) => x.trim()).filter(Boolean).map((x) => parseSelector(x, errors)).filter((x): x is Selector => !!x);
-  if (!sels.length) errors.push(`empty side in "${text}"`);
+function parseSide(text: string, at: string, errors: RuleError[]): Side {
+  const sels = text.split(",").map((x) => x.trim()).filter(Boolean).map((x) => parseSelector(x, at, errors)).filter((x): x is Selector => !!x);
+  if (!sels.length) errors.push({ at, message: `empty side in "${text}"` });
   return { pos: sels.filter((s) => !s.neg), neg: sels.filter((s) => s.neg), all: sels };
 }
+const arrow = (v: string) => { const p = v.split(/\s*->\s*/); return p.length === 2 ? p : null; };
 
-function compileRule(block: Block | null | undefined) {
+function compileRule(rule: RuleSection, at: (line: number) => string) {
   const c: Compiled = { type: null, edges: null, level: "file", tests: false, except: [], errors: [] };
-  const excepts: Omit<Except, "match">[] = [];
-  for (const { text, line } of block?.lines ?? []) {
+  const err = (line: number, message: string) => c.errors.push({ at: at(line), message });
+  const excepts: Exception[] = [];
+  for (const { text, line } of rule.block?.lines ?? []) {
     if (!text.trim() || /^\s*#/.test(text)) continue;
     const m = text.trim().match(/^([a-z]+)\s*:\s*(.*)$/);
-    if (!m) { c.errors.push(`line ${line}: expected "key: value"`); continue; }
+    if (!m) { err(line, `expected "key: value"`); continue; }
     const k = m[1], v = m[2];
     if (TYPES.includes(k)) {
-      if (c.type) { c.errors.push(`line ${line}: a block holds one rule; "${c.type}" is already set`); continue; }
+      if (c.type) { err(line, `a block holds one rule; "${c.type}" is already set`); continue; }
       c.type = k;
       if (k === "forbid" || k === "only") {
-        const parts = v.split(/\s*->\s*/);
-        if (parts.length !== 2) { c.errors.push(`line ${line}: write ${k}: <A> -> <B>`); continue; }
-        c.from = parseSide(parts[0], c.errors);
-        c.to = parseSide(parts[1], c.errors);
+        const p = arrow(v);
+        if (!p) { err(line, `write ${k}: <A> -> <B>`); continue; }
+        c.from = parseSide(p[0], at(line), c.errors);
+        c.to = parseSide(p[1], at(line), c.errors);
       } else if (k === "independent") {
-        c.sets = v.split(",").map((x) => parseSide(x, c.errors));
-        if (c.sets.length < 2) c.errors.push(`line ${line}: independent needs at least two selectors`);
-      } else c.scope = parseSide(v, c.errors);
+        c.sets = v.split(",").map((x) => parseSide(x, at(line), c.errors));
+        if (c.sets.length < 2) err(line, "independent needs at least two selectors");
+      } else c.scope = parseSide(v, at(line), c.errors);
     } else if (k === "edges") {
-      const kinds = v.split(",").map((x) => x.trim()).filter(Boolean).flatMap((x) => GROUPS[x] ?? (KINDS.includes(x as EdgeKind) ? [x as EdgeKind] : (c.errors.push(`line ${line}: unknown edge kind "${x}" (${[...Object.keys(GROUPS), ...KINDS].join(", ")})`), [])));
+      const kinds = v.split(",").map((x) => x.trim()).filter(Boolean).flatMap((x) => GROUPS[x] ?? (KINDS.includes(x as EdgeKind) ? [x as EdgeKind] : (err(line, `unknown edge kind "${x}" (${[...Object.keys(GROUPS), ...KINDS].join(", ")})`), [])));
       c.edges = new Set(kinds);
       c.edgesText = v.trim();
     } else if (k === "level") {
-      if (!LEVELS.includes(v.trim())) c.errors.push(`line ${line}: level is one of ${LEVELS.join(", ")}`);
+      if (!LEVELS.includes(v.trim())) err(line, `level is one of ${LEVELS.join(", ")}`);
       c.level = v.trim();
     } else if (k === "tests") {
-      if (!/^(include|exclude)$/.test(v.trim())) c.errors.push(`line ${line}: tests is include or exclude`);
+      if (!/^(include|exclude)$/.test(v.trim())) err(line, "tests is include or exclude");
       c.tests = v.trim() === "include";
     } else if (k === "except") {
-      const x = v.match(/^(\S+)\s*->\s*(\S+?):\s+(\S.*)$/);
-      if (!x) { c.errors.push(`line ${line}: write except: <from> -> <to>: <reason>`); continue; }
-      excepts.push({ from: x[1], to: x[2], reason: x[3].trim(), line, used: 0 });
-    } else c.errors.push(`line ${line}: unknown key "${k}" (${[...TYPES, "edges", "level", "tests", "except"].join(", ")})`);
+      const x = v.match(/^(.*?)\s*->\s*(.+?):\s+(\S.*)$/);
+      if (!x) { err(line, "write except: <from> -> <to>: <reason>"); continue; }
+      excepts.push({ from: x[1], to: x[2], reason: x[3].trim(), at: at(line), excused: [] });
+    } else err(line, `unknown key "${k}" (${[...TYPES, "edges", "level", "tests", "except"].join(", ")})`);
   }
-  if (!c.type && !c.errors.length) c.errors.push(`no rule line (${TYPES.map((t) => t + ":").join(", ")})`);
-  c.except = excepts.map((x) => ({ ...x, match: c.type === "acyclic"
+  if (!c.type && !c.errors.length) err(rule.line, `no rule line (${TYPES.map((t) => t + ":").join(", ")})`);
+  c.except = excepts.map((x) => ({ exception: x, match: c.type === "acyclic"
     ? { kind: "key", from: globRe(x.from), to: globRe(x.to) }
-    : { kind: "edge", from: parseSide(x.from, c.errors), to: parseSide(x.to, c.errors) } }));
-  if (c.type !== "acyclic" && c.level !== "file") c.errors.push("level applies to acyclic rules only");
+    : { kind: "edge", from: parseSide(x.from, x.at, c.errors), to: parseSide(x.to, x.at, c.errors) } }));
+  if (c.type !== "acyclic" && c.level !== "file") err(rule.line, "level applies to acyclic rules only");
   return c;
 }
 
@@ -173,6 +180,7 @@ function matcher(facts: RuleFacts) {
       case "component": { const c = ep.file && facts.compOf(ep.file); return !!c && (c.startsWith(v + ".") || s.exact.test(c)); }
       case "unit": { if (!ep.node) return false; const name = ep.node.split("#")[1] ?? ep.node; return ep.node === v || name.startsWith(v + ".") || s.exact.test(name); }
       case "external": { const n = ep.external; return !!n && (n.split(".")[0] === v || n.split(".").pop() === v || n.startsWith(v + ".") || s.exact.test(n)); }
+      case "any": return true;
       case "package": { const name = v.split("#")[1]; return !!ep.package && s.re.test(ep.package) && (!name || ep.export === name); }
     }
     return false;
@@ -181,12 +189,16 @@ function matcher(facts: RuleFacts) {
   return { one, side };
 }
 
-export const draftRule = (rule: string): ParsedRules => ({ rules: [{ id: "try", line: 0, statement: "(draft)", reason: "(draft)", block: { rule: true, line: 0, lines: rule.split(/;|\n/).map((text) => ({ text, line: 0 })) } }], problems: [], source: rule });
+export const draftRule = (rule: string): ParsedRules => ({
+  rules: [{ id: "try", line: 0, statement: "(draft)", reason: "(draft)", block: { rule: true, line: 0, lines: rule.split(/;|\n/).map((text, i) => ({ text, line: i + 1 })) } }],
+  problems: [], source: rule, draft: true,
+});
 
 export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
   const { one, side } = matcher(facts);
   const files: Endpoint[] = Object.keys(facts.files).map((file) => ({ id: file, file }));
   const problems = [...parsed.problems];
+  const at = (line: number) => position(parsed.draft, line);
 
   const short = (id: string | undefined) => (id ? declName(id) : null);
   const target = (ep: Endpoint) => ep.file ?? (ep.external ? `external:${ep.external}` : `package:${ep.package}`);
@@ -197,18 +209,20 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
   const evidence = (es: Edge[]): EvidenceRow[] => [...es].sort((a, b) => EDGE_RANK[a.kind] - EDGE_RANK[b.kind]).slice(0, 4).map((e) => ({ file: e.file, line: e.line, kind: e.kind, what: describe(e) }));
 
   const results = parsed.rules.map((rule): RuleResult => {
-    const c = compileRule(rule.block);
-    const res: RuleResult = { id: rule.id, line: rule.line, statement: rule.statement ?? "", reason: rule.reason ?? "", block: (rule.block?.lines ?? []).map((l) => l.text).join("\n"), type: c.type, checked: 0, violations: [], exceptions: [], unusedExceptions: [], errors: [...c.errors] };
-    if (res.errors.length) return finish(res);
+    const c = compileRule(rule, at);
+    const res: RuleResult = { id: rule.id, line: rule.line, statement: rule.statement ?? "", reason: rule.reason ?? "", block: (rule.block?.lines ?? []).map((l) => l.text).join("\n"), type: c.type, checked: 0, violations: [], exceptions: [], staleExceptions: [], errors: [] };
+    const errs = c.errors;
+    if (errs.length) return finish(res, errs);
     const kinds = c.edges ?? new Set(c.type === "acyclic" ? GROUPS.runtime : GROUPS.all);
     res.edgesLabel = c.edgesText ?? (c.type === "acyclic" ? "runtime" : "all");
     const sels = [c.from, c.to, c.scope, ...(c.sets ?? [])].flatMap((s) => s?.all ?? []);
     const endpoints = [...files, ...facts.edges.filter((e) => kinds.has(e.kind)).flatMap((e) => [e.from, e.to])];
-    for (const s of sels) if (!endpoints.some((ep) => one(s, ep))) res.errors.push(`${s.raw} matches nothing in the files or the ${res.edgesLabel} edges`);
-    if (res.errors.length) return finish(res);
+    for (const s of sels) if (!endpoints.some((ep) => one(s, ep))) errs.push({ at: s.at, message: `${s.raw} matches nothing in the files or the ${res.edgesLabel} edges` });
+    if (errs.length) return finish(res, errs);
+    res.exceptions = c.except.map((x) => x.exception);
     const unitRule = sels.some((s) => s.kind === "unit");
     const pool = facts.edges.filter((e) => kinds.has(e.kind) && e.from.file && (c.tests || !facts.files[e.from.file]?.test) && !(e.from.file === e.to.file && !(unitRule && e.from.node && e.to.node)));
-    if (c.type === "acyclic") return finish(acyclic(res, c, pool));
+    if (c.type === "acyclic") return finish(acyclic(res, c, pool), errs);
     let considered: Edge[], hits: Edge[];
     if (c.type === "forbid") {
       considered = pool.filter((e) => side(c.from!, e.from));
@@ -230,10 +244,9 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
     for (const g of groups.values()) {
       const ex = c.except.find(({ match: m }) => m.kind === "edge" && g.edges.some((e) => side(m.from, e.from) && side(m.to, e.to)));
       const v: Violation = { from: g.from, to: g.to, count: g.edges.length, evidence: evidence(g.edges) };
-      if (ex) { ex.used++; res.exceptions.push({ ...v, reason: ex.reason }); } else res.violations.push(v);
+      (ex ? ex.exception.excused : res.violations).push(v);
     }
-    res.unusedExceptions = c.except.filter((x) => !x.used).map((x) => ({ from: x.from, to: x.to, reason: x.reason, line: x.line }));
-    return finish(res);
+    return finish(res, errs);
   });
 
   function acyclic(res: RuleResult, c: Compiled, pool: Edge[]) {
@@ -253,7 +266,7 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
     scc(graphOf(pairs.values())).forEach((cs, i) => cs.forEach((n) => comp.set(n, i)));
     for (const p of pairs.values()) {
       const x = exceptOf(p);
-      if (x && comp.get(p.a) === comp.get(p.b)) { x.used++; res.exceptions.push({ from: p.a, to: p.b, count: p.edges.length, evidence: evidence(p.edges), reason: x.reason }); }
+      if (x && comp.get(p.a) === comp.get(p.b)) x.exception.excused.push({ from: p.a, to: p.b, count: p.edges.length, evidence: evidence(p.edges) });
     }
     const kept = [...pairs.values()].filter((p) => !exceptOf(p));
     const g = graphOf(kept);
@@ -262,20 +275,21 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
       const steps = cycle.slice(0, -1).map((a, i) => pairs.get(`${a}\t${cycle[i + 1]}`));
       res.violations.push({ from: start, to: cycle.slice(1).join(" -> "), members, count: members.length, cycle, evidence: steps.map((p) => evidence(p!.edges)[0]) });
     }
-    res.unusedExceptions = c.except.filter((x) => !x.used).map((x) => ({ from: x.from, to: x.to, reason: x.reason, line: x.line }));
     return res;
   }
 
-  function finish(res: RuleResult) {
-    if (!res.errors.length && !res.checked) res.errors.push("examines no edge once its ! exclusions, tests: and edges: apply");
+  function finish(res: RuleResult, errs: RuleError[]) {
+    if (!errs.length && !res.checked) errs.push({ at: at(res.line), message: `examines no edge once its ! exclusions, tests: and edges: apply${res.type === "only" ? "; only: A -> B skips edges that start inside B, so to limit what B's own files do, write forbid: B, !A -> <target>" : ""}` });
+    res.errors = errs.map((e) => `${e.at}: ${e.message}`);
+    res.staleExceptions = res.exceptions.filter((x) => !x.excused.length);
+    res.exceptions = res.exceptions.filter((x) => x.excused.length);
     res.status = res.errors.length ? "invalid" : res.violations.length ? "violated" : res.exceptions.length ? "holds with exceptions" : "holds";
-    const at = `rules.md:${res.line}: ${res.id}`;
-    for (const e of res.errors) problems.push(`${at}: ${e}`);
+    for (const e of errs) problems.push(`${e.at}: ${res.id}: ${e.message}`);
     for (const v of res.violations) {
       const ev = v.evidence[0];
-      problems.push(`rule ${res.id} violated: ${v.cycle ? `cycle ${v.cycle.join(" -> ")}` : `${v.from} -> ${v.to}`} at ${ev.file}:${ev.line} (${ev.what})${v.count > 1 && !v.cycle ? `, ${v.count} edges` : ""}; fix it or list it as except: <from> -> <to>: <reason>`);
+      problems.push(`rule ${res.id} violated: ${violationLabel(v)} at ${ev.file}:${ev.line} (${ev.what})${v.count > 1 && !v.cycle ? `, ${v.count} edges` : ""}; fix it or list it as except: <from> -> <to>: <reason>`);
     }
-    for (const x of res.unusedExceptions) problems.push(`rules.md:${res.line}: ${res.id}: exception ${x.from} -> ${x.to} matches no violation any more; remove it`);
+    for (const x of res.staleExceptions) problems.push(`${x.at}: ${res.id}: exception ${x.from} -> ${x.to} matches no violation any more; remove it`);
     return res;
   }
 

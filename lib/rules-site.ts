@@ -36,16 +36,11 @@ export function invariantsPage(result: RulesResult, { render, cite }: { render: 
   const inline = (t: string) => esc(t).replace(/`([^`]+)`/g, "<code>$1</code>");
   const item = (v: Violation) => `<li>${v.cycle ? v.cycle.map((x) => `<code>${esc(x)}</code>`).join(" → ") : `<code>${esc(v.from)}</code> → <code>${esc(v.to)}</code>`}${v.cycle ? ` <span class="ui-muted">(cycle group of ${v.members!.length}: ${esc(v.members!.join(", "))})</span>` : v.count > 1 ? ` <span class="ui-muted">(${v.count} edges)</span>` : ""}<div>${evList(v)}</div></li>`;
   const items = (xs: Violation[]) => `<ul>${xs.slice(0, 60).map(item).join("")}${xs.length > 60 ? `<li>… ${xs.length - 60} more in build/rules.json</li>` : ""}</ul>`;
-  const list = (title: string, xs: Violation[]) => {
-    if (!xs.length) return "";
-    if (!xs[0].reason) return `<h4>${title} (${xs.length})</h4>${items(xs)}`;
-    const byReason = new Map<string, Violation[]>();
-    for (const x of xs) (byReason.get(x.reason!) ?? byReason.set(x.reason!, []).get(x.reason!)!).push(x);
-    return `<h4>${title} (${xs.length})</h4>${[...byReason].map(([r, g]) => `<p><em>Allowed because:</em> ${inline(r)}</p>${items(g)}`).join("")}`;
-  };
-  const panel = (r: RuleResult) => `<div class="rule-panel"><pre style="white-space:pre-wrap"><code>${esc(r.block.trim())}</code></pre>
+  const panel = (r: RuleResult) => {
+    return `<div class="rule-panel"><pre style="white-space:pre-wrap"><code>${esc(r.block.trim())}</code></pre>
 <p class="ui-caption">${r.status === "invalid" ? "Not evaluated." : `${r.checked} ${r.type === "acyclic" ? "edges inside the scope" : "edges examined"} (${esc(r.edgesLabel ?? "")}); ${r.violations.length} violations, ${r.exceptions.length} known exceptions.`}</p>
-${r.errors.length ? `<ul>${r.errors.map((e) => `<li class="marker">${esc(e)}</li>`).join("")}</ul>` : ""}${list("Violations", r.violations)}${list("Known exceptions", r.exceptions)}${r.unusedExceptions.length ? `<p class="marker">Stale exceptions: ${r.unusedExceptions.map((x) => esc(`${x.from} -> ${x.to}`)).join(", ")}</p>` : ""}</div>`;
+${r.errors.length ? `<ul>${r.errors.map((e) => `<li class="marker">${esc(e)}</li>`).join("")}</ul>` : ""}${r.violations.length ? `<h4>Violations (${r.violations.length})</h4>${items(r.violations)}` : ""}${r.exceptions.length ? `<h4>Known exceptions (${r.exceptions.length})</h4>${r.exceptions.map((x) => `<p><code>${esc(x.from)}</code> → <code>${esc(x.to)}</code>, <em>allowed because:</em> ${inline(x.reason)}</p>${items(x.excused)}`).join("")}` : ""}${r.staleExceptions.length ? `<p class="marker">Stale exceptions: ${r.staleExceptions.map((x) => esc(`${x.from} -> ${x.to}`)).join(", ")}</p>` : ""}</div>`;
+  };
   const s = result.summary;
   const summary = `<div class="stats"><div class="stat"><div class="v">${s.rules}</div><div class="l">rules</div></div><div class="stat"><div class="v">${s.holds}</div><div class="l">hold</div></div><div class="stat"><div class="v">${s.excepted}</div><div class="l">hold with ${s.exceptions} known exceptions</div></div><div class="stat"><div class="v">${s.violated}</div><div class="l">violated</div></div>${s.invalid ? `<div class="stat"><div class="v">${s.invalid}</div><div class="l">invalid</div></div>` : ""}</div>
 <p class="ui-caption">Checked by <code>atlas check</code> at <code>${esc(result.head.slice(0, 8))}</code> against ${result.facts.edges} dependency facts: file imports, ${result.facts.declarations ? "declaration references" : "no declaration graph"}${result.facts.units ? ", Effect units" : ""}. A violation fails the check unless the rule lists it as a known exception.</p>
