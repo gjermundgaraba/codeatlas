@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import { loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
 import { AtlasError, fail } from "./util.ts";
 import type { CallEntry, Calls, Cond, Files, Scope, Site, Units } from "./facts.ts";
-import { CONTEXT_RE, FUNCTION_PARAMETER_MEMBER, callTargets, contradicts, paramTargets, type Bind } from "./facts.ts";
+import { CONTEXT_RE, FUNCTION_PARAMETER_MEMBER, callTargets, contradicts, findScopes, paramTargets, type Bind } from "./facts.ts";
 
 interface Reader { e: CallEntry; at: string; hops: number }
 interface Stop { kind: string; site: Site; system?: string; note?: string; tables?: { writes: string[]; reads: string[] }; table?: string; readers?: Reader[] }
@@ -453,16 +453,6 @@ function resolveStart(calls: Calls, q: string): Start {
   fail(`no entry point or declaration matches "${q}"; see \`atlas query entries\``);
 }
 const entryNamed = (e: CallEntry, q: string) => [e.label, `${e.kind} ${e.label}`].some((x) => x.toLowerCase() === q.toLowerCase());
-function findScopes(calls: Calls, q: string) {
-  if (calls.scopes[q]) return [q];
-  const all = Object.values(calls.scopes);
-  let xs = all.filter((s) => s.name === q);
-  if (!xs.length) xs = all.filter((s) => s.name.split(".").pop() === q);
-  if (!xs.length) xs = all.filter((s) => !s.parent && (s.file === q || s.file.endsWith("/" + q)));
-  if (xs.length) return xs.map((s) => s.id);
-  const [service, ...member] = q.split(".");
-  return Object.entries(calls.impls).filter(([id]) => id.split("#")[1] === service).flatMap(([, members]) => members[member.join(".")] ?? []);
-}
 function resolveTarget(calls: Calls, units: Units, q: string) {
   const ext = units.externals.find((x) => x.name === q || x.name.split(".").pop() === q);
   const scopesHit = new Set([...findScopes(calls, q), ...calls.entries.filter((e) => entryNamed(e, q)).map((e) => e.unit)]);
