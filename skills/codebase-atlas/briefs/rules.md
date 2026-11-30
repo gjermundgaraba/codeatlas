@@ -45,7 +45,7 @@ A rule block has one rule line and optional options:
 
 A side (A, B, scope) is a comma list of selectors; `!` before one excludes it, and a bare `*` is anything:
 
-- `path:<glob>`: files; `**` and `*` work, and a bare directory matches everything under it. A value with `/` or `*` and no prefix is a path.
+- `path:<glob>`: files; `**` and `*` work, and a bare directory matches everything under it. A value with no prefix is a path, so `apps` is `path:apps`.
 - `module:<name>`: a module from `facts/modules.json`.
 - `component:<container.component>` or `component:<container>`: a component of the architecture model (`atlas.json` `model`).
 - `unit:<name>`: a declaration or Effect unit by name, such as a service `Payments`, its layer `Payments.layer`, or any top-level function.

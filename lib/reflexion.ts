@@ -180,8 +180,14 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
 
 export const describeReflexion = (r: Reflexion) => REFLEXION_LEVELS.flatMap((l) => {
   const c = r.counts[l];
-  const weak = c.weakDivergence ? ` (${c.weakDivergence} weak${r.weakRule === "allow" ? ", not warned" : ""})` : "";
-  const found = [c.divergence ? plural(c.divergence, "divergence") + weak : "", c.absence ? plural(c.absence, "absence") : ""].filter(Boolean);
+  const short = (id: string) => id.slice(id.lastIndexOf(".") + 1);
+  const warned = (cls: ReflexionClass) => {
+    const rows = r.levels[l].filter((x) => x.class === cls && !(x.weak && r.weakRule === "allow"));
+    return rows.length ? `${rows.length} warned: ${rows.slice(0, 4).map((x) => `${short(x.from)} -> ${short(x.to)}`).join(", ")}${rows.length > 4 ? ", …" : ""}` : "";
+  };
+  const weak = c.weakDivergence && r.weakRule === "allow" ? `${c.weakDivergence} weak, not warned` : "";
+  const detail = (parts: string[]) => (parts.some(Boolean) ? ` (${parts.filter(Boolean).join("; ")})` : "");
+  const found = [c.divergence ? plural(c.divergence, "divergence") + detail([warned("divergence"), weak]) : "", c.absence ? plural(c.absence, "absence") + detail([warned("absence")]) : ""].filter(Boolean);
   return found.length ? [`${l}: ${found.join(", ")}`] : [];
 }).join("; ");
 

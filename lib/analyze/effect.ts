@@ -10,6 +10,7 @@ export const EFFECT_IMPORT = /^(effect($|\/)|@effect\/)/;
 const CONTEXT_RE = /^(HttpServerRequest|HttpServerResponse|HttpRouter|HttpApp|Scope|Tracer|Clock|Random|Logger|ConfigProvider|FiberRef|References)(\.|$)/;
 const SERVICE_RE = /^(Context|ServiceMap|Effect)\.(Service|Tag|GenericTag|Key|Reference)\b/;
 const PROVIDE = new Set(["effect", "scoped", "succeed", "sync", "effectDiscard", "scopedDiscard"]);
+const LAYER_ARGUMENTS = /^Layer\.(provide|provideMerge|merge|mergeAll)$/;
 const ROUTE_RE = /^(HttpRouter|HttpApiEndpoint|Router)\.(add|get|post|put|patch|del|delete|all|route|head|options)$/;
 
 export function serviceLookup(ctx: TsContext, services: ReadonlySet<string>) {
@@ -88,6 +89,13 @@ export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) =>
     return layers[id];
   };
 
+  const layerArgument = (x: ts.Expression) => {
+    const holder = ts.isIdentifier(x) ? x : ts.isPropertyAccessExpression(x) && ts.isIdentifier(x.expression) ? x.expression : null;
+    const d = holder && aliased(sym(holder))?.valueDeclaration;
+    if (!d || !ts.isVariableDeclaration(d) || !ts.isSourceFile(d.parent.parent.parent)) return;
+    const top = symbolTarget(sym(holder));
+    if (top) layer(x === holder ? top : `${top}.${(x as ts.PropertyAccessExpression).name.text}`, d);
+  };
   const serviceIn = (expr: ts.Expression) => { const r = lookup(unwrap(expr)); return r?.kind === "service" ? r.id : null; };
   const makers = new Map<ts.Node, string>();
   const returns = (fn: ts.Node): ts.Expression[] => {
@@ -136,6 +144,7 @@ export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) =>
             if (d && ts.isVariableDeclaration(d) && d.initializer) makers.set(unwrap(d.initializer), made);
           }
         }
+        if (LAYER_ARGUMENTS.test(callee)) for (const a of n.arguments) layerArgument(unwrap(a));
         if (/^Layer\./.test(callee) || /\.pipe$/.test(callee)) { const o = ownerOf(n); if (!compositeCallByOwner.has(o)) compositeCallByOwner.set(o, n); }
         if (/^(Effect\.provideService|Context\.(add|make)|Layer\.succeedContext)$/.test(callee)) for (const a of n.arguments) { const s = serviceOf(a); if (s && services[s]) (inlineProvidersByService[s] ??= new Set()).add(ownerOf(n)); }
         const lit = n.arguments.filter((a) => ts.isStringLiteralLike(a) || ts.isTemplateExpression(a)).map((a) => stringOf(a, "*"));

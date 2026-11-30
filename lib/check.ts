@@ -169,6 +169,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       if (names) problems.push(`${r.where}: its evidence calls or names ${names}, not code in ${r.target}; cite the line that calls into ${r.target}`);
     }
     let modelViews = 0;
+    const merged = new Map<string, { source: string; target: string; relations: Set<string>; views: string[] }>();
     for (const v of Object.values<any>(model.views ?? {})) {
       if (!v.sourcePath) continue;
       modelViews++;
@@ -177,9 +178,15 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       if (over) problems.push(`${where}: ${over}, not counting the parent boxes LikeC4 draws around included elements (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
       for (const e of v.edges ?? []) {
         if (e.label !== "[...]") continue;
-        const titles = [...new Set<string>(e.relations.map((id: string) => model.relations[id].title).filter(Boolean))];
-        problems.push(`${where}: edge ${e.source} -> ${e.target} merges ${e.relations.length} relations (${titles.slice(0, 3).map((t) => `'${t}'`).join(", ")}${titles.length > 3 ? ", …" : ""}) and reads [...]; say what they carry in one title in the view: include ${e.source} -> ${e.target} with { title '…' }`);
+        const k = `${e.source}\t${e.target}`;
+        const m = merged.get(k) ?? merged.set(k, { source: e.source, target: e.target, relations: new Set(), views: [] }).get(k)!;
+        for (const id of e.relations) m.relations.add(id);
+        m.views.push(where);
       }
+    }
+    for (const { source, target, relations, views } of merged.values()) {
+      const titles = [...new Set<string>([...relations].map((id) => model.relations[id].title).filter(Boolean))];
+      problems.push(`${views.join(", ")}: edge ${source} -> ${target} merges ${relations.size} relations (${titles.slice(0, 3).map((t) => `'${t}'`).join(", ")}${titles.length > 3 ? ", …" : ""}) and reads [...]; say what they carry in one title: declare the relation ${source} -> ${target} with that title and its evidence, which titles the edge in every view that draws both, or title it in ${views.length > 1 ? "each" : "the"} view: include ${source} -> ${target} with { title '…' }`);
     }
     const refs = (x: unknown): string[] => Array.isArray(x) ? x.flatMap(refs) : x && typeof x === "object" ? Object.entries(x).flatMap(([k, v]) => (k === "model" && typeof v === "string" ? [v] : refs(v))) : [];
     for (const v of parsedViews) if (v.viewOf) for (const id of new Set(refs(v.rules))) {
