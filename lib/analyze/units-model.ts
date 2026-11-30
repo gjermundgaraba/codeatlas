@@ -74,6 +74,9 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
     for (const p of providersOf(s)) c.providers.add(p);
   }
   for (const c of Object.values(comps)) {
+    const loc: Record<string, number> = {};
+    for (const p of c.providers) { const dd = graph.decls[declOf(p)], a = dd && !files[dd.file]?.test && areaOfFile(dd.file); if (a) loc[a] = (loc[a] ?? 0) + dd.end - dd.start + 1; }
+    c.area = Object.entries(loc).sort((x, y) => y[1] - x[1])[0]?.[0] ?? c.area;
     for (const s of c.services) addMember(c, s.id);
     for (const p of c.providers) addMember(c, declOf(p));
   }
@@ -111,14 +114,6 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
       addMember(comps[k], d);
       changed = true;
     }
-  }
-
-  for (const c of Object.values(comps)) {
-    if (c.kind !== "service") continue;
-    const loc: Record<string, number> = {};
-    for (const d of [...c.services.map((s) => s.id), ...[...c.providers].map(declOf)]) { const dd = graph.decls[d], a = dd && areaOfFile(dd.file); if (a && containerOf(a) === containerOf(c.area)) loc[a] = (loc[a] ?? 0) + dd.end - dd.start + 1; }
-    const best = Object.entries(loc).sort((x, y) => y[1] - x[1])[0];
-    if (best && best[1] > (loc[c.area] ?? 0)) c.area = best[0];
   }
 
   const taken: Record<string, Set<string>> = {};

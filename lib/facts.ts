@@ -27,7 +27,7 @@ export type Files = Record<string, FileRecord>;
 export interface FileEdge { from: string; to: string; weight: number; names: string[]; typeOnly?: true | undefined; line: number }
 
 export interface Decl extends Def { file: string }
-export interface Ref { from: string; to: string; kind: "type" | "value"; count: number; line: number }
+export interface Ref { from: string; to: string; kind: "type" | "value"; count: number; lines: number[] }
 export interface Graph { head?: string; decls: Record<string, Decl>; refs: Ref[] }
 
 export interface Service { id: string; name: string; key?: string; file: string; start: number; end: number; style: string; providedBy: string[]; usedBy: string[] }

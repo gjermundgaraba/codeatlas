@@ -28,7 +28,7 @@ export function depEdges({ graph, units, entries, fileEdges }: EdgeFacts): Edge[
   for (const e of fileEdges) edges.push({ from: file(e.from), to: file(e.to), kind: e.typeOnly ? "import-type" : "import", file: e.from, line: e.line, names: e.names });
   for (const r of graph.refs) {
     const a = graph.decls[r.from], b = graph.decls[r.to];
-    if (a && b) edges.push({ from: unit(r.from), to: unit(r.to), kind: r.kind === "type" ? "ref-type" : "ref", file: a.file, line: r.line, count: r.count });
+    if (a && b) edges.push({ from: unit(r.from), to: unit(r.to), kind: r.kind === "type" ? "ref-type" : "ref", file: a.file, line: r.lines[0]!, count: r.count });
   }
   if (units) {
     const layers = new Map(units.layers.map((L) => [L.id, L]));

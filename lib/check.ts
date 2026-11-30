@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import { loadFacts, exists, likec4, listFiles, readJSON, readJSONL, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
 import { CITE_RE, citedRange, hash16, overBudget } from "./util.ts";
 import { CHARTS, EMBED_RE, VERDICTS, citationGroups, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Claim, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
-import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
+import { callTargets, findScopes, scopeChain, type Calls, type Graph } from "./facts.ts";
 import { parseRules, ruleFacts, runRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./query.ts";
 import { exportModel, writeReflexion, type Reflexion } from "./reflexion.ts";
@@ -113,11 +113,11 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
 
   const diagrams = yield* loadDiagrams(atlas);
   const calls: Calls | null = yield* readJSON(atlas.facts("calls.json"), null);
-  const called = calls ? calls.sites.flatMap((s) => callTargets(calls.impls, s)) : [];
+  const uses = calls ? usesOf(calls, (yield* facts).graph) : [];
   for (const dg of diagrams) {
     const slug = `view/${dg.id}`;
     for (const e of dg.problems) problems.push(`${slug}: ${e}`);
-    if (calls && dg.value) problems.push(...missedTargets(calls, called, dg.value).map((m) => `${slug} ${m}`));
+    if (calls && dg.value) problems.push(...missedTargets(calls, uses, dg.value).map((m) => `${slug} ${m}`));
     for (const r of dg.refs) {
       const ev = yield* evidenceFor(r.path, r.start, r.end, `${slug} ${r.where}`);
       claims.push({ id: `${slug}#${r.where}`, key: hash16(`${slug}\n${r.where}\n${r.text}`), kind: "view", page: slug, line: 0, claim: r.text, evidence: [ev] });
@@ -158,17 +158,18 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     }
     const { owner, files } = yield* facts;
     const within = (id: string, root: string) => id === root || id.startsWith(root + ".");
+    const ownsCode = (id: string, f: string) => !!owner[f] && within(id, `system.${owner[f]}`);
     if (calls) for (const r of relations) {
       const owned = new Set(Object.keys(owner).filter((f) => !files[f].test && within(`system.${owner[f]}`, r.target)));
-      const cited = [...code].filter(([id]) => within(id, r.target)).flatMap(([, rs]) => rs);
+      const cited = [...code].filter(([id]) => within(id, r.target)).flatMap(([id, rs]) => rs.filter((t) => ownsCode(id, t.path)));
       const hits = Object.values(calls.scopes).filter((s) => owned.has(s.file) || cited.some((t) => s.file === t.path && s.start >= t.start && s.end <= t.end)).map((s) => s.id);
-      const names = callsElsewhere(calls, called, r.ranges, new Set(hits));
-      if (names) problems.push(`model relation ${r.label}: its evidence calls ${names}, not code in ${r.target}; cite the line that calls into ${r.target}`);
+      const names = callsElsewhere(calls, uses, r.ranges, new Set(hits));
+      if (names) problems.push(`model relation ${r.label}: its evidence calls or names ${names}, not code in ${r.target}; cite the line that calls into ${r.target}`);
     }
     for (const v of Object.values<any>(model.views ?? {})) {
       if (!v.sourcePath) continue;
-      const over = overBudget(v._type, (v.nodes ?? []).length, (v.edges ?? []).length);
-      if (over) problems.push(`model view ${v.id}: ${over}, counting the parent boxes LikeC4 draws around included elements (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
+      const over = overBudget(v._type, (v.nodes ?? []).filter((n: any) => !n.children?.length).length, (v.edges ?? []).length);
+      if (over) problems.push(`model view ${v.id}: ${over}, not counting the parent boxes LikeC4 draws around included elements (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
       for (const e of v.edges ?? []) {
         if (e.label !== "[...]") continue;
         const titles = [...new Set<string>(e.relations.map((id: string) => model.relations[id].title).filter(Boolean))];
@@ -227,18 +228,25 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   return { head, claims: claims.length, sources: pages.length + walkthroughs.length + diagrams.length, unverified, problems, reflexionWarnings, model: modelStats, verdicts, rules };
 });
 
-function missedTargets(calls: Calls, called: string[], spec: ParsedDiagram): string[] {
+interface Use { file: string; line: number; to: string }
+function usesOf(calls: Calls, graph: Graph): Use[] {
+  const sites = calls.sites.flatMap((s) => callTargets(calls.impls, s).map((to) => ({ file: s.file, line: s.line, to })));
+  const refs = graph.refs.flatMap((r) => (r.kind === "value" ? r.lines.map((line) => ({ file: graph.decls[r.from]!.file, line, to: r.to })) : []));
+  return [...sites, ...refs];
+}
+
+function missedTargets(calls: Calls, uses: Use[], spec: ParsedDiagram): string[] {
   return spec.edges.flatMap((e, i) => {
     if (!e.ref || e.dashed) return [];
     const r = e.ref, label = spec.nodes.find((n) => n.id === e.to)?.label ?? "";
-    const names = callsElsewhere(calls, called, [r], new Set(findScopes(calls, label)));
-    return names ? [`edge ${i + 1} ${e.from} -> ${e.to}: ${r.path}#L${r.start}-L${r.end} calls ${names}, not ${label}; point the edge at what these lines call, or cite the line that calls ${label}`] : [];
+    const names = callsElsewhere(calls, uses, [r], new Set(findScopes(calls, label)));
+    return names ? [`edge ${i + 1} ${e.from} -> ${e.to}: ${r.path}#L${r.start}-L${r.end} calls or names ${names}, not ${label}; point the edge at what these lines call, or cite the line that calls ${label}`] : [];
   });
 }
 
-function callsElsewhere(calls: Calls, called: string[], ranges: EvidenceRange[], target: Set<string>) {
+function callsElsewhere(calls: Calls, uses: Use[], ranges: EvidenceRange[], target: Set<string>) {
   const reaches = (id: string) => target.has(id) || scopeChain(calls.scopes, id).some((p) => target.has(p));
-  const inRange = calls.sites.filter((s) => ranges.some((r) => s.file === r.path && s.line >= r.start && s.line <= r.end)).flatMap((s) => callTargets(calls.impls, s));
-  if (!target.size || !inRange.length || !called.some(reaches) || inRange.some(reaches)) return null;
+  const inRange = uses.filter((u) => ranges.some((r) => u.file === r.path && u.line >= r.start && u.line <= r.end)).map((u) => u.to);
+  if (!target.size || !inRange.length || !uses.some((u) => reaches(u.to)) || inRange.some(reaches)) return null;
   return [...new Set(inRange.map((t) => t.split("#")[1]))].join(", ");
 }

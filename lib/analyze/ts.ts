@@ -188,8 +188,10 @@ export function analyzeTs({ target, files, jsFiles, tracked, packageDirs }: { ta
           if (to && to !== from) {
             const kind: Ref["kind"] = inTypePosition(n) ? "type" : "value";
             const k = `${from}\t${to}\t${kind}`;
-            const r = refs.get(k) ?? { from, to, kind, count: 0, line: lineOf(sf, n.getStart(sf)) };
+            const r = refs.get(k) ?? { from, to, kind, count: 0, lines: [] };
+            const line = lineOf(sf, n.getStart(sf));
             r.count++;
+            if (!r.lines.includes(line)) r.lines.push(line);
             refs.set(k, r);
             if (from === topLevelId && !decls[topLevelId]) decls[topLevelId] = { file: f, name: "(top-level)", kind: "Statements", start: lineOf(sf, stmt.getStart(sf)), end: lineOf(sf, sf.getEnd()), exported: false };
           }
