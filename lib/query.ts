@@ -1,7 +1,8 @@
 import * as Effect from "effect/Effect";
 import { loadFacts, type Atlas } from "./io.ts";
 import { fail } from "./util.ts";
-import { QUESTION, answerText, ask, buildIndex, levels, matrix, matrixText, type Index, type Params, type QueryOpts, type QuestionArg } from "./query-core.ts";
+import { QUESTION, answerText, ask, askQuestion, buildIndex, levels, matrix, matrixText, parseQueryEmbed, type Index, type IndexFacts, type Params, type QueryOpts, type QuestionArg } from "./query-core.ts";
+import { pageEmbeds, type Page } from "./content.ts";
 
 export interface QueryFlags extends QueryOpts, Partial<Record<QuestionArg, string>> { level?: string }
 
@@ -24,4 +25,26 @@ function answer(ix: Index, cmd: string, args: string[], opts: QueryFlags) {
   const a = ask(ix, cmd, paramsFrom(cmd, args, opts), opts);
   if (a.error !== undefined) fail(a.error);
   return { text: answerText(ix, a), json: a.json };
+}
+
+export function checkQueryEmbeds(facts: Required<IndexFacts>, pages: Page[]) {
+  const problems: string[] = [];
+  let ix: Index | null = null;
+  for (const page of pages) {
+    for (const { kind, arg, li } of pageEmbeds(page.body)) {
+      if (kind !== "query") continue;
+      const where = `${page.slug}:${li + 1 + page.bodyOffset}: query:${arg}`;
+      const e = parseQueryEmbed(arg);
+      const spec = QUESTION[e.q];
+      if (!spec) { problems.push(`${where}: unknown question ${e.q} (use ${Object.keys(QUESTION).join(", ")})`); continue; }
+      if (e.unknown.length) problems.push(`${where}: unknown parameter ${e.unknown.join(", ")}`);
+      const missing = spec.args.filter((k) => !e[k]);
+      if (missing.length) { problems.push(`${where}: needs ${missing.join(" and ")}`); continue; }
+      ix ??= buildIndex(facts);
+      const a = askQuestion(ix, e);
+      if (a.error !== undefined) problems.push(`${where}: ${a.error.split("\n")[0]}`);
+      else if (a.empty) problems.push(`${where}: the pinned answer is empty (${a.summary || "nothing found"})`);
+    }
+  }
+  return problems;
 }

@@ -4,43 +4,8 @@ import * as Schema from "effect/Schema";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { writeText, type Atlas } from "./io.ts";
 import { esc } from "./util.ts";
-import { QUESTION, askQuestion, buildIndex, cliLine, exploreHref, levels, packFacts, readQuestion, unknownKeys, type Answer, type Index, type IndexFacts } from "./query-core.ts";
+import { askQuestion, buildIndex, cliLine, exploreHref, levels, packFacts, parseQueryEmbed, type Answer, type IndexFacts } from "./query-core.ts";
 import { AnswerView, citeSpan, type Cite } from "./answer-view.ts";
-import { markdownLines, type Page } from "./content.ts";
-
-export const QUERY_EMBED_RE = /!\[([^\]]*)\]\(query:([^)\s]+)\)/g;
-
-function parseQueryEmbed(arg: string) {
-  const [q, qs = ""] = arg.split("?");
-  const u = new URLSearchParams(qs);
-  const unknown = unknownKeys(u);
-  u.set("q", q);
-  return { ...readQuestion(u), unknown };
-}
-
-export function checkQueryEmbeds(facts: Required<IndexFacts>, pages: Page[]) {
-  const problems: string[] = [];
-  let ix: Index | null = null;
-  for (const page of pages) {
-    markdownLines(page.body).forEach(({ line, prose }, li) => {
-      if (!prose) return;
-      for (const m of line.matchAll(QUERY_EMBED_RE)) {
-        const where = `${page.slug}:${li + 1 + page.bodyOffset}: query:${m[2]}`;
-        const e = parseQueryEmbed(m[2]);
-        const spec = QUESTION[e.q];
-        if (!spec) { problems.push(`${where}: unknown question ${e.q} (use ${Object.keys(QUESTION).join(", ")})`); continue; }
-        if (e.unknown.length) problems.push(`${where}: unknown parameter ${e.unknown.join(", ")}`);
-        const missing = spec.args.filter((k) => !e[k]);
-        if (missing.length) { problems.push(`${where}: needs ${missing.join(" and ")}`); continue; }
-        ix ??= buildIndex(facts);
-        const a = askQuestion(ix, e);
-        if (a.error !== undefined) problems.push(`${where}: ${a.error.split("\n")[0]}`);
-        else if (a.empty) problems.push(`${where}: the pinned answer is empty (${a.summary || "nothing found"})`);
-      }
-    });
-  }
-  return problems;
-}
 
 type Register = (file: string, start: number, end: number) => [string, { gh: string; hl?: number }];
 export function exploreSite(atlas: Atlas, facts: Required<IndexFacts>, head: string) {

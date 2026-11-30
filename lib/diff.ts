@@ -20,8 +20,8 @@ export type Change = Effect.Success<ReturnType<typeof compare>>;
 
 export const diff = (atlas: Atlas, range: string, { id }: { id?: string } = {}) => Effect.scoped(Effect.gen(function* () {
   const [baseArg, headArg] = range.includes("..") ? range.split(/\.\.\.?/) : [range, "HEAD"];
-  const base = (yield* atlas.git("rev-parse", "--verify", `${baseArg || "HEAD"}^{commit}`)).trim();
   const head = (yield* atlas.git("rev-parse", "--verify", `${headArg || "HEAD"}^{commit}`)).trim();
+  const base = (yield* (range.includes("...") ? atlas.git("merge-base", baseArg || "HEAD", head) : atlas.git("rev-parse", "--verify", `${baseArg || "HEAD"}^{commit}`))).trim();
   const tmp = yield* makeTempDirectory("atlas-diff-");
   const B = yield* snapshot(atlas, base, path.join(tmp, "base")), H = yield* snapshot(atlas, head, path.join(tmp, "head"));
   return yield* compare(atlas, B, H, { base, head, id: id ?? `${base.slice(0, 7)}-${head.slice(0, 7)}` });
@@ -56,7 +56,6 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   for (const line of (yield* atlas.git("diff", "-U0", "-M", "--no-color", base, head)).split("\n")) {
     const f = line.match(/^\+\+\+ b\/(.*)$/);
     if (f) { cur = byPath.get(f[1]); continue; }
-    if (line.startsWith("+++ /dev/null")) { cur = undefined; continue; }
     const d = line.match(/^diff --git a\/(.*) b\/(.*)$/);
     if (d) { cur = byPath.get(d[2]); continue; }
     const h = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
@@ -93,11 +92,10 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   };
   type CompEdges = ReturnType<typeof compEdges>;
   const eB = compEdges(B), eH = compEdges(H);
-  const importLine = (S: Snapshot, from: string, to: string) => S.files[from]?.imports.find((i) => i.file === to)?.line ?? 1;
-  const edgeEv = (S: Snapshot, list: FileEdge[]) => { const e = list[0]; return { file: e.from, line: importLine(S, e.from, e.to), detail: `${e.from} imports ${(e.names ?? []).slice(0, 3).join(", ") || "*"} from ${e.to}`, count: list.length }; };
+  const edgeEv = (list: FileEdge[]) => { const e = list[0]; return { file: e.from, line: e.line, detail: `${e.from} imports ${(e.names ?? []).slice(0, 3).join(", ") || "*"} from ${e.to}`, count: list.length }; };
   const graph = (m: CompEdges) => { const g: Record<string, string[]> = {}; for (const e of m.values()) (g[e.from] ??= []).push(e.to); return g; };
-  const edgesAdded = [...eH].filter(([k]) => !eB.has(k)).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(H, e.edges) }));
-  const edgesRemoved = [...eB].filter(([k]) => !eH.has(k)).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(B, e.edges) }));
+  const edgesAdded = [...eH].filter(([k]) => !eB.has(k)).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(e.edges) }));
+  const edgesRemoved = [...eB].filter(([k]) => !eH.has(k)).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(e.edges) }));
   const compOfFile = new Map<ChangedFile, string>();
   for (const f of files) if (H.files[f.path] || B.files[oldPath(f)]) compOfFile.set(f, H.files[f.path] ? H.owner[f.path] : B.owner[oldPath(f)]);
   const comps = new Map<string, CompChange>();
@@ -176,7 +174,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const result = {
     id, base, head, subject: (yield* atlas.git("log", "-1", "--format=%s", head)).trim(), date: (yield* atlas.git("log", "-1", "--format=%cI", head)).trim(), commits: +(yield* atlas.git("rev-list", "--count", `${base}..${head}`)).trim(),
     files, decls, components: [...comps.values()], neighbors: [...neighbors].sort(), edgesAdded, edgesRemoved,
-    context: [...eH].filter(([k, e]) => eB.has(k) && (comps.has(e.from) || comps.has(e.to))).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(H, e.edges) })),
+    context: [...eH].filter(([k, e]) => eB.has(k) && (comps.has(e.from) || comps.has(e.to))).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(e.edges) })),
     blast: { files: reachedFiles.filter((f) => !byPath.has(f)).length, components: blastComps, entries: entries.slice(0, LIMIT) },
     risks: { newCycles, rulesBroken, divergences, missingPartners: missingPartners.sort((a, b) => b.degree - a.degree).slice(0, LIMIT), staleClaims: claims },
     review: filesByComp,

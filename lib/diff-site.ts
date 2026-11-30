@@ -108,9 +108,9 @@ export const standalonePage = (atlas: Atlas, r: Change) =>
   Effect.gen(function* () {
   const { body, ev } = yield* changePage(atlas, r);
   const inline = (text: string) => text.replace(/<\/script/gi, "<\\/script");
-  const assets = Object.fromEntries(yield* Effect.forEach(["kit.css", "site.css", "kit.js"], (f) => Effect.map(readText(path.join(ROOT, "site/assets", f)), (t) => [f, inline(t)] as const)));
+  const assets = Object.fromEntries(yield* Effect.forEach(["kit.css", "site.css"], (f) => Effect.map(readText(path.join(ROOT, "site/assets", f)), (t) => [f, inline(t)] as const)));
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(r.subject)} · ${esc(atlas.config.name)}</title>
 <style>${assets["kit.css"]}\n${assets["site.css"]}\n${CHANGE_CSS}\nmain.solo { max-width: 1000px; margin: 0 auto; padding: 24px 20px 48px; }</style></head>
 <body><main class="solo">${body}</main>
-<script type="application/json" id="ev">${JSON.stringify(ev).replace(/</g, "\\u003c")}</script><script>${assets["kit.js"]}</script><script>${inline(siteScript())}</script></body></html>`;
+<script type="application/json" id="ev">${JSON.stringify(ev).replace(/</g, "\\u003c")}</script><script>${inline(siteScript())}</script></body></html>`;
   });

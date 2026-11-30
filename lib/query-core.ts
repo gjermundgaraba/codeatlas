@@ -236,7 +236,7 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
     const rank: Record<string, number> = { yields: 0, composes: 1, runs: 1, "provided-by": 1, ref: 2, type: 3, member: 4 };
     const best = new Map<string, Edge>();
     for (const e of r.ids.flatMap((id) => ix.inn.get(id) ?? [])) {
-      if (set.has(e.from) || !(kinds.has(e.kind) || e.kind === "type") || !noTests(e.from)) continue;
+      if (set.has(e.from) || !kinds.has(e.kind) || !noTests(e.from)) continue;
       const cur = best.get(e.from);
       if (!cur || rank[e.kind] < rank[cur.kind]) best.set(e.from, e);
     }
@@ -252,7 +252,7 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
     let frontier = [...r.ids];
     for (let d = 1; d <= depth && frontier.length; d++) {
       const next: string[] = [];
-      for (const id of frontier) for (const e of ix.inn.get(id) ?? []) if ((kinds.has(e.kind) || e.kind === "type") && !seen.has(e.from) && noTests(e.from)) { seen.set(e.from, d); next.push(e.from); }
+      for (const id of frontier) for (const e of ix.inn.get(id) ?? []) if (kinds.has(e.kind) && !seen.has(e.from) && noTests(e.from)) { seen.set(e.from, d); next.push(e.from); }
       frontier = next;
     }
     for (const id of r.ids) seen.delete(id);
@@ -524,7 +524,7 @@ export function packFacts({ graph, units, entries, files, fileEdges, components,
     files: fl.map((f): [string, string, number, number, [string, number][]] => { const r = files[f]; return [f, r.module, r.test ? 1 : 0, r.loc, (r.defs ?? []).map((d): [string, number] => [d.name, d.start])]; }),
     decls: ids.map((id): [number, string, string, number, number] => { const d = graph!.decls[id]; return [fi.get(d.file)!, d.name, d.kind, d.start, d.end]; }),
     refs: (graph?.refs ?? []).map((r): [number, number, number, number, number] => [di.get(r.from)!, di.get(r.to)!, r.kind === "type" ? 1 : 0, r.count ?? 1, r.line]),
-    edges: fileEdges.map((e): [number, number, number, number, string[]] => [fi.get(e.from)!, fi.get(e.to)!, e.typeOnly ? 1 : 0, e.weight, e.names]),
+    edges: fileEdges.map((e): [number, number, number, number, string[], number] => [fi.get(e.from)!, fi.get(e.to)!, e.typeOnly ? 1 : 0, e.weight, e.names, e.line]),
     components: components ? fl.map((f) => components[f] ?? null) : null,
   };
 }
@@ -534,7 +534,15 @@ export function unpackFacts(p: Packed): IndexFacts {
   const decls: Record<string, { file: string; name: string; kind: string; start: number; end: number }> = {}, ids: string[] = [];
   for (const [fi, name, kind, start, end] of p.decls) { const id = `${fl[fi]}#${name}`; ids.push(id); decls[id] = { file: fl[fi], name, kind, start, end }; }
   const refs = p.refs.map(([a, b, t, count, line]) => ({ from: ids[a], to: ids[b], kind: t ? "type" as const : "value" as const, count, line }));
-  const fileEdges = p.edges.map(([a, b, t, weight, names]) => ({ from: fl[a], to: fl[b], typeOnly: !!t || undefined, weight, names }));
+  const fileEdges = p.edges.map(([a, b, t, weight, names, line]) => ({ from: fl[a], to: fl[b], typeOnly: !!t || undefined, weight, names, line }));
   const components = p.components ? Object.fromEntries(fl.map((f, i) => [f, p.components![i]]).filter((x): x is [string, string] => !!x[1])) : null;
   return { graph: { decls, refs }, units: p.units, entries: p.entries, files, fileEdges, components, moduleOrder: p.moduleOrder };
+}
+
+export function parseQueryEmbed(arg: string) {
+  const [q, qs = ""] = arg.split("?");
+  const u = new URLSearchParams(qs);
+  const unknown = unknownKeys(u);
+  u.set("q", q);
+  return { ...readQuestion(u), unknown };
 }

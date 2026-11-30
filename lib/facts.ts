@@ -9,7 +9,7 @@ export interface Import {
   names?: string[];
   typeOnly?: boolean;
   weight?: number;
-  line?: number;
+  line: number;
 }
 export interface FileRecord {
   lang: string;
@@ -24,7 +24,7 @@ export interface FileRecord {
   rank?: number;
 }
 export type Files = Record<string, FileRecord>;
-export interface FileEdge { from: string; to: string; weight: number; names: string[]; typeOnly?: true | undefined }
+export interface FileEdge { from: string; to: string; weight: number; names: string[]; typeOnly?: true | undefined; line: number }
 
 export interface Decl extends Def { file: string }
 export interface Ref { from: string; to: string; kind: "type" | "value"; count: number; line: number }
