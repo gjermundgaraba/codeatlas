@@ -20,7 +20,7 @@ export const noFramework: Framework = { runtime: NOTHING, holdsFn: NOTHING, hand
 
 type Binding =
   | { kind: "service"; service: string }
-  | { kind: "client"; client: string; key: string; store?: boolean }
+  | { kind: "client"; client: string; key: string }
   | { kind: "imported"; imported: string }
   | { kind: "made"; made: string }
   | { kind: "contract"; contract: string; client: string; key: string };
@@ -29,7 +29,7 @@ const CONTRACT_DISPATCH_PREFIX = "contract:";
 const RUNTIME = /^(node:|react$|react-dom|@types\/|tslib$)/;
 const STORE = /sql|\bdb\b|database|redis|\bkv\b|mongo|prisma|drizzle|knex|kysely|postgres|\bpg\b|mysql|sqlite|dynamo|firestore|storage|cache/i;
 const CLIENT_TYPE = /(Client|Adapter|Harness|Runtime|Api|API|Sdk|SDK|Connection|Pool|Session|Conversation|Bus|Queue|Broker|Bot|Server|Socket|Transport|Store|Database|Db|Cache|Octokit|Agent)$/;
-const DATA_METHOD = /^(map|filter|join|find|findIndex|forEach|reduce|some|every|includes|slice|splice|push|pop|shift|concat|sort|flat|flatMap|keys|values|entries|toString|trim|split|replace|startsWith|endsWith|indexOf|at|get|has|set|then|catch|finally|pipe)$/;
+const IN_PROCESS_METHOD = /^(map|filter|join|find|findIndex|forEach|reduce|some|every|includes|slice|splice|push|pop|shift|concat|sort|flat|flatMap|keys|values|entries|toString|trim|split|replace|startsWith|endsWith|indexOf|at|get|has|set|then|catch|finally|pipe|\$?(withT|t)ransaction)$/;
 const HANDLER = /^(catch\w*|onError|retry\w*)$/;
 const SUBSET_TYPE = /^(Pick|Omit|Partial|Required|Readonly)$/;
 
@@ -54,6 +54,7 @@ type PackageJson = { name?: string; bin?: string | Record<string, string> };
 export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], { isTest, entryCalls = [], packages }: { isTest: (f: string) => boolean | undefined; entryCalls?: EntryCalls | undefined; packages: readonly [string, PackageJson][] }): Calls {
   const { ts, checker, sources, decls, declOfNode, symbolTarget, lineOf, rel, sym, aliased, importOf, text, calleeText, isFn, unwrap, outer, returnedBy, stringOf } = ctx;
   const runtime = (spec: string) => RUNTIME.test(spec) || fw.runtime.test(spec);
+  const outside = (b: { client: string; key: string }, text: string): SiteBody & Pick<At, "text"> => ({ via: "external", system: b.client, bind: b.key, store: isStoreName(b.client) || undefined, text });
   const containsFn = (n: any, d = 0): boolean => {
     n = unwrap(n);
     if (!n || d > 6) return false;
@@ -309,7 +310,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
   const yieldedBinding = (y: ts.Node | undefined, at: ts.Node): Binding | null => {
     const r = y && ts.isYieldExpression(y) && y.asteriskToken && y.expression ? fw.serviceOf(unwrap(y.expression)) : null;
     if (!r) return null;
-    return r.kind === "external" ? { kind: "client", client: r.name, key: keyAt(at), store: isStoreName(r.name) } : { kind: "service", service: r.id };
+    return r.kind === "external" ? { kind: "client", client: r.name, key: keyAt(at) } : { kind: "service", service: r.id };
   };
   const bindCache = new Map<ts.Node, Binding | null>();
   const bindingOf = (id: ts.Identifier): Binding | null => {
@@ -380,7 +381,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
         const r = rootOf(e);
         let x: any = unwrap(e), ns: string | null = null;
         while (x && !ns && (ts.isCallExpression(x) || ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x))) { const l = fw.serviceOf(x); if (l?.kind === "external") ns = l.name; x = unwrap(x.expression); }
-        if (ns) return { kind: "client", client: ns, key: `external:${ns}`, store: isStoreName(ns) };
+        if (ns) return { kind: "client", client: ns, key: `external:${ns}` };
         const b = r && ts.isIdentifier(r) ? bindingOf(r) : ts.isCallExpression(unwrap(e)) ? returnedBinding(unwrap(e)) : null;
         if (b?.kind === "client" || b?.kind === "service") return b;
       }
@@ -544,11 +545,11 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
           else if (b?.kind === "service" && (member || iface?.service)) add(callee, owner, scopeNode, { via: "service", service: b.service, member: member ?? callee.name.text, text: chain });
           else if (iface?.service) add(callee, owner, scopeNode, { via: "service", service: iface.service, member: callee.name.text, text: chain });
           else if (iface?.key) add(callee, owner, scopeNode, { via: "dynamic", iface: iface.iface, member: callee.name.text, decl: `${iface.file}:${iface.line}`, dispatch: { kind: "iface", key: iface.key }, text: chain });
-          else if ((b?.kind === "client" || b?.kind === "contract") && !DATA_METHOD.test(callee.name.text)) {
+          else if ((b?.kind === "client" || b?.kind === "contract") && !IN_PROCESS_METHOD.test(callee.name.text)) {
             const handlers = (n.arguments ?? []).flatMap((a: ts.Node) => { const x = rootOf(a); const id = x && ts.isIdentifier(x) ? scopeTarget(x) : null; return id && scopes[id]?.fn ? [id] : []; });
             add(callee, owner, scopeNode, handlers.length
               ? { via: "register", system: b.client, bind: b.key, handlers, member: callee.name.text, text: chain }
-              : { via: "external", system: b.client, bind: b.key, store: (b.kind === "client" && b.store) || isStoreName(b.client) || undefined, text: chain });
+              : outside(b, chain));
           }
         }
       } else if (ts.isObjectLiteralExpression(n) && defined.has(n)) {
@@ -561,7 +562,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
       } else if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && !(ts.isCallExpression(n.parent) && unwrap(n.parent.expression) === n)) {
         const b = bindingOf(n.expression);
         if (b?.kind === "service") add(n, owner, scopeNode, { via: "service", service: b.service, member: n.name.text, text: n.getText() });
-        else if (b?.kind === "client" && !DATA_METHOD.test(n.name.text) && (ts.isCallExpression(n.parent) && n.parent.arguments.includes(n)) && checker.getTypeAtLocation(n).getCallSignatures().length) add(n, owner, scopeNode, { via: "external", system: b.client, bind: b.key, store: b.store || isStoreName(b.client) || undefined, text: n.getText() });
+        else if (b?.kind === "client" && !IN_PROCESS_METHOD.test(n.name.text) && (ts.isCallExpression(n.parent) && n.parent.arguments.includes(n)) && checker.getTypeAtLocation(n).getCallSignatures().length) add(n, owner, scopeNode, outside(b, n.getText()));
       } else if (ts.isIdentifier(n) && n.parent && !(ts.isCallExpression(n.parent) && n.parent.expression === n) && !(ts.isNewExpression(n.parent) && n.parent.expression === n) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) && !("name" in n.parent && n.parent.name === n) && !ts.isPropertyAssignment(n.parent)) {
         const t = scopeTarget(n);
         if (t && t !== owner) add(n, owner, scopeNode, { via: "call", to: t, ref: true, text: n.text });
