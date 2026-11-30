@@ -155,9 +155,7 @@ function containerBlock(c: Container, evidence: string) {
 }
 
 function starterSystem(atlas: Atlas, inv: Inventory, evidence: string) {
-  return `// Hand-owned part of the architecture model, written once by \`atlas analyze\` as a starter.
-// Every element and relation cites the code that backs it; see \`atlas brief model\`.
-// Deployment/config files found: ${inv.deploy.slice(0, 12).join(", ") || "none"}
+  return `// Deployment/config files found: ${inv.deploy.slice(0, 12).join(", ") || "none"}
 
 specification {
   element person {

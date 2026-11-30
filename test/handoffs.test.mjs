@@ -20,16 +20,26 @@ const setConfig = (fn) => {
   fs.writeFileSync(p, JSON.stringify(c, null, 1));
 };
 
-test("a fresh atlas builds before any agent stage", () => {
+test("a fresh atlas builds before any agent stage and analyze preserves hand edits", () => {
   const b = f.atlas("build");
   assert.equal(b.code, 0, b.out);
   assert.match(b.out, /no problems/);
-  assert.match(f.read("content/model/system.c4"), /system = softwareSystem[\s\S]*?evidence '⟦README\.md#L1-L4⟧'/);
+  const model = "content/model/system.c4";
+  const starter = f.read(model);
+  assert.match(starter, /system = softwareSystem[\s\S]*?evidence '⟦README\.md#L1-L4⟧'/);
   const ix = buildIndex(unpackFacts(JSON.parse(f.read("build/site/data/explore.json"))));
   const answer = ask(ix, "path", { thing: "handleRequest", to: "saveOrder" });
   const cli = f.atlas("query", "path", "handleRequest", "saveOrder", "--json");
   assert.equal(cli.code, 0, cli.out);
   assert.deepEqual(answer.json, JSON.parse(cli.out));
+
+  const edited = starter.replace(/^    description '.*'$/m, "    description 'Accepts and stores orders'");
+  assert.notEqual(edited, starter);
+  f.write(model, edited);
+  const a = f.atlas("analyze");
+  assert.equal(a.code, 0, a.out);
+  assert.equal(f.read(model), edited);
+  f.write(model, starter);
 });
 
 test("reflexion warnings fold into one count line", () => {
