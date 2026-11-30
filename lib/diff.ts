@@ -2,7 +2,8 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import { loadFacts, exec, exists, gitIn, makeDirectory, makeTempDirectory, readJSON, readJSONL, readText, writeJSON, type Atlas } from "./io.ts";
 import type { Claim } from "./content.ts";
-import { analyzeGraph, gitSignals } from "./analyze/graph.ts";
+import { analyzeGraph } from "./analyze/graph.ts";
+import { gitSignals, type GitSignals } from "./analyze/git-signals.ts";
 import { componentKey, containerId, fileOwners } from "./analyze/model.ts";
 import { layerOrder, scc } from "./query-core.ts";
 import { ruleFacts, runRules, type EvidenceRow } from "./rules.ts";
@@ -146,17 +147,12 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   }
 
   const atHead = (yield* exists(atlas.facts("coupling.json"))) && (yield* readText(atlas.facts("head.txt")).pipe(Effect.orElseSucceed(() => ""))).trim() === head;
-  let coupling: { entity: string; coupled: string; degree: number; shared: number; imports?: boolean }[];
-  if (atHead) coupling = yield* readJSON(atlas.facts("coupling.json"));
-  else {
-    const py = yield* gitSignals(atlas.config, H.a.target, H.a.facts());
-    coupling = py.code === 0 ? yield* readJSON(H.a.facts("coupling.json"), []) : [];
-  }
+  const coupling: GitSignals["coupling"] = atHead ? yield* readJSON(atlas.facts("coupling.json")) : (yield* gitSignals(H.a.git, H.files, H.fileEdges, atlas.config.gitMonths ?? 12)).coupling;
   const changed = new Set(files.map((f) => f.path));
   const missingPartners: { changed: string; partner: string; degree: number; shared: number; imports: boolean }[] = [];
   for (const c of coupling) {
     if (c.degree < COUPLING_MIN) continue;
-    for (const [a, b] of [[c.entity, c.coupled], [c.coupled, c.entity]]) if (changed.has(a) && !changed.has(b) && H.files[b] !== undefined) missingPartners.push({ changed: a, partner: b, degree: c.degree, shared: c.shared, imports: !!c.imports });
+    for (const [a, b] of [[c.entity, c.coupled], [c.coupled, c.entity]]) if (changed.has(a) && !changed.has(b) && H.files[b] !== undefined) missingPartners.push({ changed: a, partner: b, degree: c.degree, shared: c.shared, imports: c.imports });
   }
 
   let claims: { id: string; page: string; claim: string }[] | null = null;

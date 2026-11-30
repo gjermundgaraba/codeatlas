@@ -9,7 +9,8 @@ import * as Option from "effect/Option";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 import { AtlasError, ROOT, type AtlasConfig } from "../lib/util.ts";
 import { loadFacts, exists, listFiles, loadAtlas, makeDirectory, readJSON, readText, run, writeJSON, writeText, type Atlas } from "../lib/io.ts";
-import { analyzeGraph, gitSignals } from "../lib/analyze/graph.ts";
+import { analyzeGraph } from "../lib/analyze/graph.ts";
+import { gitSignals } from "../lib/analyze/git-signals.ts";
 import { REFLEXION_CLASSES } from "../lib/facts.ts";
 import { writeSummary } from "../lib/analyze/summary.ts";
 import { generateModel } from "../lib/analyze/model.ts";
@@ -55,9 +56,10 @@ const init = Command.make("init", {
 const analyze = Command.make("analyze", {}, () => withAtlas((atlas) => Effect.gen(function* () {
     const t0 = Date.now();
     const g = yield* analyzeGraph(atlas);
-    console.log(`graph: ${g.files} files, ${g.edges} import edges, ${g.modules} modules; adapters ${JSON.stringify(g.adapters)}`);
-    const py = yield* gitSignals(atlas.config, atlas.target, atlas.facts());
-    console.log(py.code === 0 ? `git: ${py.stdout.trim()}` : `git: FAILED ${py.stderr.slice(-400)}`);
+    console.log(`graph: ${Object.keys(g.files).length} files, ${g.edges.length} import edges, ${g.modules} modules; adapters ${JSON.stringify(g.adapters)}`);
+    const s = yield* gitSignals(atlas.git, g.files, g.edges, atlas.config.gitMonths ?? 12);
+    for (const [name, data] of [["hotspots", s.hotspots], ["coupling", s.coupling], ["cochange-pairs", s.cochangePairs], ["commits", s.commits], ["git-summary", s.summary]] as const) yield* writeJSON(atlas.facts(`${name}.json`), data);
+    console.log(`git: ${JSON.stringify(s.summary)}`);
     const c = yield* Effect.option(run("uv", ["run", "-q", "--with", "igraph", "--with", "leidenalg", "--with", "scikit-learn", "python", "-I", path.join(ROOT, "lib/analyze/cluster.py"), atlas.facts()]));
     if (Option.isNone(c)) console.log("clusters: skipped (uv not found)");
     else console.log(c.value.code === 0 ? `clusters: ${c.value.stdout.trim()}` : `clusters: FAILED ${c.value.stderr.slice(-400)}`);
