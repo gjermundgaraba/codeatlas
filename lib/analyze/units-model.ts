@@ -1,7 +1,6 @@
 import path from "node:path";
 import type { AtlasConfig } from "../util.ts";
 import type { Entry, Files, Graph, Layer, Service, Units } from "../facts.ts";
-import { providers } from "../facts.ts";
 
 interface EntryUnit { unit: string; kind?: string; label: string; file: string; line: number | undefined; wiring?: boolean }
 interface UnitComp {
@@ -24,7 +23,7 @@ const KNOWN: [RegExp, string][] = [
 const ENTRY_KINDS = ["main", "route", "handler", "http", "worker", "process", "background"];
 
 // LikeC4 rejects a second declaration of an element kind or tag.
-export function unitsSpec(handC4: string[]) {
+export function generatedSpec(handC4: string[]) {
   const handKinds = new Set<string>(), handTags = new Set<string>();
   for (const text of handC4) {
     for (const m of text.matchAll(/^\s*(element|tag)\s+(\w+)\s*(\{|$)/gm)) (m[1] === "element" ? handKinds : handTags).add(m[2]);
@@ -49,7 +48,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
   const parent: Record<string, string> = {};
   const find = (x: string): string => (parent[x] === x ? x : (parent[x] = find(parent[x])));
   for (const s of units.services) parent[s.id] = s.id;
-  const providersOf = (s: Service) => providers(s).filter((p) => !isWiring(layers[p]));
+  const providersOf = (s: Service) => s.providedBy.filter((p) => !isWiring(layers[p]));
   const byProvider: Record<string, string[]> = {};
   for (const s of units.services) for (const p of providersOf(s)) (byProvider[p] ??= []).push(s.id);
   for (const ss of Object.values(byProvider)) for (const s of ss.slice(1)) parent[find(s)] = find(ss[0]);

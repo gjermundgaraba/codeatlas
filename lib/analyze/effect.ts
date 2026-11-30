@@ -182,7 +182,7 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
   const arr = (s: Iterable<string>) => [...s].sort();
   return {
     units: {
-      services: Object.values(services).map((s) => ({ ...s, providedBy: providedBy[s.id] ?? [], providedInline: arr(inlineProvidersByService[s.id] ?? []), usedBy: [...new Set(usedBy[s.id] ?? [])].sort() })),
+      services: Object.values(services).map((s) => ({ ...s, providedBy: providedBy[s.id] ?? arr(inlineProvidersByService[s.id] ?? []), usedBy: [...new Set(usedBy[s.id] ?? [])].sort() })),
       layers: Object.values(layers).map((L) => ({ ...L, provides: arr(L.provides), requires: arr(L.requires), composes: arr(L.composes), kinds: arr(L.kinds) })),
       externals: Object.values(externals).map((e) => ({ ...e, requiredBy: arr(e.requiredBy) })),
       uses: [...uses.values()],

@@ -390,16 +390,20 @@ test("a workspace package's root conditional export resolves to its tracked entr
   assert.deepEqual(imports, [["@shop/store", "packages/store/src/orders.ts"], ["@shop/gone", "unresolved"]]);
 });
 
-test("an author's relation that makes a view edge read [...] fails check, and a service re-provided inline stays with its layer", () => {
+test("an author's relations that make a view edge read [...] fail check until the view titles the edge", () => {
   const meta = "    metadata {\n      source 'docs'\n      evidence 'README.md'\n    }";
   const nested = `  system.api.src -> system.store.src 'hands each order over' {\n${meta}\n  }\n  system.api.src -> system.store.src 'reads the stock' {\n${meta}\n  }\n`;
   f.write("content/model/intent.c4", `model {\n${nested}}\n`);
-  assert.match(f.atlas("check").out, /model view containers: edge system\.api -> system\.store merges \d+ relations and reads \[\.\.\.\]/);
-  f.write("content/model/intent.c4", `model {\n${nested}  system.api -> system.store 'stores orders' {\n${meta}\n  }\n}\n`);
+  assert.match(f.atlas("check").out, /model view containers: edge system\.api -> system\.store .*\[\.\.\.\]/);
+  const views = f.read("content/model/views.c4");
+  f.write("content/model/views.c4", views.replace("include system, system.*, user", "include system, system.*, user\n    include system.api -> system.store with { title 'stores orders' }"));
   const ok = f.atlas("check");
   assert.equal(ok.code, 0, ok.out);
   fs.rmSync(path.join(f.dir, "content/model/intent.c4"));
+  f.write("content/model/views.c4", views);
+});
 
+test("a service a function re-provides inline stays a component with its layer", () => {
   f.writeRepo("packages/store/src/clock.ts", `import { Context, Layer } from "effect";
 export class Clock extends Context.Service<Clock, { readonly now: () => number }>()("Clock") {
   static readonly layer = Layer.succeed(Clock, { now: () => 0 });

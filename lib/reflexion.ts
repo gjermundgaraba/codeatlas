@@ -2,7 +2,7 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import { exists, likec4, listFiles, makeDirectory, readJSON, writeJSON, type Atlas, type Facts } from "./io.ts";
 import { AtlasError, type AtlasConfig } from "./util.ts";
-import { REFLEXION_CLASSES, providers as providersOf } from "./facts.ts";
+import { REFLEXION_CLASSES } from "./facts.ts";
 
 interface Item { kind: string; file: string; line: number; target?: string; targetLine?: number; detail: string }
 interface Declared { id: string; from: string; to: string; title: string; source: string; evidence: string; declaredAs?: string }
@@ -69,7 +69,7 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   }
   if (units) {
     const layerById = new Map(units.layers.map((L) => [L.id, L]));
-    const providers = new Map(units.services.map((s) => [s.id, providersOf(s)]));
+    const providers = new Map(units.services.map((s) => [s.id, s.providedBy]));
     const svcName = new Map(units.services.map((s) => [s.id, s.name]));
     for (const u of units.uses) {
       const a = keyOf(u.file);

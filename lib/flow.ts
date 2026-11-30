@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import { exists, loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
 import { AtlasError, fail } from "./util.ts";
 import type { CallEntry, Calls, Cond, Files, Scope, Site, Units } from "./facts.ts";
-import { FUNCTION_PARAMETER_MEMBER, providers as providersOf } from "./facts.ts";
+import { FUNCTION_PARAMETER_MEMBER } from "./facts.ts";
 
 interface Reader { e: CallEntry; at: string; hops: number }
 interface Stop { kind: string; site: Site; system?: string; note?: string; tables?: { writes: string[]; reads: string[] }; table?: string; readers?: Reader[] }
@@ -134,7 +134,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
         if (im.length) { for (const t of im) follow(t, s, { kind: "service", service: s.service!, member: s.member!, layer: layerAbove(t), alternatives: im.length > 1 ? im : undefined }); }
         else {
           const svc = services.get(s.service!);
-          const providers = svc ? providersOf(svc) : [];
+          const providers = svc?.providedBy ?? [];
           node.stops.push({ kind: "unresolved", site: s, note: `\`${s.text}\` calls ${shortId(s.service!)}.${s.member}; ${providers.length ? `it is provided by ${providers.map(shortId).join(", ")}, but no member named ${s.member} was found there (built dynamically, or by a library)` : "no layer in the repository provides it"}` });
         }
       } else if (s.via === "sql") node.stops.push({ kind: "store", system: s.system, tables: { writes: s.writes!, reads: s.reads! }, site: s });

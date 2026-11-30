@@ -198,7 +198,7 @@ const checkModel = (model: any, tracked: Set<string>, lines: Lines, problems: st
     if (over) problems.push(`model view ${v.id}: ${over} (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
     for (const e of v.edges ?? []) {
       const merged: any[] = e.relations.map((id: string) => model.relations[id]);
-      if (e.label === "[...]" && merged.some((r) => !r.tags?.includes("generated"))) problems.push(`model view ${v.id}: edge ${e.source} -> ${e.target} merges ${merged.length} relations and reads [...]; declare one relation between them that says what they exchange`);
+      if (e.label === "[...]" && merged.some((r) => !r.tags?.includes("generated"))) problems.push(`model view ${v.id}: edge ${e.source} -> ${e.target} merges ${merged.length} relations and reads [...]; title the edge in the view with include ${e.source} -> ${e.target} with { title '…' }`);
     }
   }
   return { items: items.length, sources };
