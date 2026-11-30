@@ -6,7 +6,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { citedBy, evidence } from "./evidence.ts";
-import type { Cited } from "../../lib/facts.ts";
+import { lineSpan, type Cited } from "../../lib/facts.ts";
 
 const HOVER_DELAY = 150, LEAVE_DELAY = 250;
 
@@ -102,7 +102,7 @@ export const CitePopover = Html.component({
 });
 
 const panel = <M>(h: Html.H<M>, e: Cited) => {
-  const where = e.hl ? `:${e.hl}` : `#L${e.start}${e.end !== e.start ? `-L${e.end}` : ""}`;
+  const where = `:${e.hl ?? lineSpan(e.start, e.end)}`;
   return [
     h.header.children(
       h.b(e.path + where),

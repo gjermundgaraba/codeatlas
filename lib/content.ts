@@ -81,14 +81,20 @@ function defaultGroup(kind: string): string | undefined {
   return ({ overview: "Start", guide: "Guide", wiki: "Wiki", flow: "Flows", decision: "Decisions", eval: "Evaluation", agents: "For agents", note: "Notes" } as Record<string, string>)[kind];
 }
 
-export interface DiagramRef { where: string; path: string; start: number; end: number; text: string }
+export interface EvidenceRange { path: string; start: number; end: number }
+export interface DiagramRef extends EvidenceRange { where: string; text: string }
+export interface ParsedDiagram {
+  title: string; kind: "flow" | "sequence"; caption?: string;
+  nodes: { id: string; label: string; sub?: string; highlight?: boolean; ref?: EvidenceRange }[];
+  edges: { from: string; to: string; label: string; highlight?: boolean; dashed?: boolean; ref?: EvidenceRange }[];
+}
 /** A checked diagram, content/views/<name>.json:
  *    { "title": "<the one-sentence point>", "kind": "flow" | "sequence", "caption": "...",
  *      "nodes": [{ "id", "label", "sub"?, "evidence"?: "path#La-Lb", "highlight"? }],
  *      "edges": [{ "from", "to", "label", "evidence": "path#La-Lb", "highlight"?, "dashed"? }] }
  *  Every edge needs a label and evidence; `atlas check` verifies each evidence range like a citation.
  *  Sequence edges are messages in order; flow nodes are laid out in layers along the edges. */
-export function parseDiagram(name: string, raw: string): { name: string; spec?: any; errors: string[]; refs: DiagramRef[] } {
+export function parseDiagram(name: string, raw: string): { name: string; spec?: ParsedDiagram; errors: string[]; refs: DiagramRef[] } {
   const errors: string[] = [];
   let d;
   try { d = JSON.parse(raw); } catch (e) { return { name, errors: [`invalid JSON ${(e as Error).message}`], refs: [] }; }
@@ -103,15 +109,17 @@ export function parseDiagram(name: string, raw: string): { name: string; spec?: 
   const refs: DiagramRef[] = [];
   const ref = (where: string, ev: unknown, text: string) => {
     const m = String(ev ?? "").match(/^(.+?)#L(\d+)(?:-L(\d+))?$/);
-    if (!m) { errors.push(`${where}: evidence must be path#La-Lb, not ${JSON.stringify(ev ?? null)}`); return; }
-    refs.push({ where, path: m[1], start: +m[2], end: +(m[3] ?? m[2]), text });
+    if (!m) { errors.push(`${where}: evidence must be path#La-Lb, not ${JSON.stringify(ev ?? null)}`); return undefined; }
+    const r = { where, path: m[1], start: +m[2], end: +(m[3] ?? m[2]), text };
+    refs.push(r);
+    return r;
   };
-  nodes.forEach((n) => { if (n.evidence) ref(`node ${n.id}`, n.evidence, `${n.label}${n.sub ? ` (${n.sub})` : ""}`); });
-  edges.forEach((e, i) => {
+  const refNodes = nodes.map((n) => ({ ...n, ref: n.evidence ? ref(`node ${n.id}`, n.evidence, `${n.label}${n.sub ? ` (${n.sub})` : ""}`) : undefined }));
+  const refEdges = edges.map((e, i) => {
     const where = `edge ${i + 1} ${e.from} -> ${e.to}`;
     for (const end of [e.from, e.to]) if (!ids.has(end)) errors.push(`${where}: ${end} is not a node`);
     if (!e.label) errors.push(`${where}: needs a label saying what it carries or does`);
-    ref(where, e.evidence, `${ids.has(e.from) ? nodes.find((n) => n.id === e.from).label : e.from} ${e.label ?? "->"} ${ids.has(e.to) ? nodes.find((n) => n.id === e.to).label : e.to}`);
+    return { ...e, ref: ref(where, e.evidence, `${ids.has(e.from) ? nodes.find((n) => n.id === e.from).label : e.from} ${e.label ?? "->"} ${ids.has(e.to) ? nodes.find((n) => n.id === e.to).label : e.to}`) };
   });
-  return { name, spec: { ...d, kind: d.kind ?? "flow", nodes, edges }, errors, refs };
+  return { name, spec: { ...d, kind: d.kind ?? "flow", nodes: refNodes, edges: refEdges }, errors, refs };
 }

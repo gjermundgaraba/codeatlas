@@ -1,6 +1,7 @@
 import type { View } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
 import type { Answer, Index, Part, Row } from "./query-core.ts";
+import { chipLabel } from "./facts.ts";
 
 export type Evidence = { file: string; line?: number | undefined; end?: number | undefined; decl?: boolean };
 export type Cite = (ev: Evidence) => Record<string, string>;
@@ -11,7 +12,7 @@ export const citeSpan = ({ line = 1, end, decl }: Evidence, loc: number): [numbe
 const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
 export const AnswerView = <M>(h: Html.H<M>, ix: Index, a: Answer, { cite, href }: { cite: Cite; href: (thing: string) => string }) => {
-  const chip = (ev: Evidence, label?: string) => h.a.class("cite").attrs({ tabindex: "0", ...cite(ev) }).children(label ?? `${base(ev.file)}:${ev.line}`);
+  const chip = (ev: Evidence, label?: string) => h.a.class("cite").attrs({ tabindex: "0", ...cite(ev) }).children(label ?? chipLabel(ev.file, ev.line ?? 1));
   if (a.error !== undefined) {
     return [h.div.class("qa-error").children(
       h.p(a.error.split("\n")[0]),

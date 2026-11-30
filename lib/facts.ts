@@ -86,12 +86,38 @@ export const WalkthroughSpec = Schema.Struct({
 });
 export type WalkthroughSpec = typeof WalkthroughSpec.Type;
 
+const DiagramNode = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  sub: Schema.optional(Schema.String),
+  highlight: Schema.optional(Schema.Boolean),
+  k: Schema.optional(Schema.String),
+});
+const DiagramEdge = Schema.Struct({
+  from: Schema.String,
+  to: Schema.String,
+  label: Schema.optional(Schema.String),
+  highlight: Schema.optional(Schema.Boolean),
+  dashed: Schema.optional(Schema.Boolean),
+  k: Schema.optional(Schema.String),
+});
+export const DiagramSpec = Schema.Struct({
+  title: Schema.optional(Schema.String),
+  kind: Schema.optional(Schema.Literals(["flow", "sequence"])),
+  nodes: Schema.Array(DiagramNode),
+  edges: Schema.Array(DiagramEdge),
+});
+export type DiagramSpec = typeof DiagramSpec.Type;
+
 export const REFLEXION_CLASSES = ["convergence", "divergence", "absence"] as const;
 export const ReflexionLevel = Schema.Struct({
   nodes: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String, title: Schema.String })),
   arrows: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String, cls: Schema.Literals(REFLEXION_CLASSES), total: Schema.Number, weak: Schema.Boolean, row: Schema.String })),
 });
 export type ReflexionLevel = typeof ReflexionLevel.Type;
+
+export const lineSpan = (start: number, end = start) => `${start}${end !== start ? `-${end}` : ""}`;
+export const chipLabel = (file: string, start: number, end = start) => `${file.slice(file.lastIndexOf("/") + 1)}:${lineSpan(start, end)}`;
 
 export function linker(repoUrl: string | undefined, head: string) {
   const base = (repoUrl || "").replace(/\.git$/, "").replace(/\/$/, "");

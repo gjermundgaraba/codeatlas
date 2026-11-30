@@ -1,25 +1,22 @@
-import path from "node:path";
 import { esc, type CitedMap } from "./util.ts";
+import { island, type CiteChip } from "./html.ts";
 import type { Reflexion, ReflexionRow } from "./reflexion.ts";
 import { REFLEXION_CLASSES, type ReflexionLevel } from "./facts.ts";
 
 const EVIDENCE_SHOWN = 40;
 const KIND_LABEL: Record<string, string> = { import: "import", "type-import": "type import", ref: "reference", "type-ref": "type reference", service: "Effect service", "external-import": "package import", "external-service": "external service" };
 
-export function reflexionPage(r: Reflexion, evidencePayload: (ev: CitedMap, p: string, a: number, b: number, claim: string) => string) {
+export function reflexionPage(r: Reflexion, cite: CiteChip) {
   const ev: CitedMap = {};
   const short = (id: string) => id.replace(/^system\./, "");
-  const chip = (i: ReflexionRow["items"][number]) => {
-    const k = evidencePayload(ev, i.file, i.line, i.line, i.detail);
-    return `<li><a class="cite" tabindex="0" href="${esc(ev[k].gh)}" data-k="${esc(k)}">${esc(path.posix.basename(i.file))}#L${i.line}</a> <span class="rx-kind">${esc(KIND_LABEL[i.kind] ?? i.kind)}</span> ${esc(i.detail)}${i.target ? ` <span class="ui-muted">→ ${esc(i.target)}${i.targetLine ? `:${i.targetLine}` : ""}</span>` : ""}</li>`;
-  };
+  const evidenceItem = (i: ReflexionRow["items"][number]) => `<li>${cite(ev, { path: i.file, start: i.line, end: i.line }, i.detail)} <span class="rx-kind">${esc(KIND_LABEL[i.kind] ?? i.kind)}</span> ${esc(i.detail)}${i.target ? ` <span class="ui-muted">→ ${esc(i.target)}${i.targetLine ? `:${i.targetLine}` : ""}</span>` : ""}</li>`;
   const rowHtml = (row: ReflexionRow, n: number) => {
     const kinds = Object.entries(row.byKind).map(([k, v]) => `${v} ${KIND_LABEL[k] ?? k}${v > 1 && !k.endsWith("s") ? "s" : ""}`).join(", ");
     const decl = row.declared.length
       ? row.declared.map((d) => `<div>'${esc(d.title)}' <span class="ui-muted">(${esc(d.source)}: ${esc(d.evidence)})</span></div>`).join("")
       : row.via.length ? `<div class="ui-muted">allowed by ${row.via.map((d) => `<code>${esc(short(d.from))} → ${esc(short(d.to))}</code>`).join(", ")}</div>` : `<span class="ui-muted">not declared</span>`;
     const evid = row.total
-      ? `<details><summary>${row.total} ${row.total === 1 ? "dependency" : "dependencies"} from ${row.files} ${row.files === 1 ? "file" : "files"}${row.weak ? ' <span class="rx-weak">weak</span>' : row.typeOnly ? ' <span class="rx-weak">types only</span>' : ""}<div class="ui-caption">${esc(kinds)}</div></summary><ul class="rx-ev">${row.items.slice(0, EVIDENCE_SHOWN).map(chip).join("")}</ul>${row.total > EVIDENCE_SHOWN ? `<p class="ui-caption">${row.total - EVIDENCE_SHOWN} more: <code>atlas reflexion --level ${row.level} --evidence ${row.total}</code></p>` : ""}</details>`
+      ? `<details><summary>${row.total} ${row.total === 1 ? "dependency" : "dependencies"} from ${row.files} ${row.files === 1 ? "file" : "files"}${row.weak ? ' <span class="rx-weak">weak</span>' : row.typeOnly ? ' <span class="rx-weak">types only</span>' : ""}<div class="ui-caption">${esc(kinds)}</div></summary><ul class="rx-ev">${row.items.slice(0, EVIDENCE_SHOWN).map(evidenceItem).join("")}</ul>${row.total > EVIDENCE_SHOWN ? `<p class="ui-caption">${row.total - EVIDENCE_SHOWN} more: <code>atlas reflexion --level ${row.level} --evidence ${row.total}</code></p>` : ""}</details>`
       : `<span class="ui-muted">no dependency in the code</span>`;
     return `<tr id="rx-${row.level}-${n}" data-level="${row.level}" data-class="${row.class}" data-weak="${row.weak ? 1 : 0}"><td><span class="rx-class ${row.class}">${row.class}</span></td><td><code>${esc(short(row.from))}</code> → <code>${esc(short(row.to))}</code><div class="ui-caption">${esc(row.fromTitle)} → ${esc(row.toTitle)}</div></td><td>${decl}</td><td>${evid}</td></tr>`;
   };
@@ -40,6 +37,6 @@ export function reflexionPage(r: Reflexion, evidencePayload: (ev: CitedMap, p: s
 ${sections.join("")}
 ${r.unchecked.length ? `<h2>Declared but not checkable</h2><p class="ui-muted" style="max-width:76ch">One end is neither mapped to code nor bound to an external package or service. Bind it in <code>atlas.json</code> under <code>reflexion.bind</code> to check it.</p><ul>${r.unchecked.map((u) => `<li><code>${esc(short(u.from))} → ${esc(short(u.to))}</code> '${esc(u.title)}'</li>`).join("")}</ul>` : ""}
 <p class="ui-caption">Weak edges ${r.weakRule === "allow" ? "count as present, and weak divergences do not warn" : "warn like any other divergence"}. ${r.strict.length ? `atlas check fails on: ${r.strict.join(", ")}.` : "atlas check reports divergences and absences as warnings."}</p></article>
-<script type="application/json" id="rx-data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
+${island(data, "rx-data")}`;
   return { body, ev };
 }

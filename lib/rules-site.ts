@@ -1,9 +1,10 @@
 import { esc, type CitedMap } from "./util.ts";
+import type { CiteChip } from "./html.ts";
 import type { EvidenceRow, RuleResult, RulesResult, Violation } from "./rules.ts";
 
 const STATUS_BADGE: Record<string, string> = { holds: "confirmed", "holds with exceptions": "partial", violated: "wrong", invalid: "unsupported" };
 
-export function invariantsPage(result: RulesResult, { render, cite }: { render: (md: string) => { html: string; ev: CitedMap }; cite: (ev: CitedMap, m: (string | null | undefined)[]) => string }) {
+export function invariantsPage(result: RulesResult, { render, cite }: { render: (md: string) => { html: string; ev: CitedMap }; cite: CiteChip }) {
   const byId = new Map(result.rules.map((r) => [r.id, r]));
   const badge = (r: RuleResult) => `<span class="badge ${STATUS_BADGE[r.status!]}">${esc(r.status)}</span>`;
   let fence: string | null = null, pending: string | null = null;
@@ -30,7 +31,7 @@ export function invariantsPage(result: RulesResult, { render, cite }: { render: 
   }
   out.push("", pending ?? "<!--rules-summary-->", "");
   const { html, ev } = render(out.join("\n"));
-  const chip = (e: EvidenceRow) => cite(ev, [null, e.file, String(e.line), String(e.line)]);
+  const chip = (e: EvidenceRow) => cite(ev, { path: e.file, start: e.line, end: e.line }, "");
   const evList = (v: Violation) => v.evidence.map((e) => `${chip(e)} <span class="ui-muted">${esc(e.what)}</span>`).join("<br>");
   const inline = (t: string) => esc(t).replace(/`([^`]+)`/g, "<code>$1</code>");
   const item = (v: Violation) => `<li>${v.cycle ? v.cycle.map((x) => `<code>${esc(x)}</code>`).join(" → ") : `<code>${esc(v.from)}</code> → <code>${esc(v.to)}</code>`}${v.cycle ? ` <span class="ui-muted">(cycle group of ${v.members!.length}: ${esc(v.members!.join(", "))})</span>` : v.count > 1 ? ` <span class="ui-muted">(${v.count} edges)</span>` : ""}<div>${evList(v)}</div></li>`;
