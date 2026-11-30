@@ -3,11 +3,11 @@ import * as Effect from "effect/Effect";
 import { loadFacts, exec, exists, gitIn, makeDirectory, makeTempDirectory, readJSON, readJSONL, readText, writeJSON, type Atlas } from "./io.ts";
 import type { Claim } from "./content.ts";
 import { analyzeGraph } from "./analyze/graph.ts";
-import { gitSignals, type GitSignals } from "./analyze/git-signals.ts";
+import { gitSignals } from "./analyze/git-signals.ts";
 import { componentKey, containerId, fileOwners } from "./analyze/model.ts";
 import { layerOrder, scc } from "./query-core.ts";
 import { ruleFacts, runRules, type EvidenceRow } from "./rules.ts";
-import type { FileEdge, Files } from "./facts.ts";
+import type { FileEdge } from "./facts.ts";
 import { reflexion } from "./reflexion.ts";
 
 const COUPLING_MIN = 50;
@@ -34,8 +34,7 @@ const snapshot = (atlas: Atlas, rev: string, dir: string) => Effect.gen(function
   yield* exec("git", ["-C", repo, "checkout", "-q", "--detach", rev]);
   yield* makeDirectory(factsDir);
   const a: Atlas = { ...atlas, target: repo, git: gitIn(repo), facts: (...p: string[]) => path.join(factsDir, ...p), build: (...p: string[]) => path.join(dir, "build", ...p) };
-  yield* analyzeGraph(a);
-  const files: Files = yield* readJSON(a.facts("files.json"));
+  const { files } = yield* analyzeGraph(a);
   const owner = fileOwners(atlas.config.model ?? {}, files).owner;
   for (const [f, r] of Object.entries(files)) owner[f] ??= componentKey(containerId(r.package), r.module);
   yield* writeJSON(a.facts("model-map.json"), owner);
@@ -146,8 +145,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
     divergences = [...rows(H)].filter(([k]) => !rb.has(k)).map(([, x]) => ({ level: x.level, from: x.from, to: x.to, evidence: x.items.slice(0, 3).map((i) => ({ file: i.file, line: i.line, detail: i.detail })) }));
   }
 
-  const atHead = (yield* exists(atlas.facts("coupling.json"))) && (yield* readText(atlas.facts("head.txt")).pipe(Effect.orElseSucceed(() => ""))).trim() === head;
-  const coupling: GitSignals["coupling"] = atHead ? yield* readJSON(atlas.facts("coupling.json")) : (yield* gitSignals(H.a.git, H.files, H.fileEdges, atlas.config.gitMonths ?? 12)).coupling;
+  const { coupling } = yield* gitSignals(H.a.git, H.files, H.fileEdges, atlas.config.gitMonths);
   const changed = new Set(files.map((f) => f.path));
   const missingPartners: { changed: string; partner: string; degree: number; shared: number; imports: boolean }[] = [];
   for (const c of coupling) {

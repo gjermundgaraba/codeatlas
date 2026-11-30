@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import type { Git } from "../io.ts";
+import { writeJSON, type Atlas, type Git } from "../io.ts";
 import type { FileEdge, Files } from "../facts.ts";
 import { changeSubjects } from "./graph.ts";
 
@@ -9,22 +9,28 @@ const NUMSTAT = /^\n?(\d+|-)\t(\d+|-)\t(.*)$/s;
 interface Commit { sha: string; author: string; date: string; subject: string; files: string[]; churn: Map<string, number>; tested: Set<string> }
 export type GitSignals = ReturnType<typeof signals>;
 
-export const gitSignals = (git: Git, files: Files, edges: FileEdge[], months: number) =>
+export const gitSignals = (git: Git, files: Files, edges: FileEdge[], months = 12) =>
   Effect.map(
     git("log", "--no-merges", "--no-renames", "--numstat", "-z", `--since=${months}.months`, "--format=%H%x00%an%x00%ad%x00%s", "--date=short"),
-    (log) => signals(parseLog(log, files), files, edges, months),
+    (log) => signals(parseLog(log, changeSubjects(files)), files, edges, months),
   );
 
-const parseLog = (log: string, files: Files) => {
-  const subjects = changeSubjects(files);
+export const analyzeGit = (atlas: Atlas, files: Files, edges: FileEdge[]) => Effect.gen(function* () {
+  const s = yield* gitSignals(atlas.git, files, edges, atlas.config.gitMonths);
+  const facts = { hotspots: s.hotspots, coupling: s.coupling, "cochange-pairs": s.cochangePairs, commits: s.commits, "git-summary": s.summary };
+  for (const [name, data] of Object.entries(facts)) yield* writeJSON(atlas.facts(`${name}.json`), data);
+  return s.summary;
+});
+
+const parseLog = (log: string, subjects: Map<string, string>) => {
   const commits: Commit[] = [];
   const tokens = log.split("\0");
   for (let i = 0; i < tokens.length; i++) {
     const n = tokens[i].match(NUMSTAT);
     if (!n) {
-      if (!tokens[i].trim()) continue;
+      if (!tokens[i]) continue;
       const [sha, author, date, subject] = tokens.slice(i, i + 4);
-      commits.push({ sha: sha.trim(), author, date, subject, files: [], churn: new Map(), tested: new Set() });
+      commits.push({ sha, author, date, subject, files: [], churn: new Map(), tested: new Set() });
       i += 3;
       continue;
     }
