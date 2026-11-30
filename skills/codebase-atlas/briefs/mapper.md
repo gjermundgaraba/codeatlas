@@ -46,7 +46,7 @@ Every factual sentence, bullet and table cell about the code ends with one or mo
 - A table row that names several symbols cites each of them, or one range that covers all of them.
 - Counts ("five tools", "18 services") are counted from the code, not rounded.
 - Facts from `facts/` are written as plain text such as "(facts: coupling)", not as ⟦⟧ citations. Cite only files tracked in git; never `node_modules`.
-- To show a structural answer instead of describing it, pin it with a `query:` embed, as the Embeds section of `node <codeatlas>/bin/atlas.ts brief guide` describes; pin at most two or three per page, for the questions a reader of the page will ask.
+- To show a structural answer instead of describing it, put an embed on its own line, such as `![Who provides the outbox](query:who-provides?thing=Outbox)` or `![How a request reaches the database](query:path?thing=handleRequest&to=SqlClient)` (parameters `thing`, `to`, `focus`, `types`, `tests`, `depth`, `limit`); the build renders the `atlas query` answer with its evidence. Run the query first and pin at most two or three per page, for the questions a reader of the page will ask.
 - A claim you could not verify starts with `UNVERIFIED:` and has no citation. Use it rarely.
 
 ## Done when

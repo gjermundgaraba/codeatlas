@@ -51,7 +51,7 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 
 ## Content conventions
 
-- Pages: `content/pages/<slug>.md`, with optional frontmatter `kind` (overview, guide, wiki, eval, agents, or note for a page without citations), `title`, `navTitle`, `group`, `order`, `featured`, `summary`. Subfolders become slug prefixes.
+- Pages: `content/pages/<slug>.md`, with optional frontmatter `kind` (guide, wiki, or note for a page without citations), `title`, `navTitle`, `group`, `order`, `featured`, `summary`. Subfolders become slug prefixes.
 - Diagrams and embeds: `atlas brief guide` has the checked diagram format (`content/views/<name>.json`), its size budget and the embeds; `atlas brief model` has the budget for LikeC4 views.
 - Links: `[[slug]]`. History: `commit:<sha>`. Unchecked claims: `UNVERIFIED:`.
 - Rules: `content/rules.md`; `atlas brief rules` has the format.
