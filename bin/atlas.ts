@@ -103,7 +103,7 @@ const status = Command.make("status", {}, () => withAtlas((atlas) => Effect.gen(
       ["pages", yield* n(atlas.content("pages"), ".md")],
       ["  wiki pages", yield* n(atlas.content("pages", "wiki"), ".md")],
       ["walkthroughs", yield* n(atlas.content("walkthroughs"), ".json")],
-      ["views", yield* n(atlas.content("views"), ".html")],
+      ["views", yield* n(atlas.content("views"))],
       ["audits", yield* n(atlas.content("audits"), ".jsonl")],
       ["agent files", yield* n(atlas.content("agent-files"))],
       ["rules (rules.md)", yield* has(atlas.content("rules.md"), "yes", "no")],

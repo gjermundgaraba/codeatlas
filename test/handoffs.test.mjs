@@ -99,7 +99,7 @@ test("a declared relation from an element nested in a component is checked as th
   fs.rmSync(path.join(f.dir, "content/model/intent.c4"));
 });
 
-test("a claim audited wrong, then rewritten and marked fixed, passes check", () => {
+test("a claim audited wrong or partial, then rewritten and marked fixed, passes check", () => {
   f.write("content/pages/overview.md", "# Overview\n\nThe API stores each order in a database table. ⟦packages/api/src/server.ts#L3-L6⟧\n");
   const first = f.atlas("check");
   assert.equal(first.code, 0, first.out);
@@ -110,10 +110,12 @@ test("a claim audited wrong, then rewritten and marked fixed, passes check", () 
 
   f.write("content/pages/overview.md", "# Overview\n\nThe API passes each order to `saveOrder`, which keeps it in an in-memory array. ⟦packages/api/src/server.ts#L3-L6⟧\n");
   assert.match(f.atlas("check").out, /matches no current claim/, "an unfixed row for a changed claim still needs a re-audit");
-  f.write("content/audits/v1.jsonl", JSON.stringify({ ...row, fixed: true }) + "\n");
-  const fixed = f.atlas("check");
-  assert.equal(fixed.code, 0, fixed.out);
-  assert.match(fixed.out, /audits: 1 wrong/);
+  for (const verdict of ["wrong", "partial"]) {
+    f.write("content/audits/v1.jsonl", JSON.stringify({ ...row, verdict, fixed: true }) + "\n");
+    const fixed = f.atlas("check");
+    assert.equal(fixed.code, 0, fixed.out);
+    assert.match(fixed.out, new RegExp(`audits: .*1 ${verdict}`));
+  }
   fs.rmSync(path.join(f.dir, "content/audits/v1.jsonl"));
 });
 

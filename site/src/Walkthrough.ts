@@ -110,7 +110,7 @@ export const Walkthrough = Html.component({
           wires(h, d, model.layout),
           h.div.children(...d.steps.flatMap((s, i) => [
             h.div.class("step").attr("data-step", s.id).children(node(s, false, i + 1), h.div.class("branches").children(...s.branches.map((b) => node(b, true))), owner === s.id ? detail(selected) : ""),
-            i < d.steps.length - 1 ? h.div.class("gap").attr("title", s.out).children(s.out) : "",
+            i < d.steps.length - 1 ? h.div.class("gap").attr("title", s.out.replace(/`/g, "")).children(...prose(h, s.out)) : "",
           ])),
         ),
       h.p.class("ui-caption cap").children("Solid boxes are the main path, in order. Dashed boxes are side branches. Select a box for its explanation and the real code. ", ...prose(h, d.omits)),
