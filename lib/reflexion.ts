@@ -79,12 +79,14 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     const from = r.source.model, to = r.target.model;
     if (r.tags?.includes("generated")) continue;
     const asCode = (e: string) => (checkable(e) ? e : [...components].filter((k) => e.startsWith(k + ".")).sort((x, y) => y.length - x.length)[0] ?? e);
-    if (bound.has(from) && !mapped(from)) { unchecked.push({ id, from, to, title: r.title ?? "", evidence: r.metadata?.evidence ?? "", reason: `${from} is bound, and the code shows dependencies into a bound element, never out of it` }); continue; }
     const d: Declared = { id, from: asCode(from), to: asCode(to), title: r.title ?? "", evidence: r.metadata?.evidence ?? "" };
     if (d.from !== from || d.to !== to) d.declaredAs = `${from} -> ${to}`;
     if (d.from === d.to) { unchecked.push({ ...d, from, to, reason: `both ends are inside ${d.from}` }); continue; }
-    const bad = [d.from, d.to].filter((e) => !checkable(e));
-    if (bad.length) unchecked.push({ ...d, from, to, reason: `${bad.join(" and ")} ${bad.length > 1 ? "are" : "is"} neither mapped to code nor bound in reflexion.bind or model.externals` });
+    const bad = [
+      !mapped(d.from) && (bound.has(d.from) ? `${d.from} is bound, and the code shows dependencies into a bound element, never out of it` : `${d.from} is neither mapped to code nor bound`),
+      !checkable(d.to) && `${d.to} is neither mapped to code nor bound in reflexion.bind or model.externals`,
+    ].filter(Boolean);
+    if (bad.length) unchecked.push({ ...d, from, to, reason: bad.join("; ") });
     else declared.push(d);
   }
 
@@ -163,7 +165,7 @@ export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { leve
     }
   }
   if (r.unchecked.length && !cls) {
-    L.push(`\nnot checkable (bind an end outside the code in atlas.json reflexion.bind to check it):`);
+    L.push(`\nnot checkable:`);
     for (const u of r.unchecked) L.push(`  ${u.from} -> ${u.to} '${u.title}': ${u.reason}`);
   }
   return L.join("\n");

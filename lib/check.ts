@@ -158,13 +158,13 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     }
     const { owner, files } = yield* facts;
     const within = (id: string, root: string) => id === root || id.startsWith(root + ".");
-    const ownsCode = (id: string, f: string) => !!owner[f] && (within(id, `system.${owner[f]}`) || within(`system.${owner[f]}`, id));
+    const ownsCode = (id: string, f: string) => !!owner[f] && within(id, `system.${owner[f]}`);
     if (calls) for (const r of relations) {
       const owned = new Set(Object.keys(owner).filter((f) => !files[f].test && within(`system.${owner[f]}`, r.target)));
       const cited = [...code].filter(([id]) => within(id, r.target)).flatMap(([id, rs]) => rs.filter((t) => ownsCode(id, t.path)));
       const hits = Object.values(calls.scopes).filter((s) => owned.has(s.file) || cited.some((t) => s.file === t.path && s.start >= t.start && s.end <= t.end)).map((s) => s.id);
       const names = callsElsewhere(calls, uses, r.ranges, new Set(hits));
-      if (names) problems.push(`model relation ${r.label}: its evidence calls ${names}, not code in ${r.target}; cite the line that calls into ${r.target}`);
+      if (names) problems.push(`model relation ${r.label}: its evidence calls or names ${names}, not code in ${r.target}; cite the line that calls into ${r.target}`);
     }
     for (const v of Object.values<any>(model.views ?? {})) {
       if (!v.sourcePath) continue;
@@ -231,7 +231,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
 interface Use { file: string; line: number; to: string }
 function usesOf(calls: Calls, graph: Graph): Use[] {
   const sites = calls.sites.flatMap((s) => callTargets(calls.impls, s).map((to) => ({ file: s.file, line: s.line, to })));
-  const refs = graph.refs.flatMap((r) => (r.kind === "value" && graph.decls[r.from] ? r.lines.map((line) => ({ file: graph.decls[r.from]!.file, line, to: r.to })) : []));
+  const refs = graph.refs.flatMap((r) => (r.kind === "value" ? r.lines.map((line) => ({ file: graph.decls[r.from]!.file, line, to: r.to })) : []));
   return [...sites, ...refs];
 }
 
@@ -240,7 +240,7 @@ function missedTargets(calls: Calls, uses: Use[], spec: ParsedDiagram): string[]
     if (!e.ref || e.dashed) return [];
     const r = e.ref, label = spec.nodes.find((n) => n.id === e.to)?.label ?? "";
     const names = callsElsewhere(calls, uses, [r], new Set(findScopes(calls, label)));
-    return names ? [`edge ${i + 1} ${e.from} -> ${e.to}: ${r.path}#L${r.start}-L${r.end} calls ${names}, not ${label}; point the edge at what these lines call, or cite the line that calls ${label}`] : [];
+    return names ? [`edge ${i + 1} ${e.from} -> ${e.to}: ${r.path}#L${r.start}-L${r.end} calls or names ${names}, not ${label}; point the edge at what these lines call, or cite the line that calls ${label}`] : [];
   });
 }
 

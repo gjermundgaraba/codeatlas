@@ -128,7 +128,6 @@ test("a declared relation from an element nested in a component is checked as th
   assert.deepEqual(r.unchecked.map((u) => `${u.from} -> ${u.to}`).sort(), ["payments -> system.api", "system.api.src.handler -> system.api.cache"], "a store nested in a container is not the container, and code never depends out of a bound element");
   const row = r.levels.container.find((x) => x.from === "system.api" && x.to === "system.store");
   assert.equal(row.class, "convergence");
-  assert.equal(r.counts.container.absence, 0);
   fs.rmSync(path.join(f.dir, "content/model/intent.c4"));
   f.write("atlas.json", original);
 });

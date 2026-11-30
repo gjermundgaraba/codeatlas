@@ -37,7 +37,7 @@ Preconditions:
   }
   ```
 
-- **Bound source.** Set `"reflexion": {"bind": [{"element": "payments", "imports": ["^stripe$"]}]}` in `atlas.json`, and write `content/model/intent.c4` with `payments = external 'Payments'` and `payments -> system.api 'confirms payments'`, each citing `⟦packages/api/src/server.ts#L5⟧`. `$A reflexion` reports no absence and lists `payments -> system.api 'confirms payments': payments is bound, and the code shows dependencies into a bound element, never out of it` as not checkable. Delete the file and the setting.
+- **Bound source.** Set `"reflexion": {"bind": [{"element": "payments", "imports": ["^stripe$"]}]}` in `atlas.json`, and write `content/model/intent.c4` with `payments = external 'Payments'` and `payments -> system.api 'confirms payments'`, each citing `⟦packages/api/src/server.ts#L5⟧`. `$A reflexion` reports no absence and lists `payments -> system.api 'confirms payments': payments is bound, and the code shows dependencies into a bound element, never out of it` under `not checkable:`. Delete the file and the setting.
 - **JSON.** Run `$A reflexion --json`. It parses, `levels.container` has one row with `"class":"divergence"`, and `unchecked` is `[]`.
 - **Page.** `$A build`, then open `reflexion.html`. It has images named `Reflexion arrows between containers` and `… components`, each with a `path.rx-arrow.divergence`, and the row `#rx-container-0` reads `api → store`. Click a point on the container arrow; the row gets class `sel` and its details open. Fill the `Filter rows` searchbox with `zzz`; the row hides, and with `store` it shows again.
 

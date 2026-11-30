@@ -34,7 +34,7 @@ test("a diagram edge is checked like a citation", () => {
 test("a diagram edge must call the declaration it points at", () => {
   const edge = (to) => JSON.stringify({ title: "The API stores each order", nodes: [{ id: "api", label: "handleRequest" }, { id: "to", label: to }], edges: [{ from: "api", to: "to", label: "stores", evidence: "packages/api/src/server.ts#L5" }] });
   f.write("content/views/order.json", edge("db"));
-  assert.match(f.atlas("check", "--no-model").out, /view\/order edge 1 api -> to: packages\/api\/src\/server\.ts#L5-L5 calls saveOrder, not db/);
+  assert.match(f.atlas("check", "--no-model").out, /view\/order edge 1 api -> to: packages\/api\/src\/server\.ts#L5-L5 calls or names saveOrder, not db/);
   f.write("content/views/order.json", edge("saveOrder"));
   const ok = f.atlas("check", "--no-model");
   assert.equal(ok.code, 0, ok.out);
@@ -99,7 +99,7 @@ ${item("system.api.src -> system.store.src 'saves orders'", "⟦packages/api/src
 `);
   const out = f.atlas("check").out;
   assert.match(out, /model element payments: cites no lines/);
-  assert.match(out, /model relation system\.api\.src -> system\.store\.src\.orders: its evidence calls saveOrder, not code in system\.store\.src\.orders/);
+  assert.match(out, /model relation system\.api\.src -> system\.store\.src\.orders: its evidence calls or names saveOrder, not code in system\.store\.src\.orders/);
   assert.doesNotMatch(out, /system\.api\.src -> system\.store\.src:/);
   assert.doesNotMatch(out, /system\.api\.src -> ledger:/, "an external's citation is where the code reaches it, not its own code");
   fs.rmSync(path.join(f.dir, "content/model/made-up.c4"));
