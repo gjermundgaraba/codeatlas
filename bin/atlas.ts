@@ -173,12 +173,13 @@ const flowCmd = Command.make("flow", {
   max: opt(Flag.Int("max").pipe(Flag.withDescription("steps besides the path's ends in the skeleton (default 12)"))),
   depth: opt(Flag.Int("depth").pipe(Flag.withDescription("call depth to trace (default 16)"))),
   noCross: bool("no-cross").pipe(Flag.withDescription("cross no queue tables")),
-  id: opt(Flag.String("id")), tree: bool("tree").pipe(Flag.withDescription("print every traced hop")), json: bool("json"),
+  id: opt(Flag.String("id")), tree: bool("tree").pipe(Flag.withDescription("print every traced hop, and write no skeleton")), json: bool("json"),
   out: opt(Flag.String("out")),
 }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const r = yield* flow(atlas, c.entry, c);
     if (c.json) { process.stdout.write(JSON.stringify(r.walkthrough, null, 1) + "\n"); return; }
     console.log(r.text);
+    if (c.tree) return;
     console.log(`\nskeleton: ${path.relative(process.cwd(), yield* writeFlow(atlas, r, c))} (${r.walkthrough.steps.length} steps, ${r.boundaries.length} boundaries); write its text, then copy it to content/walkthroughs/${r.id}.json`);
 }))).pipe(described("walkthrough skeleton from the call graph -> work/flows/<id>.json"));
 

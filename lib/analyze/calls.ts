@@ -40,8 +40,9 @@ const byMember = <T>(rec: Record<string, Record<string, T[]>>, key: string, memb
 const sqlOf = (q: string) => {
   const kw = q.match(/\b(INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|SELECT|WITH|CREATE|REPLACE\s+INTO)\b/i);
   if (!kw) return null;
-  const writes = [...q.matchAll(/\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+["`]?(\w+)/gi)].map((m) => m[1]);
+  const writes = [...q.matchAll(/\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|(?<!\bDO\s+)UPDATE|DELETE\s+FROM)\s+["`]?(\w+)/gi)].map((m) => m[1]);
   const reads = [...q.matchAll(/\b(?:FROM|JOIN)\s+["`]?(\w+)/gi)].map((m) => m[1]).filter((t) => !/^(SELECT|\?)$/i.test(t));
+  if (!writes.length && !reads.length) return null;
   const uniq = (a: string[]) => [...new Set(a.map((t) => t.toLowerCase()))];
   const from = q.match(/\bSELECT\b[\s\S]*?\bFROM\s+["`]?(\w+)/i)?.[1]?.toLowerCase();
   return { from, writes: uniq(writes), reads: uniq(reads.filter((t) => !writes.some((w) => w.toLowerCase() === t.toLowerCase()) || /\bSELECT\b/i.test(q))), keyword: kw[0], ordered: /\bORDER\s+BY\b/i.test(q) };
@@ -560,7 +561,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
       } else if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && !(ts.isCallExpression(n.parent) && unwrap(n.parent.expression) === n)) {
         const b = bindingOf(n.expression);
         if (b?.kind === "service") add(n, owner, scopeNode, { via: "service", service: b.service, member: n.name.text, text: n.getText() });
-        else if (b?.kind === "client" && !DATA_METHOD.test(n.name.text) && (ts.isCallExpression(n.parent) && n.parent.arguments.includes(n))) add(n, owner, scopeNode, { via: "external", system: b.client, bind: b.key, store: b.store || isStoreName(b.client) || undefined, text: n.getText() });
+        else if (b?.kind === "client" && !DATA_METHOD.test(n.name.text) && (ts.isCallExpression(n.parent) && n.parent.arguments.includes(n)) && checker.getTypeAtLocation(n).getCallSignatures().length) add(n, owner, scopeNode, { via: "external", system: b.client, bind: b.key, store: b.store || isStoreName(b.client) || undefined, text: n.getText() });
       } else if (ts.isIdentifier(n) && n.parent && !(ts.isCallExpression(n.parent) && n.parent.expression === n) && !(ts.isNewExpression(n.parent) && n.parent.expression === n) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) && !("name" in n.parent && n.parent.name === n) && !ts.isPropertyAssignment(n.parent)) {
         const t = scopeTarget(n);
         if (t && t !== owner) add(n, owner, scopeNode, { via: "call", to: t, ref: true, text: n.text });

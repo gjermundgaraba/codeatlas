@@ -395,6 +395,63 @@ export const idleWorker = pollTable(ignoreJob, idleLane);
   assert.deepEqual(JSON.parse(callback.out).steps.map((s) => s.flow.scope.split("#")[1]), ["startWorker", "notify"]);
 });
 
+test("atlas flow --to crosses a queue from the last write into it, keeps the outside call made before the target on the path, and --tree writes no skeleton", () => {
+  f.writeRepo("packages/outbox/src/outbox.ts", `import { Effect, Layer } from "effect";
+import { HttpClient } from "@effect/platform/HttpClient";
+import { sql } from "some-db";
+
+const enqueue = (text: string) => sql\`INSERT INTO outbox (text) VALUES (\${text})\`;
+
+export function showStatus() {
+  return enqueue("working");
+}
+
+export function sendReply(text: string) {
+  return enqueue(text);
+}
+
+export function handleMessage(text: string) {
+  return Effect.gen(function* () {
+    yield* showStatus();
+    yield* sendReply(text);
+  });
+}
+
+function post(text: string) {
+  return Effect.gen(function* () {
+    const http = yield* HttpClient;
+    yield* http.post(text);
+  });
+}
+
+function markSent(text: string) {
+  return sql\`UPDATE outbox SET sent = 1 WHERE text = \${text}\`;
+}
+
+export const outboxWorker = Layer.effectDiscard(Effect.gen(function* () {
+  const rows = yield* sql\`SELECT text FROM outbox WHERE sent = 0 ORDER BY id\`;
+  for (const row of rows) {
+    yield* post(String(row));
+    yield* markSent(String(row));
+  }
+}));
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "outbox");
+  assert.equal(f.atlas("analyze").code, 0);
+  const r = f.atlas("flow", "handleMessage", "--to", "markSent", "--json");
+  assert.equal(r.code, 0, r.out);
+  const steps = JSON.parse(r.out).steps;
+  assert.deepEqual(steps.map((s) => s.flow.scope.split("#")[1]), ["handleMessage", "showStatus", "sendReply", "outboxWorker", "post", "markSent"], r.out);
+  const skeleton = path.join(f.dir, "work", "flows", "handlemessage.json");
+  fs.rmSync(skeleton, { force: true });
+  assert.equal(f.atlas("flow", "handleMessage", "--tree").code, 0);
+  assert.ok(!fs.existsSync(skeleton), "--tree only prints");
+  f.git("rm", "-q", "packages/outbox/src/outbox.ts");
+  f.git("commit", "-qm", "no outbox");
+  assert.equal(f.atlas("analyze").code, 0);
+});
+
 test("handlers a library serves for a contract are entries, functions a kept library definition holds are callbacks the library runs later, and atlas flow --to reaches a library call made in a callback or through an inline yield*, and analyze survives an object literal passed to an in-repo value", () => {
   f.writeRepo("packages/chat/src/chat.ts", `import { Context, Data, Effect, Layer } from "effect";
 import * as Action from "some-actions";
