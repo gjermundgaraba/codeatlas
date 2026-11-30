@@ -68,14 +68,16 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   for (const e of calls.entries) (entryScope.get(e.unit) ?? entryScope.set(e.unit, []).get(e.unit)!).push(e);
   const entriesReaching = (read: Site) => {
     const found = new Map<CallEntry, number>();
-    const enter = (scope: string, at: number, n: number) => { for (const up of enclosing(scope)) for (const e of entryScope.get(up) ?? []) if (e.line <= at && at <= e.end && !found.has(e)) found.set(e, n); };
-    const hops = new Map([[read.scope, 0]]), q = [read.scope];
-    enter(read.scope, read.line, 0);
+    const enter = (scope: string, at: number, n: number) => {
+      const inside = enclosing(scope).flatMap((up) => entryScope.get(up) ?? []).filter((e) => e.line <= at && at <= e.end);
+      for (const e of inside) if (!found.has(e)) found.set(e, n);
+      return inside.length > 0;
+    };
+    const hops = new Map([[read.scope, 0]]), q = enter(read.scope, read.line, 0) ? [] : [read.scope];
     while (q.length && hops.size < 3000) {
       const cur = q.shift()!, n = hops.get(cur)! + 1;
       for (const up of [...enclosing(cur), cur]) for (const s of callers.get(up) ?? []) {
-        enter(s.scope, s.line, n);
-        if (!hops.has(s.scope)) { hops.set(s.scope, n); q.push(s.scope); }
+        if (!enter(s.scope, s.line, n) && !hops.has(s.scope)) { hops.set(s.scope, n); q.push(s.scope); }
       }
     }
     return [...found].map(([e, hops]) => ({ e, hops }));
@@ -174,7 +176,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
       if (st.kind !== "store" || !st.tables?.writes.length) continue;
       for (const t of st.tables.writes) {
         const readers = sites.filter((s) => s.via === "sql" && s.from === t && s.ordered && !visited.has(s.scope) && !/migrat/i.test(s.scope))
-          .flatMap((s) => entriesReaching(s).filter(({ e }) => e.unit !== root.scope && ["worker", "process", "background"].includes(e.kind) && writtenBy(t).has(e)).map(({ e, hops }) => ({ e, hops, at: `${s.file}:${s.line}` })))
+          .flatMap((s) => entriesReaching(s).filter(({ e }) => e.unit !== root.scope && ["main", "worker", "process", "background"].includes(e.kind) && writtenBy(t).has(e)).map(({ e, hops }) => ({ e, hops, at: `${s.file}:${s.line}` })))
           .filter((r, i, a) => a.findIndex((x) => x.e.unit === r.e.unit) === i)
           .sort(byReader);
         if (readers.length) n.stops.push({ kind: "queue", table: t, site: st.site, readers, note: `writes table \`${t}\`, which ${readers.slice(0, 3).map((r) => `${r.e.kind} ${r.e.label} (reads at ${r.at})`).join(", ")} picks up later; static tracing cannot follow the row, so the flow continues at the reader` });

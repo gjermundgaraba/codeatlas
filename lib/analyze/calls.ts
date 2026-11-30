@@ -1,8 +1,4 @@
-import path from "node:path";
-import * as Effect from "effect/Effect";
 import type ts from "typescript";
-import { readText, remove, run, writeText } from "../io.ts";
-import { ROOT } from "../util.ts";
 import { FUNCTION_PARAMETER_MEMBER, type Calls, type Cond, type Entry, type Scope, type Site, type Units } from "../facts.ts";
 import type { TsContext } from "./ts.ts";
 import { serviceLookup } from "./effect.ts";
@@ -22,6 +18,16 @@ const DATA_METHOD = /^(map|filter|join|find|findIndex|forEach|reduce|some|every|
 const HANDLER = /^(catch\w*|orElse\w*|on(Error|Failure|Interrupt|Exit)|tapError\w*|tapCause\w*|ensuring|retry\w*|ifFailure|whenFalse)$/;
 
 const isStoreName = (s: string) => STORE.test(s);
+
+const sqlOf = (q: string) => {
+  const kw = q.match(/\b(INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|SELECT|WITH|CREATE|REPLACE\s+INTO)\b/i);
+  if (!kw) return null;
+  const writes = [...q.matchAll(/\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+["`]?(\w+)/gi)].map((m) => m[1]);
+  const reads = [...q.matchAll(/\b(?:FROM|JOIN)\s+["`]?(\w+)/gi)].map((m) => m[1]).filter((t) => !/^(SELECT|\?)$/i.test(t));
+  const uniq = (a: string[]) => [...new Set(a.map((t) => t.toLowerCase()))];
+  const from = q.match(/\bSELECT\b[\s\S]*?\bFROM\s+["`]?(\w+)/i)?.[1]?.toLowerCase();
+  return { from, writes: uniq(writes), reads: uniq(reads.filter((t) => !writes.some((w) => w.toLowerCase() === t.toLowerCase()) || /\bSELECT\b/i.test(q))), keyword: kw[0], ordered: /\bORDER\s+BY\b/i.test(q) };
+};
 
 export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: Entry[], { isTest }: { isTest: (f: string) => boolean | undefined }): Calls {
   const { ts, checker, sources, declOfNode, symbolTarget, lineOf, rel, sym, aliased, importOf, text, calleeText } = ctx;
@@ -385,16 +391,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     const fragment = d && ts.isVariableDeclaration(d) && d.initializer && ts.isTaggedTemplateExpression(d.initializer) ? d.initializer.template : undefined;
     return (fragment ? sqlText(fragment) : "?") + span.literal.text;
   }).join("");
-  const sqlOf = (q: string) => {
-    const kw = q.match(/\b(INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|SELECT|WITH|CREATE|REPLACE\s+INTO)\b/i);
-    if (!kw) return null;
-    const writes = [...q.matchAll(/\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+["`]?(\w+)/gi)].map((m) => m[1]);
-    const reads = [...q.matchAll(/\b(?:FROM|JOIN)\s+["`]?(\w+)/gi)].map((m) => m[1]).filter((t) => !/^(SELECT|\?)$/i.test(t));
-    const uniq = (a: string[]) => [...new Set(a.map((t) => t.toLowerCase()))];
-    const from = q.match(/\bSELECT\b[\s\S]*?\bFROM\s+["`]?(\w+)/i)?.[1]?.toLowerCase();
-    return { from, writes: uniq(writes), reads: uniq(reads.filter((t) => !writes.some((w) => w.toLowerCase() === t.toLowerCase()) || /\bSELECT\b/i.test(q))), keyword: kw[0], ordered: /\bORDER\s+BY\b/i.test(q) };
-  };
-
   const sites: Site[] = [];
   const condOf = (n: ts.Node, scopeNode: ts.Node): Cond | undefined => {
     for (let c: ts.Node = n, p: any = n.parent; p && p !== scopeNode; c = p, p = p.parent) {
@@ -515,18 +511,14 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
   return { scopes, sites, impls, ifaceImpls, entries };
 }
 
-export const pythonCalls = (calls: Calls | null, { target, listing, files, manifests }: { target: string; listing: string; files: string[]; manifests: string[] }) => Effect.gen(function* () {
-  const scripts: Record<string, string> = {};
-  for (const m of manifests.filter((m) => m.endsWith("pyproject.toml"))) {
-    const toml = yield* readText(path.join(target, m));
-    const block = toml.match(/^\[project\.scripts\]\s*\n([\s\S]*?)(?=^\[|(?![\s\S]))/m)?.[1] ?? "";
-    for (const x of block.matchAll(/^\s*["']?([\w.-]+)["']?\s*=\s*["']([\w.]+:[\w.]+)["']/gm)) scripts[x[1]] = x[2];
-  }
-  yield* writeText(listing, files.join("\n"));
-  const r = yield* run("python3", ["-I", path.join(ROOT, "lib/analyze/python_calls.py"), target, listing, JSON.stringify(scripts)]);
-  yield* remove(listing);
-  if (r.code !== 0) return calls;
-  const pc: Calls = JSON.parse(r.stdout);
-  if (!calls) return pc;
-  return { ...calls, scopes: { ...calls.scopes, ...pc.scopes }, sites: [...calls.sites, ...pc.sites], ifaceImpls: { ...calls.ifaceImpls, ...pc.ifaceImpls }, entries: [...calls.entries, ...pc.entries] };
-});
+export type PythonCalls = Omit<Calls, "sites"> & { sites: (Site & { sql?: string })[] };
+
+export const withPythonCalls = (calls: Calls | null, py: PythonCalls): Calls => {
+  const sites = py.sites.flatMap(({ sql, ...s }): Site[] => {
+    if (sql === undefined) return [s];
+    const q = sqlOf(sql);
+    return q ? [{ ...s, ...q, text: q.keyword }] : [];
+  });
+  if (!calls) return { ...py, sites };
+  return { ...calls, scopes: { ...calls.scopes, ...py.scopes }, sites: [...calls.sites, ...sites], ifaceImpls: { ...calls.ifaceImpls, ...py.ifaceImpls }, entries: [...calls.entries, ...py.entries] };
+};

@@ -570,3 +570,59 @@ export const retries = 3, fetchStatus = Effect.gen(function* () {
   assert.equal(r.code, 0, r.out);
   assert.ok(JSON.parse(r.out).steps[0].flow.stops.some((s) => s.startsWith("external: HttpClient `http.post`")), r.out);
 });
+
+test("atlas flow traces a Python route's body and crosses the queue table it writes to the console script that reads it, but not to a program whose route reads it", () => {
+  f.writeRepo("packages/jobs-py/pyproject.toml", `[project]\nname = "jobq"\n\n[project.scripts]\njobq-worker = "jobq.worker:main"\n`);
+  f.writeRepo("packages/jobs-py/src/jobq/__init__.py", "");
+  f.writeRepo("packages/jobs-py/src/jobq/db.py", `import sqlite3
+
+
+def conn():
+    return sqlite3.connect("jobs.db")
+`);
+  f.writeRepo("packages/jobs-py/src/jobq/api.py", `from flask import Flask
+
+from .db import conn
+
+app = Flask(__name__)
+
+
+@app.post("/jobs")
+def submit_job():
+    conn().execute("INSERT INTO jobs (body) VALUES (?)", ("x",))
+    return "ok"
+`);
+  f.writeRepo("packages/jobs-py/src/jobq/worker.py", `from .db import conn
+
+
+def run_job(row):
+    return row
+
+
+def main():
+    for row in conn().execute("SELECT body FROM jobs ORDER BY id"):
+        run_job(row)
+        conn().execute("DELETE FROM jobs WHERE body = ?", (row,))
+`);
+  f.writeRepo("packages/api/src/notes.ts", `import { Effect, Layer } from "effect";
+import { HttpRouter } from "@effect/platform";
+import { sql } from "some-db";
+
+export function addNote(body: string) {
+  return sql\`INSERT INTO notes (body) VALUES (\${body})\`;
+}
+
+const listNotes = () => sql\`SELECT body FROM notes ORDER BY id\`;
+
+const Api = HttpRouter.get("/notes", Effect.gen(function* () { yield* listNotes(); yield* addNote("x"); }));
+export const Main = Layer.effectDiscard(Effect.gen(function* () { yield* Api; }));
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "python jobs");
+  assert.equal(f.atlas("analyze").code, 0);
+  const r = f.atlas("flow", "POST /jobs", "--json");
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(JSON.parse(r.out).steps.map((s) => [s.flow.scope.split("#")[1], s.boundary?.kind]), [["submit_job", "queue"], ["conn", undefined], ["main", "queue"], ["run_job", undefined]], r.out);
+  const notes = f.atlas("flow", "addNote", "--json");
+  assert.deepEqual(JSON.parse(notes.out).steps.map((s) => s.boundary?.kind), [undefined], notes.out);
+});
