@@ -30,8 +30,9 @@ export type DiagramSpec = typeof DiagramSpec.Type;
 type DiagramNode = typeof DiagramNode.Type;
 type Drawn<M> = { readonly svg: ReadonlyArray<View.Input<M>>; readonly width: number; readonly height: number };
 
-const MeasureWidth = Mount.makeStream("MeasureWidth", {}, (node: SVGSVGElement) =>
+const MeasureWidth = Mount.makeStream("MeasureWidth", {}, (svg: SVGSVGElement) =>
   Stream.callback<number>(Effect.fnUntraced(function* (queue) {
+    const node = svg.parentElement!;
     const send = () => { const w = node.getBoundingClientRect().width; if (w) Queue.offerUnsafe(queue, w); };
     const ro = yield* Effect.acquireRelease(Effect.sync(() => new ResizeObserver(send)), (ro) => Effect.sync(() => ro.disconnect()));
     ro.observe(node);
@@ -50,13 +51,13 @@ export const Diagram = Html.component({
   update: { MeasuredWidth: ($, { width }) => $.evolve({ width }) },
   view: (h, model) => {
     const d = h.props;
-    const drawn = model.width ? (d.kind === "sequence" ? sequence(h, d) : flow(h, d, model.width)) : undefined;
+    const drawn = model.width ? (d.kind === "sequence" ? sequence(h, d, model.width) : flow(h, d, model.width)) : undefined;
     return h.svg
       .attrs({
-        width: "100%",
+        width: drawn ? String(drawn.width) : "100%",
         role: "img",
         "aria-label": d.title ?? "",
-        ...(drawn ? { viewBox: `0 0 ${drawn.width} ${drawn.height}`, style: `max-width:${drawn.width}px` } : {}),
+        ...(drawn ? { viewBox: `0 0 ${drawn.width} ${drawn.height}` } : {}),
       })
       .onMount(MeasureWidth().pipe(Mount.map((width) => Message.MeasuredWidth({ width }))))
       .children(...(drawn?.svg ?? []));
@@ -158,13 +159,15 @@ function flow<M>(h: Html.H<M>, d: DiagramSpec, w: number): Drawn<M> {
   return { svg: [markers(h), ...paths, ...boxes, ...labels], width: w, height: height + (wide ? 24 + 14 * belowBoxLanes : 4) };
 }
 
-function sequence<M>(h: Html.H<M>, d: DiagramSpec): Drawn<M> {
+function sequence<M>(h: Html.H<M>, d: DiagramSpec, avail: number): Drawn<M> {
   const NH = 44, row = 36, top = NH + 24;
   const lane = new Map<string, { x: number; w: number }>();
+  const natural = d.nodes.map((n) => textWidth(n.label, NAME_PX) + 28);
+  const spare = Math.max(0, avail - natural.reduce((a, b) => a + b, 0)) / d.nodes.length;
   let width = 0;
-  for (const n of d.nodes) {
-    const colW = textWidth(n.label, NAME_PX) + 28;
-    lane.set(n.id, { x: width + colW / 2, w: colW - 8 });
+  for (const [i, n] of d.nodes.entries()) {
+    const colW = natural[i] + spare;
+    lane.set(n.id, { x: width + colW / 2, w: natural[i] - 8 });
     width += colW;
   }
   const lanes = d.nodes.flatMap((n) => {

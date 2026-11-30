@@ -1,6 +1,6 @@
 # Walkthrough brief: one flow, step by step
 
-You are tracing one flow through the repository at {{TARGET}} and writing it as `{{ATLAS}}/content/walkthroughs/<id>.json`. The site renders it as a numbered path the reader clicks through, each step showing the real code, with side branches for what can go differently and a short quiz at the end. The guide and the home page also draw it as a sequence diagram: one lane per model component its main steps' files belong to, one arrow per main step labelled with the step's `label` and opening its first line range, dashed where a step has a `boundary`. It is the only drawing of the flow in the atlas, so keep each `label` short enough to read on an arrow. The reader is {{READER}}; they should come out able to debug this flow.
+You are tracing one flow through the repository at {{TARGET}} and writing it as `{{ATLAS}}/content/walkthroughs/<id>.json`. The site renders it as a numbered path the reader clicks through, each step showing the real code, with side branches for what can go differently and a short quiz at the end. The guide and the home page also draw it as a sequence diagram: one lane per part of the system its main steps name in `from` and `to`, and one arrow per main step from its `from` to its `to`, labelled with the step's `label`, opening its first line range, and dashed where the step has a `boundary`. It is the only drawing of the flow in the atlas, so keep each `label` short enough to read on an arrow, and let the lanes show who talks to whom. The reader is {{READER}}; they should come out able to debug this flow.
 
 Work read-only on the target. Write only your walkthrough file. The flow's id, trigger, end point and entry file are given at the end of this brief or in `{{ATLAS}}/work/plan.md`.
 
@@ -17,13 +17,14 @@ Steps with a `boundary` (`queue`, `callback`, `dynamic`, `unresolved`, `handoff`
 
 ## Trace by hand otherwise
 
-Without `facts/calls.json` (other languages), or where the skeleton cannot reach the flow, start at the entry file and follow the real calls: open each callee, follow it across queues, tables, signals and processes, and stop where the flow's result is visible to a person or another system. Write down each hop with its file and line range before you write any JSON. A hop through a queue is two steps: the write, and the worker that reads it.
+Without `facts/calls.json` (other languages), or where the skeleton cannot reach the flow, start at the entry file and follow the real calls: open each callee, follow it across queues, tables, signals and processes, and stop where the flow's result is visible to a person or another system. Write down each hop with its file and line range, and who hands control to it and whom it hands work to, before you write any JSON; these become each step's `from` and `to`. A hop through a queue is two steps: the write, to the table, and the worker that reads it, from the table.
 
 ## The file
 
 Copy the shape of `<codeatlas>/templates/walkthrough.example.json`. Fields:
 
 - `label`, `title` (the one-sentence insight of the flow, not its name), `sub` (what it covers).
+- Each main step's `from` and `to`, the parts of the system its arrow joins. `from` is who hands control to the step: the part that calls it, the table a worker picks rows from, or the library that calls it back. `to` is where the step hands work out of the code, first in run order: a table, a store, an external system or a library it gives a definition to; else the part that runs it. A part is an entry point or worker, the service a call goes through, or a definition a library runs. `atlas flow` fills both from the trace except `from` on the first step and on each `--then` step, where you name who acts from outside the code, such as `Browser`, `Slack`, a person or a scheduler. Rename parts into short names a reader knows (`chatMessageWorker` to `Chat worker`, `@earendil-works/pi-durable` to `Pi`, `SqlClient.SqlClient` to `Database`), one name per part, because each name is a lane across the page. Keep to about 8 lanes so the diagram fits the page without scrolling: merge parts a reader need not tell apart, such as a library and the definition it runs, and give an outside system one lane however the flow reaches it, so a Slack event in and a Slack API call out share a `Slack` lane.
 - `background`: 2–5 `[term, explanation]` pairs the reader needs before step 1.
 - `intuition`: 1–2 paragraphs with an everyday analogy and the one or two mechanisms that make the flow safe or correct.
 - `omits`: one sentence on what the walkthrough leaves out and where that is covered.

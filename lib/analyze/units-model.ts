@@ -1,6 +1,6 @@
 import path from "node:path";
 import type { AtlasConfig } from "../util.ts";
-import type { Entry, Files, Graph, Layer, Service, Units } from "../facts.ts";
+import { CONTEXT_RE, type Entry, type Files, type Graph, type Layer, type Service, type Units } from "../facts.ts";
 
 interface EntryUnit { unit: string; kind?: string; label: string; file: string; line: number | undefined; wiring?: boolean }
 interface UnitComp {
@@ -9,7 +9,6 @@ interface UnitComp {
 }
 interface Relation { from: string; to: string; yields: Set<string>; composes: Set<string>; ev: string[]; count: number }
 
-const CONTEXT_RE = /^(HttpServerRequest|HttpServerResponse|HttpRouter|HttpApp|Scope|Tracer|Clock|Random|Logger|ConfigProvider|FiberRef|References)(\.|$)/;
 const INBOUND_RE = /^HttpServerRequest(\.HttpServerRequest)?$/;
 const KNOWN: [RegExp, string][] = [
   [/^SqlClient\b|^(Pg|Mysql|Sqlite|Mssql|Libsql|D1)Client\b/, "SQL database"],

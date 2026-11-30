@@ -79,6 +79,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     const nodes: any[] = (spec.steps ?? []).flatMap((s: any) => [s, ...(s.branches ?? [])]);
     const steps = spec.steps?.length ?? 0;
     if (steps < 3 || steps > 12) problems.push(`${slug}: ${steps} main steps (3-12; branches do not count)`);
+    for (const s of spec.steps ?? []) if (!s.from || !s.to) problems.push(`${slug}/${s.id}: name its from and to, the parts of the system its arrow in the diagram joins`);
     const ids = new Set(nodes.map((n) => n.id));
     if (spec.default && !ids.has(spec.default)) problems.push(`${slug}: default ${spec.default} is not a node`);
     for (const q of spec.quiz ?? []) {

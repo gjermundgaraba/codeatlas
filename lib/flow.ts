@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import { loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
 import { AtlasError, fail } from "./util.ts";
 import type { CallEntry, Calls, Cond, Files, Scope, Site, Units } from "./facts.ts";
-import { FUNCTION_PARAMETER_MEMBER, callTargets, paramTargets, type Bind } from "./facts.ts";
+import { CONTEXT_RE, FUNCTION_PARAMETER_MEMBER, callTargets, paramTargets, type Bind } from "./facts.ts";
 
 interface Reader { e: CallEntry; at: string; hops: number }
 interface Stop { kind: string; site: Site; system?: string; note?: string; tables?: { writes: string[]; reads: string[] }; table?: string; readers?: Reader[] }
@@ -13,13 +13,13 @@ interface Via {
 }
 interface TraceNode {
   scope: string; file: string; start: number; end: number; via: Via | undefined; depth: number; kids: TraceNode[]; stops: Stop[]; keys: Site[]; hit: boolean;
-  reentries?: { site: Site; to: string; kind: string }[]; parent?: TraceNode; from?: Site; crossed?: boolean; through?: string[];
+  reentries?: { site: Site; to: string; kind: string }[]; parent?: TraceNode; from?: Site; crossed?: string; through?: string[];
 }
 interface Start { scope: string; entry?: CallEntry; named?: string }
 type Span = [number, number];
 interface StepRec { n: TraceNode; branch: boolean; parentStep: StepRec | null; hops: TraceNode[]; json?: Step }
 interface Step {
-  id: string; label: string; sub: string; path: string; lines: Span[]; expect: string[]; text: string; out?: string;
+  id: string; label: string; sub: string; from?: string; to?: string; path: string; lines: Span[]; expect: string[]; text: string; out?: string;
   boundary?: { kind: string; note: string | undefined }; branches?: Omit<Step, "out">[];
   flow: { scope: string; via: string; when?: string; calls: string[]; stops: string[]; hops?: string[]; alsoCalls?: string[] };
 }
@@ -230,7 +230,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     if (!pick) break;
     visited = pick.visited;
     crossed.add(pick.q.st.table!);
-    pick.q.n.crossed = true;
+    pick.q.n.crossed = pick.q.st.table;
     annotateQueues(pick.tr);
     segments.push(pick.tr);
   }
@@ -248,8 +248,8 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const keep = (n: TraceNode, segRoot: TraceNode): boolean => {
     n.kids = n.kids.filter((k) => keep(k, segRoot));
     if (n === segRoot || viaScopes.has(n.scope)) return true;
-    if (reachingHops.includes(segRoot)) return n.hit || n.crossed || n.kids.length > 0 || writing.has(n.scope);
-    return n.hit || n.crossed || n.kids.length > 0 || n.stops.some(matters) || leafWorthShowing(n);
+    if (reachingHops.includes(segRoot)) return n.hit || !!n.crossed || n.kids.length > 0 || writing.has(n.scope);
+    return n.hit || !!n.crossed || n.kids.length > 0 || n.stops.some(matters) || leafWorthShowing(n);
   };
   const traced = new Set<string>();
   segments.forEach((s) => walkNodes(s, (n) => traced.add(n.scope)));
@@ -321,6 +321,18 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     ids.add(id);
     return id;
   };
+  const unitOf = (n: TraceNode): string => !n.parent ? (n.via?.entry?.label.replace(/\s*\(.*\)$/, "") ?? shortId(n.scope))
+    : n.via?.kind === "service" ? shortId(n.via.service!)
+    : n.via?.kind === "define" ? shortId(n.via.site!.scope).split(".").pop()!
+    : n.via?.kind === "callback" ? shortId(n.scope).split(".")[0]
+    : unitOf(n.parent);
+  const handOff = (s: Stop) => s.kind === "callback" ? s.system
+    : s.site.via === "sql" ? [...s.site.writes!, ...s.site.reads!][0] ?? s.site.system
+    : s.site.via === "external" && !CONTEXT_RE.test(s.site.system!) ? s.site.system : undefined;
+  const fromOf = (n: TraceNode) => n.via?.kind === "queue" ? n.via.table!
+    : n.via?.kind === "define" || n.via?.kind === "callback" ? n.via.system!
+    : n.parent ? unitOf(n.parent) : "";
+  const toOf = (n: TraceNode) => n.crossed ?? n.stops.map(handOff).find((x) => x && x !== fromOf(n)) ?? unitOf(n);
   const node = (r: StepRec): Step => {
     const n = r.n;
     const L = read(n.file) ?? [];
@@ -349,6 +361,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
       id: idFor(r),
       label: "",
       sub: `${path.posix.basename(n.file)} · ${sc?.name ?? n.scope}`,
+      ...(r.branch ? {} : { from: fromOf(n), to: toOf(n) }),
       path: n.file,
       lines,
       expect,

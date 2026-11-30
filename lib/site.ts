@@ -22,7 +22,7 @@ type Span = [number, number];
 interface WtSource { id: string; label: string; sub?: string; path: string; lines: Span[]; text: string; out?: string; boundary?: { kind: string; note: string } }
 interface WtSpec {
   label?: string; navTitle?: string; order?: number; title: string; sub: string; background?: [string, string][]; intuition?: string[]; omits: string; default?: string;
-  steps: (WtSource & { branches?: WtSource[] })[]; quiz?: { q: string; options: string[]; answer: number; why: string; node: string }[];
+  steps: (WtSource & { from: string; to: string; branches?: WtSource[] })[]; quiz?: { q: string; options: string[]; answer: number; why: string; node: string }[];
 }
 interface EvalSpec { title?: string; columns?: string[]; rows?: (unknown[] | Record<string, unknown>)[]; notes?: string }
 interface ChartFacts { hot: any[]; coup: any[]; clusters: any; modules: Modules; gs: { months: number; commits: number } | null }
@@ -171,18 +171,12 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, refresh, 
   const walkthroughFigure = (id: string, caption: string, up: string, ev: CitedMap) => {
     const w = walkthroughs.find((w) => w.id === id);
     if (!w) return `<p class="marker">missing walkthrough ${esc(id)}</p>`;
-    const lane = (p: string) => graphFacts.owner[p] ?? path.posix.dirname(p);
-    const lanes = new Map<string, { id: string; label: string; sub: string }>();
-    let from: string | undefined;
     const edges = w.spec.steps.map((st) => {
-      const to = lane(st.path);
-      if (!lanes.has(to)) lanes.set(to, { id: to, label: lm?.elements?.[`system.${to}`]?.title ?? to, sub: to.split(".")[0] });
       const [a, b] = st.lines[0];
-      const edge = { from: from ?? to, to, label: st.label, evidence: `${st.path}#L${a}-L${b}`, dashed: !!st.boundary };
-      from = to;
-      return edge;
+      return { from: st.from, to: st.to, label: st.label, evidence: `${st.path}#L${a}-L${b}`, dashed: !!st.boundary };
     });
-    return diagramFigure({ title: w.spec.title, kind: "sequence", nodes: [...lanes.values()], edges }, caption || w.spec.label || id, ev, ` <a href="${up}walkthroughs/${esc(id)}.html">Step through the code</a>`);
+    const nodes = [...new Set(edges.flatMap((e) => [e.from, e.to]))].map((id) => ({ id, label: id }));
+    return diagramFigure({ title: w.spec.title, kind: "sequence", nodes, edges }, caption || w.spec.label || id, ev, ` <a href="${up}walkthroughs/${esc(id)}.html">Step through the code</a>`);
   };
   const diagramFigure = (d: Figure, caption: string, ev: CitedMap, more = "") => {
     const k = (x: { evidence?: string; label?: string }) => { const m = String(x.evidence ?? "").match(/^(.+?)#L(\d+)(?:-L(\d+))?$/); return m ? evidencePayload(ev, m[1], +m[2], +(m[3] ?? m[2]), x.label ?? "") : undefined; };
