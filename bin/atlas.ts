@@ -18,7 +18,7 @@ import { check, type CheckResult } from "../lib/check.ts";
 import { refresh } from "../lib/refresh.ts";
 import { buildSite } from "../lib/site.ts";
 import { query } from "../lib/query.ts";
-import { QUESTIONS } from "../lib/query-core.ts";
+import { LEVEL_NAMES, QUESTIONS } from "../lib/query-core.ts";
 import { ruleFacts, runRules, type RuleSection } from "../lib/rules.ts";
 import { exportModel, reflexionText, writeReflexion } from "../lib/reflexion.ts";
 import { flow, writeFlow } from "../lib/flow.ts";
@@ -127,7 +127,7 @@ const queryCmd = Command.make("query", {
   tests: bool("tests").pipe(Flag.withDescription("include test files")),
   depth: opt(Flag.Int("depth").pipe(Flag.withDescription("blast: how many hops"))),
   limit: opt(Flag.Int("limit").pipe(Flag.withDescription("map: how many files"))),
-  level: opt(Flag.String("level").pipe(Flag.withDescription("matrix: module | component | unit"))),
+  level: opt(Flag.Literals("level", LEVEL_NAMES).pipe(Flag.withDescription("matrix: which groups to compare"))),
   json: bool("json"),
 }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const r = yield* query(atlas, c.question, [...c.args], c);
@@ -212,7 +212,6 @@ const atlas = Command.make("atlas").pipe(
 );
 readJSON(path.join(ROOT, "package.json")).pipe(
   Effect.flatMap((pkg) => Command.run(atlas, { version: pkg.version })),
-  Effect.catchDefect((e) => (e instanceof AtlasError ? Effect.fail(e) : Effect.die(e))),
   Effect.catchTag("AtlasError", (e) => Effect.sync(() => { console.error(`atlas: ${e.message}`); process.exitCode = 1; })),
   Effect.provide(NodeServices.layer),
   NodeRuntime.runMain,

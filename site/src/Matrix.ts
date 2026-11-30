@@ -5,20 +5,21 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { AnswerView } from "../../lib/answer-view.ts";
-import { LEVELS, ask, exploreHref, matrix, type Matrix as MatrixData } from "../../lib/query-core.ts";
+import { LEVELS, LEVEL_NAMES, ask, exploreHref, matrix, type Level, type Matrix as MatrixData } from "../../lib/query-core.ts";
 import type { ExploreFacts } from "./ExploreFacts.ts";
 
 const Pair = Schema.Struct({ i: Schema.Number, j: Schema.Number });
+const LevelSchema = Schema.Literals(LEVEL_NAMES);
 
 const Message = UiSchema.TaggedEnum({
-  ChoseLevel: { level: Schema.String },
+  ChoseLevel: { level: LevelSchema },
   ToggledTests: { on: Schema.Boolean },
   Opened: Pair.fields,
   Closed: {},
   Measured: { width: Schema.Number },
 });
 
-const SyncUrl = Command.make("SyncUrl", { args: { level: Schema.String, tests: Schema.Boolean } }, ({ level, tests }) => Effect.sync(() => {
+const SyncUrl = Command.make("SyncUrl", { args: { level: LevelSchema, tests: Schema.Boolean } }, ({ level, tests }) => Effect.sync(() => {
   history.replaceState(null, "", `?level=${level}${tests ? "&tests=1" : ""}`);
   return Component.noop;
 }));
@@ -66,7 +67,7 @@ export const Matrix = ({ data, ix, cite }: ExploreFacts) => {
   };
   const start = new URLSearchParams(location.search);
   let last: { key: string; m: MatrixData } | undefined;
-  const matrixOf = (level: string, tests: boolean) => {
+  const matrixOf = (level: Level, tests: boolean) => {
     if (last?.key !== `${level}:${tests}`) last = { key: `${level}:${tests}`, m: matrix(ix, { level, tests }) };
     return last.m;
   };
@@ -74,10 +75,10 @@ export const Matrix = ({ data, ix, cite }: ExploreFacts) => {
 
   return Html.component({
     name: "Matrix",
-    model: Schema.Struct({ level: Schema.String, tests: Schema.Boolean, sel: Schema.NullOr(Pair), width: Schema.Number }),
+    model: Schema.Struct({ level: LevelSchema, tests: Schema.Boolean, sel: Schema.NullOr(Pair), width: Schema.Number }),
     message: Message,
   }).make({
-    init: () => ({ level: data.levels.includes(start.get("level") ?? "") ? start.get("level")! : "module", tests: start.get("tests") === "1", sel: null, width: 0 }),
+    init: () => ({ level: data.levels.find((l) => l === start.get("level")) ?? "module", tests: start.get("tests") === "1", sel: null, width: 0 }),
     update: {
       ChoseLevel: ($, { level }) => $.evolve({ level, sel: null }).run(SyncUrl.make({ level, tests: $.model.tests })),
       ToggledTests: ($, { on }) => $.evolve({ tests: on }).run(SyncUrl.make({ level: $.model.level, tests: on })),
