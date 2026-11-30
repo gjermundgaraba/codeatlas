@@ -57,7 +57,7 @@ type PackageJson = { name?: string; bin?: string | Record<string, string> };
 export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], { isTest, entryCalls = [], packages }: { isTest: (f: string) => boolean | undefined; entryCalls?: EntryCalls | undefined; packages: readonly [string, PackageJson][] }): Calls {
   const { ts, checker, sources, decls, declOfNode, symbolTarget, lineOf, rel, sym, aliased, importOf, text, calleeText, isFn, unwrap, outer, returnedBy, stringOf } = ctx;
   const runtime = (spec: string) => RUNTIME.test(spec) || fw.runtime.test(spec);
-  const outside = (b: { client: string; key: string }, text: string, route: string | undefined): SiteBody & Pick<At, "text"> => ({ via: "external", system: b.client, bind: b.key, store: isStoreName(b.client) || undefined, route, text });
+  const outside = (b: { client: string; key: string }, text: string): SiteBody & Pick<At, "text"> => ({ via: "external", system: b.client, bind: b.key, store: isStoreName(b.client) || undefined, text });
   const containsFn = (n: any, d = 0): boolean => {
     n = unwrap(n);
     if (!n || d > 6) return false;
@@ -464,16 +464,26 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     const p = url && stringOf(url, "*");
     return p && /^(\*?\/|\w+:\/\/)/.test(p) ? `${verb === "del" ? "DELETE" : verb.toUpperCase()} ${p}` : undefined;
   };
-  const builtRoute = (e: ts.Node | undefined): string | undefined => {
+  const argsTo = new Map<string, ts.Expression[][]>();
+  const argumentsTo = ({ fn, i }: Param) => (argsTo.get(fn) ?? []).flatMap((args) => args[i] ?? []);
+  const builtRoutes = (e: ts.Node | undefined, seen = new Set<ts.Node>()): string[] => {
     e = unwrap(e);
-    if (!e) return undefined;
-    if (ts.isIdentifier(e)) { const d = aliased(sym(e))?.valueDeclaration; return d && ts.isVariableDeclaration(d) ? builtRoute(d.initializer) : undefined; }
-    if (ts.isPropertyAccessExpression(e)) return builtRoute(e.expression);
-    if (!ts.isCallExpression(e)) return undefined;
+    if (!e || seen.has(e)) return [];
+    seen.add(e);
+    if (ts.isIdentifier(e)) {
+      const d = aliased(sym(e))?.valueDeclaration, param = paramOf(d);
+      return d && ts.isVariableDeclaration(d) ? builtRoutes(d.initializer, seen) : param ? argumentsTo(param).flatMap((a) => builtRoutes(a, seen)) : [];
+    }
+    if (ts.isPropertyAccessExpression(e)) return builtRoutes(e.expression, seen);
+    if (ts.isConditionalExpression(e)) return [...builtRoutes(e.whenTrue, seen), ...builtRoutes(e.whenFalse, seen)];
+    if (!ts.isCallExpression(e)) return [];
     const callee = unwrap(e.expression);
-    return (ts.isPropertyAccessExpression(callee) && HTTP_VERB.test(callee.name.text) ? routeOf(callee.name.text, e.arguments[0]) : undefined) ?? builtRoute(callee);
+    const sent = ts.isPropertyAccessExpression(callee) && HTTP_VERB.test(callee.name.text) ? routeOf(callee.name.text, e.arguments[0]) : undefined;
+    if (sent) return [sent];
+    const chained = builtRoutes(callee, seen);
+    return chained.length ? chained : e.arguments.flatMap((a) => builtRoutes(a, seen));
   };
-  const sentRoute = (call: ts.CallExpression | ts.NewExpression) => [call, ...(call.arguments ?? [])].map((x) => builtRoute(x)).find(Boolean);
+  const sentRoutes = (call: ts.CallExpression | ts.NewExpression) => [...new Set(ts.isCallExpression(call) ? builtRoutes(call) : (call.arguments ?? []).flatMap((a) => builtRoutes(a)))];
   const fetchRoute = (call: ts.CallExpression | ts.NewExpression) => {
     const init = unwrap(call.arguments?.[1]);
     const method = init && ts.isObjectLiteralExpression(init) ? init.properties.find((p): p is ts.PropertyAssignment | ts.ShorthandPropertyAssignment => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) && nameOf(p.name) === "method") : undefined;
@@ -481,7 +491,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     return verb ? routeOf(verb, call.arguments?.[0]) : undefined;
   };
 
-  const sites: Site[] = [], called: CallEntry[] = [], binds: Calls["binds"] = {}, inputs = new Map<Site & { via: "call" | "service" }, Record<string, string>>(), definitions = new Set<string>();
+  const sites: Site[] = [], requests = new Map<Site, { call: ts.CallExpression | ts.NewExpression; callable: boolean }>(), called: CallEntry[] = [], binds: Calls["binds"] = {}, inputs = new Map<Site & { via: "call" | "service" }, Record<string, string>>(), definitions = new Set<string>();
   const exits = (st: ts.Statement): boolean => ts.isReturnStatement(st) || ts.isThrowStatement(st) || (ts.isBlock(st) && !!st.statements.length && exits(st.statements.at(-1)!));
   const condOf = (n: ts.Node, scopeNode: ts.Node): Cond | undefined => {
     for (let c: ts.Node = n, p: any = n.parent; p && p !== scopeNode; c = p, p = p.parent) {
@@ -503,13 +513,14 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
   for (const [f, sf] of sources) {
     if (isTest(f)) continue;
     const topLevel = topLevelOf(f);
-    const add = (n: ts.Node, scope: string, scopeNode: ts.Node, s: SiteBody & Partial<Pick<At, "end" | "text">>) => {
+    const add = (n: ts.Node, scope: string, scopeNode: ts.Node, s: SiteBody & Partial<Pick<At, "text">>) => {
       const line = lineOf(sf, n.getStart(sf));
-      const site: Site = { scope, file: f, line, end: s.end ?? line, text: n.getText().split("\n")[0].trim().slice(0, 80), ...s, cond: condOf(n, scopeNode) };
+      const site: Site = { scope, file: f, line, end: lineOf(sf, n.getEnd()), text: n.getText().split("\n")[0].trim().slice(0, 80), ...s, cond: condOf(n, scopeNode) };
       sites.push(site);
       const call = outer(n);
       if ((site.via === "call" || site.via === "service") && (ts.isCallExpression(call) || ts.isNewExpression(call)) && call.arguments?.includes(n as ts.Expression))
         inputs.set(site, Object.fromEntries(call.arguments.map(unwrap).filter(ts.isObjectLiteralExpression).flatMap((o: ts.ObjectLiteralExpression) => o.properties.flatMap((x) => ts.isPropertyAssignment(x) && nameOf(x.name) && ts.isStringLiteralLike(x.initializer) ? [[nameOf(x.name)!, x.initializer.text]] : []))));
+      return site;
     };
     const define = (at: ts.Node, handedTo: ts.Node, owner: string, scopeNode: ts.Node) => {
       const definition = defined.get(handedTo)!;
@@ -542,13 +553,14 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
           const members = ts.isObjectLiteralExpression(obj) ? Object.fromEntries(obj.properties.flatMap((p) => { const v = nameOf(p.name) && memberValue(p); return v ? [[nameOf(p.name)!, v]] : []; })) : {};
           args[i] = value ? { [FUNCTION_PARAMETER_MEMBER]: value } : Object.keys(members).length ? members : null;
         });
+        if (tcall) (argsTo.get(tcall) ?? argsTo.set(tcall, []).get(tcall)!).push([...(n.arguments ?? [])]);
         if (args.some(Boolean)) (binds[tcall!] ??= []).push({ scope: owner, file: f, line: lineOf(sf, n.getStart(sf)), args });
         if (ts.isIdentifier(callee)) {
           const t = scopeTarget(callee);
           const pm = t ? null : paramMember(callee, FUNCTION_PARAMETER_MEMBER);
           if (t) add(callee, owner, scopeNode, { via: "call", to: t, text: callee.text });
           else if (pm) add(callee, owner, scopeNode, { via: "dynamic", ...pm, text: callee.text });
-          else if (callee.text === "fetch" && !sym(callee)?.declarations?.length) add(n, owner, scopeNode, { via: "external", system: "fetch (HTTP)", route: fetchRoute(n), text: "fetch(" });
+          else if (callee.text === "fetch" && !sym(callee)?.declarations?.length) { const route = fetchRoute(n); add(n, owner, scopeNode, { via: "external", system: "fetch (HTTP)", ...(route ? { routes: [route] } : {}), text: "fetch(" }); }
         } else if (ts.isPropertyAccessExpression(callee)) {
           const t = scopeTarget(callee.name);
           const iface = t ? null : interfaceOf(callee.name);
@@ -571,9 +583,8 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
           else if (iface?.key) add(callee, owner, scopeNode, { via: "dynamic", iface: iface.iface, member: callee.name.text, decl: `${iface.file}:${iface.line}`, dispatch: { kind: "iface", key: iface.key }, text: chain });
           else if ((b?.kind === "client" || b?.kind === "contract") && !IN_PROCESS_METHOD.test(callee.name.text)) {
             const handlers = (n.arguments ?? []).flatMap((a: ts.Node) => { const x = rootOf(a); const id = x && ts.isIdentifier(x) ? scopeTarget(x) : null; return id && scopes[id]?.fn ? [id] : []; });
-            add(callee, owner, scopeNode, handlers.length
-              ? { via: "register", system: b.client, bind: b.key, handlers, member: callee.name.text, text: chain }
-              : outside(b, chain, sentRoute(n)));
+            if (handlers.length) add(callee, owner, scopeNode, { via: "register", system: b.client, bind: b.key, handlers, member: callee.name.text, text: chain });
+            else requests.set(add(callee, owner, scopeNode, outside(b, chain)), { call: n, callable: true });
           }
         }
       } else if (ts.isObjectLiteralExpression(n) && defined.has(n)) {
@@ -582,13 +593,12 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
         const r = rootOf(n.tag);
         const b = r && ts.isIdentifier(r) ? bindingOf(r) : null;
         const q = sqlOf(stringOf(n.template, "?"));
-        if (q && (b?.kind === "client" || b?.kind === "imported")) add(n, owner, scopeNode, { via: "sql", system: b.kind === "client" ? b.client : b.imported, ...q, end: lineOf(sf, n.getEnd()), text: q.keyword });
+        if (q && (b?.kind === "client" || b?.kind === "imported")) add(n, owner, scopeNode, { via: "sql", system: b.kind === "client" ? b.client : b.imported, ...q, text: q.keyword });
       } else if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && !(ts.isCallExpression(n.parent) && unwrap(n.parent.expression) === n)) {
         const b = bindingOf(n.expression);
         if (b?.kind === "service") add(n, owner, scopeNode, { via: "service", service: b.service, member: n.name.text, text: n.getText() });
         else if (b?.kind === "client" && !IN_PROCESS_METHOD.test(n.name.text) && ts.isCallExpression(n.parent) && n.parent.arguments.includes(n)) {
-          const route = sentRoute(n.parent);
-          if (route || checker.getTypeAtLocation(n).getCallSignatures().length) add(n, owner, scopeNode, outside(b, n.getText(), route));
+          requests.set(add(n, owner, scopeNode, outside(b, n.getText())), { call: n.parent, callable: checker.getTypeAtLocation(n).getCallSignatures().length > 0 });
         }
       } else if (ts.isIdentifier(n) && n.parent && !(ts.isCallExpression(n.parent) && n.parent.expression === n) && !(ts.isNewExpression(n.parent) && n.parent.expression === n) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) && !("name" in n.parent && n.parent.name === n) && !ts.isPropertyAssignment(n.parent)) {
         const t = scopeTarget(n);
@@ -612,9 +622,11 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     for (const [m, hs] of Object.entries(members)) for (const h of hs)
       entries.push({ kind: "handler", label: m === FUNCTION_PARAMETER_MEMBER ? contractName(key) : `${contractName(key)}.${m}`, file: scopes[h].file, line: scopes[h].start, end: scopes[h].end, unit: h });
   for (const s of sites) if (s.via === "define" && s.name) entries.push({ kind: "handler", label: s.name, file: s.file, line: s.line, end: s.line, unit: s.scope });
+  for (const [site, { call }] of requests) { const routes = sentRoutes(call); if (routes.length && site.via === "external") site.routes = routes; }
   for (let i = sites.length - 1; i >= 0; i--) {
     const s = sites[i];
     if (s.via === "dynamic" && s.dispatch.kind === "param" && !paramTargets(binds, s.dispatch.param, s.member).length) sites.splice(i, 1);
+    if (s.via === "external" && requests.get(s)?.callable === false && !s.routes) sites.splice(i, 1);
   }
   for (const [site, input] of inputs) if (Object.keys(input).length && callTargets(impls, site).some((t) => definitions.has(t))) site.input = input;
   return { scopes, sites, impls, ifaceImpls, entries, binds };

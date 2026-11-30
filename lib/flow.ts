@@ -58,7 +58,7 @@ type Branch = typeof WalkthroughNode.Encoded & Traced;
 type Step = Omit<typeof WalkthroughStep.Encoded, "branches"> & Traced & { branches?: Branch[] };
 
 const ERROR_BRANCH = new Set(["handler", "catch"]);
-const condRank = (c: Cond | undefined) => !c ? 0 : c.kind === "guard" ? 2 : 1;
+const condRank = (c: Cond | undefined) => !c ? 0 : ERROR_BRANCH.has(c.kind) ? 3 : c.kind === "guard" ? 2 : 1;
 
 interface FlowOpts { to?: string; via?: string; then?: string; max?: number; depth?: number; noCross?: boolean; id?: string; tree?: boolean }
 export type Flow = Effect.Success<ReturnType<typeof flow>>;
@@ -169,10 +169,6 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     const node = hop(scopeId, via, cond, depth, parent);
     w.visited.set(scopeId, node);
     if (!scopeOf(scopeId) || w.budget-- <= 0) return node;
-    if (node.hit) {
-      for (const s of ownSites(scopeId)) if (s.via === "sql") node.stops.push({ kind: "store", site: s });
-      return node;
-    }
     const repeat = (to: string, how: Hop, cond: Cond | undefined, first: TraceNode) => node.kids.push({ ...hop(to, how, cond, depth + 1, node), repeats: first });
     const follow = (to: string, how: Hop, cond: Cond | undefined) => {
       const first = w.visited.get(to);
@@ -262,7 +258,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     return node;
   };
   const layerAbove = (id: string) => scopeChain(scopes, id).find((x) => layerOf.has(x));
-  const walkNodes = (n: TraceNode, f: (n: TraceNode) => void): void => { f(n); n.kids.forEach((k) => { if (!k.repeats) walkNodes(k, f); }); };
+  const walkNodes = (n: TraceNode, f: (n: TraceNode) => void): void => { f(n); if (!n.hit) n.kids.forEach((k) => { if (!k.repeats) walkNodes(k, f); }); };
   const trace = (seen: Walk["visited"], scope: string, via: Root) => {
     const w: Walk = { visited: new Map(seen), budget: 800 };
     const entry = via.kind === "library" ? undefined : via.entry;
@@ -335,6 +331,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   for (const q = [...acting]; q.length;) for (const up of callersInTrace.get(q.pop()!) ?? []) if (!acting.has(up)) { acting.add(up); q.push(up); }
   const keep = (n: TraceNode, segRoot: TraceNode): boolean => {
     if (n.repeats) return n.via.kind !== "call" || acting.has(n.scope) || reached(n.repeats);
+    if (n.hit) return true;
     n.kids = n.kids.filter((k) => keep(k, segRoot));
     if (n === segRoot || viaScopes.has(n.scope)) return true;
     const walked = n.kids.some((k) => !k.repeats);
@@ -392,8 +389,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     if (n.parent && others.length) choices.add(`${nameOf(n.scope)}, reached from ${nameOf(n.parent.scope)}; the trace also reaches it from ${others.slice(0, 3).map(nameOf).join(", ")}`);
   });
   const score = (n: TraceNode) => {
-    const c = n.cond?.kind;
-    return n.depth * 2 + (c ? (ERROR_BRANCH.has(c) ? 3 : 1) : 0) - (n.stops.some((s) => isBound(s) || s.kind === "store") ? 1 : 0);
+    return n.depth * 2 + condRank(n.cond) - (n.stops.some((s) => isBound(s) || s.kind === "store") ? 1 : 0);
   };
   const chosen = new Set<TraceNode>(spine), shown = new Set([...spine].map((n) => n.scope));
   let room = Math.max(3, maxSteps);
@@ -413,25 +409,36 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   };
   const handOff = (s: Stop) => s.kind === "callback" || s.kind === "register" ? s.site.system : actsOn(s);
   const fromOf = (n: TraceNode) => n.via.kind === "queue" ? n.via.table : viaSystem(n.via) ?? (n.parent ? unitOf(n.parent) : undefined);
-  const toOf = (n: TraceNode) => {
-    if (n.crossed?.kind === "queue") return n.crossed.to;
+  const handing = (n: TraceNode): { to: string; at?: Site } => {
+    if (n.crossed?.kind === "queue") return { to: n.crossed.to };
     const from = fromOf(n), own = unitOf(n);
-    return own !== from ? own : foldedStops(n).map(handOff).find((x) => x && x !== from) ?? own;
+    if (own !== from) return { to: own };
+    const handOffs = [...n.stops.map((s) => ({ at: s.site, stops: [s] })), ...folded(n).map((k) => ({ at: k.via.site, stops: foldedStops(k) }))];
+    for (const { at, stops } of handOffs.sort((a, b) => order.get(a.at)! - order.get(b.at)!)) {
+      const to = stops.map(handOff).find((x) => x && x !== from);
+      if (to) return { to, at };
+    }
+    return { to: own };
   };
   const below = (n: TraceNode): boolean => n.kids.some((k) => chosen.has(k) || below(k));
-  const foldedStops = (n: TraceNode): Stop[] => [...n.stops, ...n.kids.filter((k) => !k.cond && !chosen.has(k) && !below(k)).flatMap(foldedStops)];
+  const folded = (n: TraceNode) => n.kids.filter((k) => !k.cond && !chosen.has(k) && !below(k));
+  const foldedStops = (n: TraceNode): Stop[] => [...n.stops, ...folded(n).flatMap(foldedStops)];
   const all: StepRec[] = [];
   const emit = (n: TraceNode, parentStep: StepRec | null, branchRec: StepRec | null, through: string[]): void => {
     const c = n.cond?.kind;
     const end = n.hit || !!n.crossed || viaScopes.has(n.scope) || n.stops.some(isBound);
-    const loop = !branchRec && !!parentStep && !end && fromOf(n) === toOf(n);
+    const hand = handing(n);
+    const loop = !branchRec && !!parentStep && !end && fromOf(n) === hand.to;
     const branch = !!parentStep && (loop || (!spine.has(n) && (!!target || (!!c && (ERROR_BRANCH.has(c) || !below(n))))));
     if (!chosen.has(n) || (loop && below(n))) { n.kids.forEach((k) => emit(k, parentStep, branchRec, [...through, n.scope])); return; }
     n.through = through;
     if (branchRec) { branchRec.hops.push(n); n.kids.forEach((k) => emit(k, parentStep, branchRec, [])); return; }
     const rec: StepRec = { n, branch, parentStep, hops: [] };
+    const at = branch ? undefined : hand.at;
+    const before = at ? n.kids.filter((k) => order.get(k.via.site)! < order.get(at)!) : [];
+    before.forEach((k) => emit(k, rec, null, []));
     all.push(rec);
-    n.kids.forEach((k) => emit(k, branch ? parentStep : rec, branch ? rec : null, []));
+    n.kids.filter((k) => !before.includes(k)).forEach((k) => emit(k, branch ? parentStep : rec, branch ? rec : null, []));
   };
   for (const s of segments) emit(s, null, null, []);
   const omitted = cands.filter((n) => !chosen.has(n) && !!n.parent && chosen.has(n.parent) && n.stops.some((s) => isBound(s) || s.kind === "store")).slice(0, 15)
@@ -458,11 +465,13 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     const whole = !ent && n.end - n.start <= 24 && n.keys.length < 3;
     const head: Span[] = entrySpan.length ? [] : whole ? [[n.start, n.end]] : [[n.start, n.keys.length ? n.start : Math.min(n.end, n.start + 6)]];
     const handedOver = n.stops.flatMap((s) => s.site.via === "register" || s.site.via === "define" ? s.site.handlers : []).map((h) => scopes[h]).filter((h) => h?.file === n.file).map((h): Span => [h.start, h.start]);
-    const keyed = n.keys.filter((s) => s.file === n.file).slice(0, 5).map((s): Span => [s.line, Math.min(s.end, s.line + 6)]);
+    const onward = new Set<Site>(n.kids.filter((k) => chosen.has(k) || below(k)).map((k) => k.via.site));
+    const ranked = n.keys.toSorted((a, b) => +!onward.has(a) - +!onward.has(b) || condRank(a.cond) - condRank(b.cond));
+    const keyed = ranked.filter((s) => s.file === n.file).slice(0, 5).map((s): Span => [s.line, Math.min(s.end, s.line + 6)]);
     const spans: Span[] = [...entrySpan, ...head, ...handedOver, ...keyed];
     const lines = merge(spans, 3);
     const expect: string[] = [];
-    for (const s of [...(ent ? [{ line: ent.line, text: ent.label.split("(")[0].split(" ")[0] }] : []), ...n.keys]) {
+    for (const s of [...(ent ? [{ line: ent.line, text: ent.label.split("(")[0].split(" ")[0] }] : []), ...ranked]) {
       const x = expectFor(s, L, lines);
       if (x && !expect.includes(x)) expect.push(x);
       if (expect.length >= 3) break;
@@ -480,7 +489,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
       id: idFor(r),
       label: "",
       sub: `${path.posix.basename(n.file)} · ${nameOf(n.scope)}`,
-      ...(r.branch ? {} : { ...(fromOf(n) ? { from: fromOf(n) } : {}), to: toOf(n) }),
+      ...(r.branch ? {} : { ...(fromOf(n) ? { from: fromOf(n) } : {}), to: handing(n).to }),
       path: n.file,
       lines,
       expect,
@@ -498,12 +507,11 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     };
     return out;
   };
+  for (const r of all) r.json = node(r);
   const steps: Step[] = [];
   for (const r of all) {
-    const j = node(r);
-    r.json = j;
-    if (r.branch && r.parentStep?.json) (r.parentStep.json.branches ??= []).push(stripOut(j));
-    else steps.push(j);
+    if (r.branch) (r.parentStep!.json!.branches ??= []).push(stripOut(r.json!));
+    else steps.push(r.json!);
   }
   const boundaries = all.filter((r) => r.json!.boundary).map((r) => ({ step: r.json!.id, ...r.json!.boundary!, at: r.json!.path + ":" + r.json!.lines[0][0] }));
   const id = opts.id ?? slug(start.entry?.label ?? start.scope.split("#")[1]);
@@ -571,8 +579,8 @@ const resolveTarget = (calls: Calls, units: Units, q: string) => Effect.gen(func
 
 const actsOn = (s: Stop): string | undefined => {
   switch (s.kind) {
-    case "store": return s.site.via === "sql" ? s.site.writes[0] : s.site.route ?? s.site.system;
-    case "external": return s.site.route ?? s.site.system;
+    case "store": return s.site.via === "sql" ? s.site.writes[0] : s.site.routes?.join(" or ") ?? s.site.system;
+    case "external": return s.site.routes?.join(" or ") ?? s.site.system;
     case "target": case "queue": case "callback": case "register": case "dynamic": case "unresolved": return undefined;
     default: return s satisfies never;
   }
@@ -582,7 +590,7 @@ const runOrder = (seg: TraceNode) => {
   const walk = (n: TraceNode, later: number): void => {
     if (n !== seg && n.cond && ERROR_BRANCH.has(n.cond.kind)) return;
     out.push({ n, later });
-    n.kids.forEach((k) => walk(k, later + +(k.via.kind === "define" || k.via.kind === "next")));
+    if (!n.hit) n.kids.forEach((k) => walk(k, later + +(k.via.kind === "define" || k.via.kind === "next")));
   };
   walk(seg, 0);
   return out.sort((a, b) => a.later - b.later).map((x) => x.n);
@@ -604,13 +612,14 @@ function merge(spans: Span[], gap: number) {
   return out;
 }
 function expectFor(s: Site | { line: number; text: string }, L: string[], ranges: Span[]) {
-  if (!ranges.some(([a, b]) => s.line >= a && s.line <= b)) return null;
-  const line = L[s.line - 1] ?? "";
+  const shown = (l: number) => ranges.some(([a, b]) => l >= a && l <= b);
+  if (!shown(s.line)) return null;
+  const lines = Array.from({ length: ("end" in s ? s.end : s.line) - s.line + 1 }, (_, i) => s.line + i).filter(shown).map((l) => L[l - 1] ?? "");
   const name = s.text.split(/[(\s]/)[0];
   const last = name.split(".").pop();
   const keyword = "via" in s && s.via === "sql" ? s.keyword : undefined;
-  for (const c of [name + "(", name, "." + last + "(", "." + last, last + "(", keyword, last]) if (c && c.length > 2 && line.includes(c)) return c;
-  const t = line.trim();
+  for (const c of [name + "(", name, "." + last + "(", "." + last, last + "(", keyword, last]) if (c && c.length > 2 && lines.some((line) => line.includes(c))) return c;
+  const t = lines[0].trim();
   return t.length > 3 ? t.slice(0, 50) : null;
 }
 function condText(c: Cond) {
@@ -651,7 +660,7 @@ function stopText(s: Exclude<Stop, { kind: "target" }>) {
       const { writes, reads } = s.site;
       return `store: ${writes.length ? `writes ${writes.join(", ")}` : ""}${writes.length && reads.length ? ", " : ""}${reads.length ? `reads ${reads.join(", ")}` : ""} (${at})`;
     }
-    case "external": return `external: ${s.site.system}${s.site.route ? ` ${s.site.route}` : ""} \`${s.site.text}\` (${at})`;
+    case "external": return `external: ${s.site.system}${s.site.routes ? ` ${s.site.routes.join(" or ")}` : ""} \`${s.site.text}\` (${at})`;
     case "unresolved": case "dynamic": case "register": case "callback": case "queue": return `${s.kind}: ${s.note} (${at})`;
     default: return s satisfies never;
   }
