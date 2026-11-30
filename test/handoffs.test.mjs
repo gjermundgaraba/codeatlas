@@ -514,6 +514,116 @@ export const runJobs = Effect.gen(function* () {
   assert.equal(f.atlas("analyze").code, 0);
 });
 
+test("atlas flow lists the inner call of a nested call first, in TypeScript and Python", () => {
+  f.writeRepo("packages/api/src/nested.ts", `function clean(b: string) {
+  return b.trim();
+}
+
+function store(b: string) {
+  return b;
+}
+
+export function submitNested(body: string) {
+  return store(
+    [body].map((b) => clean(b)).join());
+}
+`);
+  f.writeRepo("packages/py/nested.py", `def scrub(b):
+    return b
+
+
+def keep(b):
+    return b
+
+
+def submit_nested(body):
+    return keep(sorted([body], key=lambda b: scrub(b)))
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "nested");
+  assert.equal(f.atlas("analyze").code, 0);
+  for (const [entry, want] of [["submitNested", ["submitNested", "clean", "store"]], ["submit_nested", ["submit_nested", "scrub", "keep"]]]) {
+    const r = f.atlas("flow", entry, "--json");
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]), want, r.out);
+  }
+});
+
+test("a bare imported platform service is an external in units and in calls", () => {
+  f.writeRepo("packages/api/src/fetcher.ts", `import { Effect } from "effect";
+import { HttpClient } from "@effect/platform/HttpClient";
+
+export const fetchStatus = Effect.gen(function* () {
+  const http = yield* HttpClient;
+  return yield* http.post("https://status");
+});
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "fetcher");
+  assert.equal(f.atlas("analyze").code, 0);
+  const http = JSON.parse(f.read("facts/units.json")).externals.find((e) => e.name === "HttpClient");
+  assert.deepEqual(http?.requiredBy, ["packages/api/src/fetcher.ts#fetchStatus"]);
+  const r = f.atlas("flow", "fetchStatus", "--json");
+  assert.equal(r.code, 0, r.out);
+  assert.ok(JSON.parse(r.out).steps[0].flow.stops.some((s) => s.startsWith("external: HttpClient `http.post`")), r.out);
+});
+
+test("atlas flow traces a Python route's body and crosses the queue table it writes to the console script that reads it, but not to a program whose route reads it", () => {
+  f.writeRepo("packages/jobs-py/pyproject.toml", `[project]\nname = "jobq"\n\n[project.scripts]\njobq-worker = "jobq.worker:main"\n`);
+  f.writeRepo("packages/jobs-py/src/jobq/__init__.py", "");
+  f.writeRepo("packages/jobs-py/src/jobq/db.py", `import sqlite3
+
+
+def conn():
+    return sqlite3.connect("jobs.db")
+`);
+  f.writeRepo("packages/jobs-py/src/jobq/api.py", `from flask import Flask
+
+from .db import conn
+
+app = Flask(__name__)
+
+
+@app.post("/jobs")
+def submit_job():
+    conn().execute("INSERT INTO jobs (body) VALUES (?)", ("x",))
+    return "ok"
+`);
+  f.writeRepo("packages/jobs-py/src/jobq/worker.py", `from .db import conn
+
+
+def run_job(row):
+    return row
+
+
+def main():
+    for row in conn().execute("SELECT body FROM jobs ORDER BY id"):
+        run_job(row)
+        conn().execute("DELETE FROM jobs WHERE body = ?", (row,))
+`);
+  f.writeRepo("packages/api/src/notes.ts", `import { Effect, Layer } from "effect";
+import { HttpRouter } from "@effect/platform";
+import { sql } from "some-db";
+
+export function addNote(body: string) {
+  return sql\`INSERT INTO notes (body) VALUES (\${body})\`;
+}
+
+const listNotes = () => sql\`SELECT body FROM notes ORDER BY id\`;
+
+const Api = HttpRouter.get("/notes", Effect.gen(function* () { yield* listNotes(); yield* addNote("x"); }));
+export const Main = Layer.effectDiscard(Effect.gen(function* () { yield* Api; }));
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "python jobs");
+  assert.equal(f.atlas("analyze").code, 0);
+  const r = f.atlas("flow", "POST /jobs", "--json");
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(JSON.parse(r.out).steps.map((s) => [s.flow.scope.split("#")[1], s.boundary?.kind]), [["submit_job", "queue"], ["conn", undefined], ["main", "queue"], ["run_job", undefined]], r.out);
+  const notes = f.atlas("flow", "addNote", "--json");
+  assert.deepEqual(JSON.parse(notes.out).steps.map((s) => s.boundary?.kind), [undefined], notes.out);
+});
+
 test("a package glob's * crosses /, and a rule side that matches no edge the rule examines is invalid", () => {
   f.writeRepo("packages/api/src/schema.ts", `import { Schema } from "effect/Schema";\nexport const Id = Schema.String;\n`);
   f.writeRepo("packages/api/src/server.test.ts", `import { saveOrder } from "../../store/src/orders.js";\nsaveOrder({ id: "1" });\n`);

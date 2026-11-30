@@ -37,7 +37,7 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 ## Layout
 
 - `bin/atlas.ts`: the CLI.
-- `lib/analyze/`: fact extraction (`graph.ts`, `ts.ts` for JS/TS, `effect.ts` for Effect units, `calls.ts` and `python_calls.py` for call sites, `python_graph.py`, `git_signals.py`, `cluster.py`, `summary.ts`, `model.ts`, `units-model.ts` for components from framework units).
+- `lib/analyze/`: fact extraction (`graph.ts`, `ts.ts` for JS/TS, `effect.ts` for Effect units, `calls.ts` for call sites, `python.py` for Python definitions, imports and call sites, `git_signals.py`, `cluster.py`, `summary.ts`, `model.ts`, `units-model.ts` for components from framework units).
 - `lib/rules.ts`: architecture rules and the Invariants page.
 - `lib/check.ts`, `lib/refresh.ts`, `lib/content.ts`, `lib/query.ts`, `lib/query-core.ts`, `lib/explore.ts`: the gate, drift tracking, content conventions, structural queries (the core runs in Node and in the browser), and the Explore and matrix pages with `query:` embeds.
 - `lib/reflexion.ts`, `lib/reflexion-site.ts`: the declared-vs-actual comparison and its page.

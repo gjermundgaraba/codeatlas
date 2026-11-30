@@ -5,7 +5,7 @@ import { ROOT, type AtlasConfig } from "../util.ts";
 import type { Calls, Entry, Files, ModuleEdge, Modules, Units } from "../facts.ts";
 import { analyzeTs } from "./ts.ts";
 import { effectUnits } from "./effect.ts";
-import { extractCalls, pythonCalls } from "./calls.ts";
+import { extractCalls, withPythonCalls, type PythonCalls } from "./calls.ts";
 
 
 const LANG: [RegExp, string][] = [
@@ -79,19 +79,19 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
 
   const pyFiles = Object.keys(files).filter((f) => files[f].lang === "python");
   if (pyFiles.length) {
-    const listing = atlas.facts(".py-files.txt");
-    yield* writeText(listing, pyFiles.join("\n"));
-    const r = yield* run("python3", ["-I", path.join(ROOT, "lib/analyze/python_graph.py"), target, listing]);
+    const listing = atlas.facts(".py-files.json");
+    yield* writeJSON(listing, { files: pyFiles, tests: pyFiles.filter((f) => files[f].test) });
+    const r = yield* run("python3", ["-I", path.join(ROOT, "lib/analyze/python.py"), target, listing]);
     yield* remove(listing);
     if (r.code === 0) {
-      const res: Record<string, { defs: Files[string]["defs"]; imports: Files[string]["imports"]; parseError?: string }> = JSON.parse(r.stdout);
+      const py: { files: Record<string, { defs: Files[string]["defs"]; imports: Files[string]["imports"]; parseError?: string }>; calls: PythonCalls } = JSON.parse(r.stdout);
       let parseErrors = 0;
-      for (const [f, v] of Object.entries(res)) {
+      for (const [f, v] of Object.entries(py.files)) {
         files[f].defs = v.defs; files[f].imports = v.imports;
         if (v.parseError) { files[f].parseError = v.parseError; parseErrors++; }
       }
       adapters.python = { files: pyFiles.length, parseErrors };
-      calls = yield* pythonCalls(calls, { target, listing, files: pyFiles.filter((f) => !files[f].test), manifests });
+      calls = withPythonCalls(calls, py.calls);
     } else adapters.python = { files: pyFiles.length, error: (r.stderr || "python3 failed").slice(0, 300) };
   }
 
