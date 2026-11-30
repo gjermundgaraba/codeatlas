@@ -5,7 +5,19 @@ description: "Check a codeatlas change end to end the way an atlas author meets 
 
 # Verify codeatlas
 
-An atlas author meets codeatlas through the `atlas` CLI, the stage briefs their agent follows, and the static site `atlas build` writes. Prove a change on the surface it changes, from the repository root after `npm install`.
+An atlas author meets codeatlas through the `atlas` CLI, the stage briefs their agent follows, and the static site `atlas build` writes. Prove a change on the surface it changes, from the repository root.
+
+## Launch
+
+There is no service to keep running. Run `npm ci` once; the CLI is `node bin/atlas.ts`, run as TypeScript with no build step. Each CLI drive runs in a fresh disposable atlas (below), so no state carries over between drives. The site is static files: serve a built atlas's `build/site` in the background and wait until `curl -sf http://127.0.0.1:<port>/index.html` succeeds before opening it. Teardown is stopping that server and deleting the atlas.
+
+## Doctor
+
+Run it before the first drive and after any drive that fails unexpectedly; each line rules out the environment, not the code:
+
+- `node --version` is at least 22.18 (`engines` in `package.json`); older Node fails every command with `ERR_UNKNOWN_FILE_EXTENSION` for `bin/atlas.ts`.
+- `node bin/atlas.ts --help` exits 0; `ERR_MODULE_NOT_FOUND` means `npm ci` has not run or `node_modules` is stale.
+- In the atlas, `node <repo>/bin/atlas.ts check` gets past loading the atlas; `no atlas.json in …` means the directory or `--atlas` is wrong or the atlas was deleted, and `target … is not a git checkout` means its target moved.
 
 ## Tests
 
@@ -35,7 +47,7 @@ A change to `skills/codebase-atlas/` changes what an agent does, which no test r
 
 ## The site
 
-Serve `build/site` with any static server, such as `python3 -m http.server -d "$ATLAS/build/site" <port>`, and open the changed pages with agent-browser at a 2x viewport. Screenshot each state the change affects and inspect every screenshot before citing it.
+Serve `build/site` as Launch says, such as with `python3 -m http.server -d "$ATLAS/build/site" <port>`, and open the changed pages with agent-browser at a 2x viewport. Screenshot each state the change affects and inspect every screenshot before citing it.
 
 ## Evidence
 
