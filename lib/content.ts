@@ -20,9 +20,10 @@ export const auditTally = (audits: readonly Audit[]) => ({
   fixed: audits.filter((a) => a.fixed).length,
   verdicts: Object.fromEntries(VERDICTS.map((v) => [v, audits.filter((a) => a.verdict === v).length])) as Record<Verdict, number>,
 });
-export type AuditTally = ReturnType<typeof auditTally>;
-export const describeAudits = (t: AuditTally) =>
-  `${t.audited} audited (${VERDICTS.filter((v) => t.verdicts[v]).map((v) => `${t.verdicts[v]} ${v}`).join(", ")}${t.fixed ? `; ${t.fixed} fixed` : ""})`;
+export const describeAudits = (audits: readonly Audit[]) => {
+  const t = auditTally(audits);
+  return `${t.audited} audited (${VERDICTS.filter((v) => t.verdicts[v]).map((v) => `${t.verdicts[v]} ${v}`).join(", ")}${t.fixed ? `; ${t.fixed} fixed` : ""})`;
+};
 
 export const NAV_GROUPS = ["Start", "Changes", "Guide", "Flows", "Architecture", "Wiki", "For agents", "Evaluation", "Notes"];
 const GROUP_OF_KIND = { guide: "Guide", wiki: "Wiki", note: "Notes" };

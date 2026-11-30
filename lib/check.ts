@@ -219,7 +219,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       if (!c && !row.fixed) { problems.push(`${path.basename(f)}: audit row ${row.id ?? row.key} matches no current claim (claim text changed? re-audit it)`); continue; }
       if (!VERDICTS.includes(row.verdict)) { problems.push(`${path.basename(f)}: ${row.id}: verdict must be one of ${VERDICTS.join(", ")}`); continue; }
       audits.push({ page: c?.page ?? page, claim: c?.id, verdict: row.verdict, note: row.note, by: row.by ?? path.basename(f, ".jsonl"), fixed: row.fixed });
-      if (row.verdict === "wrong" && !row.fixed) problems.push(`${c!.id}: audited wrong and not marked fixed: ${row.note ?? ""}`);
+      if (row.verdict === "wrong" && !row.fixed) problems.push(`${c?.id ?? row.id}: audited wrong and not marked fixed: ${row.note ?? ""}`);
     }
   }
 

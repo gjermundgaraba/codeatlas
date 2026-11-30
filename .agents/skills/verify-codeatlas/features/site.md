@@ -8,7 +8,6 @@
 - `build-summary` prints the site path and its page, walkthrough, view and claim counts and whether the model viewer built.
 - `site-home` shows Home with the system's model view, cards for every section and the trust line.
 - `site-page` renders a content page with its claim and audit counts, citation chips, inline diagrams, model views and `query:` answers. Diagrams and model views span the page column, wider than the text.
-- `site-counts` shows the audit and rule counts `atlas check` and `atlas rules` print, in the same words, on Home, page headers, walkthrough footers and All claims.
 - `site-popover` opens the cited lines in a popover from a citation chip or a diagram's box or edge label.
 - `site-model` shows the Architecture model page with inline LikeC4 views and the viewer under `model/`.
 - `site-facts` shows Structure and history: the charts and `facts/SUMMARY.md`.
@@ -30,7 +29,7 @@ Preconditions:
 - **Build.** Run `$A build; echo $?`. It ends `site: …/build/site (1 pages, 0 walkthroughs, 1 views, viewer ok, 4 claims)` and `0`. `build/site/orders.html` and `build/site/model/index.html` exist.
 - **Gate.** Change the citation in `content/pages/orders.md` to `⟦packages/api/src/server.ts#L50⟧` and run `$A build; echo $?`. It prints the problem, refuses to build unless `--force`, and exits `1`. `$A build --force` builds. Restore the page and rebuild.
 - **Home.** Open `index.html`. The heading reads `shop atlas`, `The system` shows the `containers` model view, and the cards are `Architecture model`, `Structure and history`, `Declared vs actual`, `Explore`, `Dependency matrix` and `Claims and verdicts`. The caption reads `4 claims checked against commit <8 hex>.`, and with audit rows it adds the `audits:` count `check` prints.
-- **Content page.** Open `Orders` from the navigation. Its meta reads `1 claims` (the page's own; the diagram's claims belong to `view/order`). At a 1280 px viewport the `likec4-view` figure is wider than the text paragraph (about 900 px against 677 px). It has a link `server.ts:3-6`, a `figure.diagram` whose SVG has buttons `handleRequest` and `calls`, a `likec4-view` with `view-id="containers"`, and the `Who calls saveOrder` answer listing `handleRequest`.
+- **Content page.** Open `Orders` from the navigation. Its meta reads `1 claims` (the page's own; the diagram's claims belong to `view/order`). At a 1280 px viewport the `likec4-view` figure is wider than the text paragraph. It has a link `server.ts:3-6`, a `figure.diagram` whose SVG has buttons `handleRequest` and `calls`, a `likec4-view` with `view-id="containers"`, and the `Who calls saveOrder` answer listing `handleRequest`.
 - **Popover.** Click `server.ts:3-6`. A dialog named `Cited lines` shows `packages/api/src/server.ts:3-6` with `return saveOrder(order);`. Press Escape; it closes. Click the diagram's `calls` button; the dialog shows `packages/api/src/server.ts:5`.
 - **Architecture model.** Open `architecture.html`. It has an `h2` per model view, here `containers`, and `Open in the viewer` links `model/index.html#/view/containers/`, which loads the LikeC4 viewer titled `containers`.
 - **Structure and history.** Open `facts.html`. Its first headings are `Change hotspots`, `Files that change together`, `Import clusters vs modules`, `Module sizes`, `Ask the graph` and `Summary`, followed by the sections of `facts/SUMMARY.md`.

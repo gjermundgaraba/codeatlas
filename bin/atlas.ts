@@ -20,7 +20,7 @@ import { buildSite } from "../lib/site.ts";
 import { query } from "../lib/query.ts";
 import { LEVEL_NAMES, QUESTIONS } from "../lib/query-core.ts";
 import { describeRules, draftRule, parseRules, ruleFacts, runRules, violationLabel, type Violation } from "../lib/rules.ts";
-import { auditTally, describeAudits } from "../lib/content.ts";
+import { describeAudits } from "../lib/content.ts";
 import { exportModel, reflexionText, writeReflexion } from "../lib/reflexion.ts";
 import { flow, writeFlow } from "../lib/flow.ts";
 import { diff, diffText } from "../lib/diff.ts";
@@ -193,7 +193,7 @@ const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argu
 
 function report(r: CheckResult, warnings: boolean) {
   console.log(`check @ ${r.head.slice(0, 8)}: ${r.claims} claims across ${r.sources} pages/walkthroughs${r.model ? `; model ${r.model.items} items` : ""}`);
-  if (r.audits.length) console.log(`audits: ${describeAudits(auditTally(r.audits))}`);
+  if (r.audits.length) console.log(`audits: ${describeAudits(r.audits)}`);
   if (r.unverified) console.log(`UNVERIFIED markers: ${r.unverified}`);
   if (r.rules) console.log(`rules: ${r.rules.rules} (${describeRules(r.rules)}); details in build/rules.json and \`atlas rules\``);
   const rx = r.reflexionWarnings;

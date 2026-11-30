@@ -31,7 +31,7 @@ export const buildSite = (atlas: Atlas, { model, audits }: { model: boolean; aud
     for (const f of yield* readDirectory(path.join(ROOT, "site/assets"))) yield* copyFile(path.join(ROOT, "site/assets", f), path.join(out, "assets", f));
     yield* writeText(path.join(out, "assets", "site.js"), siteScript());
 
-    const input = { ...(yield* loadSite(atlas, out, model)), audits };
+    const input = yield* loadSite(atlas, out, model, audits);
     const cited = input.claims.flatMap((c) => c.evidence.flatMap((e) => (e.path ? [e.path] : [])));
     const lines = yield* loadLines(atlas.at(input.head), [...Object.keys(input.graphFacts.files), ...cited, ...input.agentFiles.keys()]);
     const site = renderSite(atlas, input, lines);
@@ -40,7 +40,7 @@ export const buildSite = (atlas: Atlas, { model, audits }: { model: boolean; aud
     return { out, ...site.counts };
   });
 
-const loadSite = (atlas: Atlas, out: string, model: boolean) =>
+const loadSite = (atlas: Atlas, out: string, model: boolean, audits: Audit[]) =>
   Effect.gen(function* () {
     const texts = (dir: string, ext?: string) => Effect.flatMap(listFiles(dir, ext), (files) => Effect.forEach(files, (f) => Effect.map(readText(f), (text) => ({ rel: path.relative(dir, f).replace(/\\/g, "/"), text }))));
     const mdir = atlas.content("model");
@@ -65,6 +65,7 @@ const loadSite = (atlas: Atlas, out: string, model: boolean) =>
       graphFacts,
       explore: exploreSite(atlas, graphFacts, graphFacts.head),
       claims: (yield* readJSONL(atlas.build("claims.jsonl"))) as Claim[],
+      audits,
       refresh: yield* readJSON(atlas.build("refresh.json"), null),
       pages: yield* loadPages(atlas),
       walkthroughs: (yield* loadWalkthroughs(atlas)).flatMap(({ id, value }) => (value ? [{ id, spec: value }] : [])),
@@ -83,14 +84,14 @@ const loadSite = (atlas: Atlas, out: string, model: boolean) =>
     };
   });
 
-function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, audits, refresh, pages, walkthroughs, views, diagrams, evals, agentFiles: drafts, facts, likec4Model: lm, viewerOk, inlineOk, rules, changes, reflexion, summary }: Effect.Success<ReturnType<typeof loadSite>> & { audits: Audit[] }, lines: (p: string) => string[] | null) {
+function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, audits, refresh, pages, walkthroughs, views, diagrams, evals, agentFiles: drafts, facts, likec4Model: lm, viewerOk, inlineOk, rules, changes, reflexion, summary }: Effect.Success<ReturnType<typeof loadSite>>, lines: (p: string) => string[] | null) {
   const short = head.slice(0, 8);
   const link = linker(atlas.config.repoUrl, head);
   const claimById = new Map(claims.map((c) => [c.id, c]));
   const bySlug = new Map(pages.map((p) => [p.slug, p]));
   const agentFiles = [...drafts.keys()];
   const auditOf = new Map(audits.flatMap((a) => (a.claim ? [[a.claim, a] as const] : [])));
-  const pageAudits = (page: string) => auditTally(audits.filter((a) => a.page === page));
+  const pageAudits = (page: string) => audits.filter((a) => a.page === page);
   const allAudits = auditTally(audits);
 
   let modelViews: ModelView[] = [];
@@ -236,7 +237,7 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script>${body.includes("<
     const { html, ev } = renderMarkdown(p.body, rel, p.slug);
     const own = claims.filter((c) => c.page === p.slug);
     const audited = pageAudits(p.slug);
-    const meta = `<div class="pagemeta"><span>${own.length} claims</span>${audited.audited ? `<span>${describeAudits(audited)}</span><span data-mount="badges"></span>` : ""}${refresh ? `<span>${refresh.stale.filter((s: Claim) => s.page === p.slug).length} stale at ${refresh.to.slice(0, 8)}</span>` : ""}<span>commit ${short}</span></div>`;
+    const meta = `<div class="pagemeta"><span>${own.length} claims</span>${audited.length ? `<span>${describeAudits(audited)}</span><span data-mount="badges"></span>` : ""}${refresh ? `<span>${refresh.stale.filter((s: Claim) => s.page === p.slug).length} stale at ${refresh.to.slice(0, 8)}</span>` : ""}<span>commit ${short}</span></div>`;
     write(rel, shell(rel, rel, p.title, `<article class="prose">${own.length ? meta : ""}${html}</article>`, ev));
   }
 
@@ -256,7 +257,7 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script>${body.includes("<
     const count = steps.length + steps.reduce((n, st) => n + st.branches.length, 0);
     const data: WalkthroughSpec = { title: s.title, sub: s.sub, background: s.background, intuition: s.intuition, omits: s.omits, default: s.default ?? steps[0].id, steps, quiz: s.quiz };
     const audited = pageAudits(`walkthrough/${w.id}`);
-    const footer = `<p class="ui-caption" style="margin-top: 16px">Snippets are read from ${esc(atlas.config.name)} at <code>${short}</code>, and each of the ${count} boxes is checked against its lines by <code>atlas check</code>.${audited.audited ? ` A verifier ${describeAudits(audited)}.` : ""}</p>`;
+    const footer = `<p class="ui-caption" style="margin-top: 16px">Snippets are read from ${esc(atlas.config.name)} at <code>${short}</code>, and each of the ${count} boxes is checked against its lines by <code>atlas check</code>.${audited.length ? ` Verifier audits: ${describeAudits(audited)}.` : ""}</p>`;
     const rel = `walkthroughs/${w.id}.html`;
     write(rel, shell(rel, rel, s.label ?? s.title, `<link rel="stylesheet" href="../assets/walkthrough.css"><div class="wt"><div data-mount="walkthrough"></div>${footer}</div>${island(data, "wt-data")}`));
   }
@@ -334,7 +335,7 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
       ...explore.cards(card),
       ...(pages.some((p) => p.kind === "wiki") ? [card(`${pages.find((p) => p.kind === "wiki")!.slug}.html`, "Wiki", `${pages.filter((p) => p.kind === "wiki").length} pages, one per subsystem`)] : []),
       ...(agentFiles.length ? [card("agent-files.html", "Agent context files", `${agentFiles.length} drafted files, diffed against the repo`)] : []),
-      card("claims.html", "Claims and verdicts", `${claims.length} claims${allAudits.audited ? `, ${allAudits.audited} audited` : ""}`),
+      card("claims.html", "Claims and verdicts", `${claims.length} claims${audits.length ? `, ${audits.length} audited` : ""}`),
     ];
     const shape = modelViews.find((v) => v.id === "containers");
     const flows = [...walkthroughs].sort((a, b) => (a.spec.order ?? 100) - (b.spec.order ?? 100) || (a.spec.label ?? a.id).localeCompare(b.spec.label ?? b.id));
@@ -343,7 +344,7 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
       flows.length ? `<h2>How work moves through it</h2>${flows.map((w) => walkthroughFigure(w.id, "", "", ev)).join("")}` : "",
       changes.length ? `<h2>Recent changes</h2><div class="cards">${changes.slice(-6).reverse().map((c) => card(`changes/${c.id}.html`, c.subject, `${c.files.length} files, ${c.edgesAdded.length} new and ${c.edgesRemoved.length} removed dependencies`)).join("")}</div>` : "",
     ].join("");
-    const trust = `<p class="ui-caption">${claims.length} claims checked against commit <code>${short}</code>${allAudits.audited ? `; ${describeAudits(allAudits)}` : ""}${refresh ? `; ${refresh.stale.length} stale at ${refresh.to.slice(0, 8)}` : ""}.</p>`;
+    const trust = `<p class="ui-caption">${claims.length} claims checked against commit <code>${short}</code>${audits.length ? `; ${describeAudits(audits)}` : ""}${refresh ? `; ${refresh.stale.length} stale at ${refresh.to.slice(0, 8)}` : ""}.</p>`;
     const body = `<article class="prose" style="max-width:none">${home ? "" : `<h1>${esc(atlas.config.name)} atlas</h1>`}${intro ? `<div style="max-width:76ch">${intro}</div>` : ""}${pictures}<h2>Explore</h2><div class="cards">${sections.join("")}</div>${trust}</article>`;
     write("index.html", shell("index.html", "index.html", "Home", body, ev));
   }
