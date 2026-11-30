@@ -48,26 +48,23 @@ test("reflexion warnings fold into one count line", () => {
   assert.match(f.atlas("check", "--warnings").out, /warning: reflexion divergence \(container\): system\.api -> system\.store/);
 });
 
-test("renaming a container keeps the model valid and the first matching component rule wins", () => {
+test("container titles reach the model from atlas.json, and the first matching component rule wins", () => {
   const original = f.read("atlas.json");
   setConfig((c) => {
-    c.model.containers.find((x) => x.id === "store").id = "backend";
+    c.model.containers.find((x) => x.id === "store").title = "Backend";
     c.model.components = [
-      { container: "backend", id: "orders", title: "Orders", paths: ["^packages/store/src/orders\\.ts$"] },
-      { container: "backend", id: "storage", title: "Storage", paths: ["^packages/store/src/"] },
+      { container: "store", id: "orders", title: "Orders", paths: ["^packages/store/src/orders\\.ts$"] },
+      { container: "store", id: "storage", title: "Storage", paths: ["^packages/store/src/"] },
     ];
   });
   const a = f.atlas("analyze");
   assert.equal(a.code, 0, a.out);
   const owners = JSON.parse(f.read("facts/model-map.json"));
-  assert.equal(owners["packages/store/src/orders.ts"], "backend.orders");
-  assert.equal(owners["packages/store/src/db.ts"], "backend.storage");
-  assert.match(a.out, /containers backend are in atlas.json but not in the hand-owned/);
-  assert.match(a.out, /containers store are declared in the hand-owned .c4 files but not in atlas.json/);
-  assert.match(f.read("content/model/components.generated.c4"), /extend system \{\n\s+backend = container 'packages\/store'/);
-  const c = f.atlas("check", "--warnings");
+  assert.equal(owners["packages/store/src/orders.ts"], "store.orders");
+  assert.equal(owners["packages/store/src/db.ts"], "store.storage");
+  assert.match(f.read("content/model/components.generated.c4"), /extend system \{[\s\S]*?store = container 'Backend'/);
+  const c = f.atlas("check");
   assert.equal(c.code, 0, c.out);
-  assert.match(c.out, /system\.api -> system\.backend/);
   f.write("atlas.json", original);
   assert.equal(f.atlas("analyze").code, 0);
 });
@@ -625,4 +622,16 @@ export const Main = Layer.effectDiscard(Effect.gen(function* () { yield* Api; })
   assert.deepEqual(JSON.parse(r.out).steps.map((s) => [s.flow.scope.split("#")[1], s.boundary?.kind]), [["submit_job", "queue"], ["conn", undefined], ["main", "queue"], ["run_job", undefined]], r.out);
   const notes = f.atlas("flow", "addNote", "--json");
   assert.deepEqual(JSON.parse(notes.out).steps.map((s) => s.boundary?.kind), [undefined], notes.out);
+});
+
+test("a package glob's * crosses /, and a rule side that matches no edge the rule examines is invalid", () => {
+  f.writeRepo("packages/api/src/schema.ts", `import { Schema } from "effect/Schema";\nexport const Id = Schema.String;\n`);
+  f.writeRepo("packages/api/src/server.test.ts", `import { saveOrder } from "../../store/src/orders.js";\nsaveOrder({ id: "1" });\n`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "schema and a test");
+  assert.equal(f.atlas("analyze").code, 0);
+  const packages = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:e*");
+  assert.match(packages.out, /violation: packages\/api\/src\/schema\.ts -> package:effect\/Schema/);
+  const testsOnly = f.atlas("rules", "--try", "forbid: path:**/*.test.ts -> path:packages/store/**");
+  assert.match(testsOnly.out, /error: path:\*\*\/\*\.test\.ts matches no edge this rule examines/);
 });

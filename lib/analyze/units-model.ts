@@ -122,7 +122,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
 
   const taken: Record<string, Set<string>> = {};
   for (const c of Object.values(comps).sort((a, b) => a.key.localeCompare(b.key))) {
-    let names = c.kind === "service" ? c.services.map((s) => s.name) : [...new Set(c.entries.map((e) => e.unit.split("#")[1].replace(/^\(top-level\)$/, path.posix.basename(e.file))))];
+    let names = c.kind === "service" ? c.services.map((s) => s.name) : [...new Set(c.entries.map((e) => declOf(e.unit).split("#")[1].replace(/^\(top-level\)$/, path.posix.basename(e.file))))];
     const shared = c.services.length > 1 && [...c.providers].find((p) => c.services.every((s) => providersOf(s).includes(p)));
     if (shared) names = [`${shared.split("#")[1].replace(/(Live|Sql|Layer|Impl)$/, "")} (${c.services.length} services)`];
     if (c.entries.some((e) => e.wiring)) names = [`${path.posix.basename(c.file!)} composition`];

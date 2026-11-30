@@ -66,8 +66,6 @@ const analyze = Command.make("analyze", {}, () => withAtlas((atlas) => Effect.ge
     console.log(`model: ${m.components} generated components, ${m.relations} relations -> content/model/components.generated.c4`);
     const u = m.units;
     if (u) console.log("note" in u ? `model: componentsFrom "units": ${u.note}` : `model: units: ${u.services} service components, ${u.entries} entry elements, ${u.externals} external systems, ${u.relations} unit relations${u.unattributed ? ` (${u.unattributed} yields from shared code not drawn)` : ""}`);
-    if (m.generatedContainers.length) console.log(`model: containers ${m.generatedContainers.join(", ")} are in atlas.json but not in the hand-owned .c4 files; declared them in components.generated.c4 (declare them in system.c4 to describe them)`);
-    if (m.staleContainers.length) console.log(`model: containers ${m.staleContainers.join(", ")} are declared in the hand-owned .c4 files but not in atlas.json model.containers; no code maps to them`);
     if (m.unmatched.length) console.log(`model: ${m.unmatched.length} files match no model.components rule (placed by module): ${m.unmatched.slice(0, 12).join(", ")}${m.unmatched.length > 12 ? ", …" : ""}`);
     console.log(`done in ${((Date.now() - t0) / 1000).toFixed(1)}s. Read facts/SUMMARY.md and facts/repo-map.md next.`);
 }))).pipe(described("facts/: inventory, import graph, repo map, git signals, clusters, SUMMARY.md, and content/model/components.generated.c4 (atlas.json model.componentsFrom: folders | units)"));
