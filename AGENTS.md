@@ -1,7 +1,9 @@
 # codeatlas
 
+You maintain this repository for the long term, and its design is up to you. Where these files say "the owner", they mean Gjermund Garaba (@user_01M6RKQV13DEHZKQW1NJMEMY82), the person whose calls "Questions for the owner" lists.
+
 - To build an atlas of another repository, load the `codebase-atlas` skill in `skills/codebase-atlas/`; it holds the pipeline. This file is for changing codeatlas itself.
-- Install with `npm install`. There is no build step: Node runs `bin/` and `lib/` as TypeScript by stripping the types, and `npm run check` type-checks them with `tsc`. The site's browser code in `site/src/` is Effect UI, type-checked by `site/tsconfig.json` (Effect UI needs `exactOptionalPropertyTypes`) and bundled with esbuild when `atlas build` runs. `npm test` (about a minute) type-checks, then runs `test/*.test.mjs` against a small TypeScript fixture repo that `test/fixture.mjs` creates in a temp dir; add a case there when a change fixes how stages hand off or how `check` judges content. Verify a change end to end with the `verify-codeatlas` skill.
+- There is no build step: Node runs `bin/` and `lib/` as TypeScript by stripping the types, and `npm run check` type-checks them with `tsc`. The site's browser code in `site/src/` is Effect UI, type-checked by `site/tsconfig.json` (Effect UI needs `exactOptionalPropertyTypes`) and bundled with esbuild when `atlas build` runs.
 - The site's claim ids (`<slug>#<n>`) come from `citationGroups` in `lib/content.ts`, which both `check` and the site use. Changing how claims are split renumbers ids, and audit rows then match by `key` or text, so keep the split stable.
 - JS/TS analysis uses the TypeScript compiler API, pinned to typescript 6.x because TypeScript 7 (the native compiler) has no stable JS API. Do not add Babel or other parsers for JS/TS.
 - Python helpers run with `python3 -I`; clustering runs through `uv run --with igraph --with leidenalg --with scikit-learn`. Keep both runnable without a project virtualenv.
@@ -11,16 +13,50 @@
 
 `skills/codebase-atlas/` is the product: the skill atlas authors' agents load, linked from `.agents/skills/codebase-atlas` so agents here find it. Every other skill in `.agents/skills/` is for changing codeatlas itself and never ships with the product; the product skill and its briefs do not name them.
 
-## Changes
+## Design
 
-Every change goes through a PR; never push to `main`. Issues live in the codeatlas project of the gg team in Linear, as the `linear-issues` skill says. Start a change with the `ticket-spec` skill, which decides whether it needs a reviewed spec, and land it with the `landing-a-change` skill, which ends with you merging the PR once it is ready. Handle review findings with the `review-findings` skill. When another change lands first, the one that lands second adapts to it.
+Pick the clean, pragmatic design, and don't avoid one because it churns code: rewrite every caller and delete the old way. Nothing is kept for backwards compatibility, not atlases already built and not anything else; a change that alters what an atlas holds says what to rerun. codeatlas is built on Effect, used where it makes the code better: commands, I/O through Effect's services, typed errors and the site's UI, all the way to the foreign boundaries (the TypeScript compiler API, marked, the likec4 CLI, the DOM). Pure computation stays plain functions; Effect is not a rule for every function.
 
-Pick the clean, pragmatic design, and don't avoid one because it churns code: rewrite every caller and delete the old way. Nothing is kept for backwards compatibility, not atlases already built and not anything else; a change that alters what an atlas holds says what to rerun. codeatlas is built on Effect, used where it makes the code better: commands, I/O through Effect's services, typed errors and the site's UI. Pure computation stays plain functions; Effect is not a rule for every function.
+The layers, from the bottom: file, git and parser access; fact extraction, content parsing and queries; the stages, `check` and the site build; the `atlas` CLI and the site's browser code on top.
 
-Code carries as few comments as possible. A reason goes into a name, a data shape, a test or an `atlas check` rule first. A comment stays only for what none of those can hold: a quirk of a dependency, platform or protocol we can't change, a doc comment on a public API, a license header, the version tag after a pinned commit SHA, or a link to the issue or RFC behind a constraint. The `no-comments` skill applies this rule; run its helper's tests with `python3 -I -m unittest discover -s .agents/skills/no-comments/scripts` after changing it.
+In docs, skills, this file and issue text, write only what the code can't show, such as a decision, a constraint or its reason: a copy drifts from the code and the next agent trusts the copy.
 
-Tests are as few as possible too. A test stays only when it is the one check that fails on a regression a caller or user would notice and that the other tests and `atlas check` miss. Test each behavior once, through the most outward interface that still shows what broke (usually the `atlas` CLI on the fixture), and write no test for an unlikely corner case that breaches no hard boundary (what `check` verifies, the stage handoffs, or an atlas's content), for what a dependency already guarantees, or for call order, mock interactions or incidental wording. The `deslop` skill applies this rule to tests.
+Code carries as few comments as possible. A reason goes into a name, a data shape, a test or an `atlas check` rule first. A comment stays only for what none of those can hold: a quirk of a dependency, platform or protocol we can't change, a `@ts-expect-error` for one line in the form "Enforced rules" sets for an exception, a doc comment on a public API, a license header, the version tag after a pinned commit SHA, or a link to the issue or RFC behind a constraint. The `no-comments` skill applies this rule.
 
-## Questions for Gjermund
+Tests are as few as possible too. A test stays only when it is the one check that fails on a regression a caller or user would notice and that types, the other tests and `atlas check` miss. Test each behavior once, through the most outward interface that still shows what broke (usually the `atlas` CLI on the fixture), and write no test for an unlikely corner case that breaches no hard boundary (see the `architecture` skill), for what a type or a dependency already guarantees, or for call order, mock interactions or incidental wording. The `deslop` skill applies this rule to tests.
 
-Ask Gjermund one question at a time, in plain words: the context and any examples worth seeing, your recommendation, why, and the tradeoffs he should know. Say what changes in practice; he answers "i dont understand" to a question put in the code's terms.
+The owner's design preferences are in [`.agents/principles.md`](.agents/principles.md). Write every change to them and the `architecture` skill from the first line, with no slop and no comment the comment rule above doesn't keep: the reviews that follow check the change, they don't clean it up. What passes between threads is in [`.agents/handoff.md`](.agents/handoff.md).
+
+## Verification
+
+Run `npm install` once.
+
+- `npm test` (about a minute) type-checks, then runs `test/*.test.mjs` against a small TypeScript fixture repo that `test/fixture.mjs` creates in a temp dir. Add a case there when a change fixes how stages hand off or how `check` judges content. CI runs it on every pull request.
+
+Run `npm test` before handing off changes. Check a change by hand with the `verify-codeatlas` skill. codeatlas has no deployed service, so there is no live-check skill and nothing to check after a merge. The `create-verification-skill` skill writes a verification skill when the project has none, and `maintain-verification-skill` keeps `verify-codeatlas` true to the CLI and the site.
+
+## Questions for the owner
+
+Adding, removing or changing what the product does for the people who use it, including its limits and safeguards, beyond what the requester asked for, is Gjermund's call, even when you have a clear recommendation, and whether the idea came from you, your spec or a review finding. Leave it out and ask. What a simpler design does in an unlikely corner case is not such a call (principle 3 in `.agents/principles.md`).
+
+Ask Gjermund through the `orchestrator-inbox` skill, one question at a time, in plain words: the context and any examples worth seeing, your recommendation, why, and the tradeoffs he should know. Say what changes in practice; he answers "i dont understand" to a question put in the code's terms.
+
+## Review threads
+
+A thread started to review a spec or a change follows [`.agents/reviewers.md`](.agents/reviewers.md). The no-comments pass runs with model `openai/gpt-6.2-sol`, effort `high` and features `["fast"]`.
+
+## Rules the design relies on
+
+These are the project's own hard boundaries: reasons to keep handling for a corner case, and the critical parts where a change adds no complexity. Each rule says what it protects and why, in a sentence or two, and goes when it no longer holds.
+
+- **`atlas check` is the one judge of an atlas's content.** A check that lets content pass unverified publishes an atlas whose claims nobody checked, and a second validator beside it drifts from it.
+- **Each stage reads what the stage before it wrote.** A break in a handoff breaks every stage after it, in every atlas built since.
+- **Atlas content is never lost or corrupted.** The text agents wrote under `content/` is hours of their work that no command can recompute. A command writes only what it generates, such as `content/model/components.generated.c4` or the citations `refresh --relink` moves, and never drops or rewrites that text.
+- **Claim ids stay stable.** Audit rows and links point at them, so a change to how `citationGroups` splits claims renumbers what people already reviewed.
+
+## Enforced rules
+
+Each rule below came from review findings that repeated across PRs. Add a row when a correction repeats, following the `correct` skill, enforce it with a type, a test or an `atlas check` rule where one can, and drop the row once the mistake can't happen. An exception goes on the offending line as a `@ts-expect-error` comment for that line with its reason, and a temporary one also names its expiry date. The PR that adds an exception asks a maintainer to approve it.
+
+| Rule | Enforced by |
+| --- | --- |
