@@ -37,19 +37,20 @@ const VERB: Record<string, string> = { import: "imports", "import-type": "import
 const RANK: Record<string, number> = { yields: 0, composes: 1, provides: 2, ref: 3, import: 4, package: 5, "ref-type": 6, "import-type": 7, "package-type": 8 };
 
 const reEsc = (s: string) => s.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-function globBody(g: string) {
+function globBody(g: string, star = "[^/]*") {
   let s = "";
   for (let i = 0; i < g.length; i++) {
     if (g.startsWith("**/", i)) { s += "(?:.*/)?"; i += 2; }
     else if (g.startsWith("**", i)) { s += ".*"; i += 1; }
-    else if (g[i] === "*") s += "[^/]*";
+    else if (g[i] === "*") s += star;
     else if (g[i] === "?") s += "[^/]";
     else s += reEsc(g[i]);
   }
   return s;
 }
-const globRe = (g: string) => (/[*?]/.test(g) ? new RegExp(`^${globBody(g)}$`) : new RegExp(`^${reEsc(g.replace(/\/$/, ""))}(?:/.*)?$`));
+const globRe = (g: string, star?: string) => (/[*?]/.test(g) ? new RegExp(`^${globBody(g, star)}$`) : new RegExp(`^${reEsc(g.replace(/\/$/, ""))}(?:/.*)?$`));
 const exactRe = (g: string) => new RegExp(`^${globBody(g)}$`);
+const selectorRe = (kind: string, value: string) => globRe(value, kind === "package" ? ".*" : undefined);
 
 function parseRules(text: string) {
   const rules: RuleSection[] = [], problems: string[] = [];
@@ -107,7 +108,7 @@ function parseSelector(raw: string, errors: string[]): Selector | null {
   if (!parts && /[/*]/.test(s)) parts = [s, "path", s];
   if (!parts || !SELECTORS.includes(parts[1])) { errors.push(`"${raw.trim()}" is not a selector; write ${SELECTORS.map((k) => k + ":").join(", ")} or a path glob`); return null; }
   const value = parts[2].trim();
-  return { raw: raw.trim(), neg, kind: parts[1], value, re: globRe(value), exact: exactRe(value) };
+  return { raw: raw.trim(), neg, kind: parts[1], value, re: selectorRe(parts[1], value), exact: exactRe(value) };
 }
 function parseSide(text: string, errors: string[]): Side {
   const sels = text.split(",").map((x) => x.trim()).filter(Boolean).map((x) => parseSelector(x, errors)).filter((x): x is Selector => !!x);
@@ -147,8 +148,8 @@ function compileRule(block: Block | null | undefined) {
     } else if (k === "except") {
       const x = v.match(/^(\S+)\s*->\s*(\S+?):\s+(\S.*)$/);
       if (!x) { c.errors.push(`line ${line}: write except: <from> -> <to>: <reason>`); continue; }
-      const pat = (p: string) => p.replace(/^(path|module|component|unit|decl|external|package):/, "");
-      c.except.push({ from: pat(x[1]), to: pat(x[2]), reason: x[3].trim(), line, fromRe: globRe(pat(x[1])), toRe: globRe(pat(x[2])), used: 0 });
+      const [from, to] = [x[1], x[2]].map((p) => { const [, kind = "path", v = p] = p.match(/^([a-z]+):(.+)$/) ?? []; return { v, re: selectorRe(kind, v) }; });
+      c.except.push({ from: from.v, to: to.v, reason: x[3].trim(), line, fromRe: from.re, toRe: to.re, used: 0 });
     } else c.errors.push(`line ${line}: unknown key "${k}" (${[...TYPES, "edges", "level", "tests", "except"].join(", ")})`);
   }
   if (!c.type && !c.errors.length) c.errors.push(`no rule line (${TYPES.map((t) => t + ":").join(", ")})`);
@@ -216,13 +217,17 @@ export function runRules(facts: RuleFacts, head: string, text: string, { only }:
   const results = parsed.rules.map((rule): RuleResult => {
     const c = compileRule(rule.block);
     const res: RuleResult = { id: rule.id, line: rule.line, statement: rule.statement ?? "", reason: rule.reason ?? "", block: (rule.block?.lines ?? []).map((l) => l.text).join("\n"), type: c.type, checked: 0, violations: [], exceptions: [], unusedExceptions: [], errors: [...c.errors] };
-    const sels = [c.from, c.to, c.scope, ...(c.sets ?? [])].filter((s): s is Side => !!s).flatMap((s) => s.all);
+    const sides = [c.from, c.to, c.scope, ...(c.sets ?? [])].filter((s): s is Side => !!s);
+    const sels = sides.flatMap((s) => s.all);
     for (const s of sels) if (!endpoints.some((ep) => one(s, ep))) res.errors.push(`${s.raw} matches nothing in the facts`);
     if (res.errors.length) return finish(res);
     const kinds = c.edges ?? new Set(c.type === "acyclic" ? GROUPS.runtime : GROUPS.all);
     res.edgesLabel = c.edgesText ?? (c.type === "acyclic" ? "runtime" : "all");
     const unitRule = sels.some((s) => s.kind === "unit");
     const pool = facts.edges.filter((e) => kinds.has(e.kind) && e.from.file && (c.tests || !facts.files[e.from.file]?.test) && !(e.from.file === e.to.file && !(unitRule && e.from.node && e.to.node)));
+    const examined = pool.flatMap((e) => [e.from, e.to]);
+    for (const sd of sides) if (!examined.some((ep) => side(sd, ep))) res.errors.push(`${sd.all.map((s) => s.raw).join(", ")} matches no edge this rule examines, once its ! exclusions, tests: and edges: apply`);
+    if (res.errors.length) return finish(res);
 
     if (c.type === "acyclic") return finish(acyclic(res, c, pool));
     let considered: DepEdge[], hits: DepEdge[];

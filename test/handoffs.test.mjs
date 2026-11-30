@@ -516,3 +516,15 @@ export const runJobs = Effect.gen(function* () {
   f.write("atlas.json", original);
   assert.equal(f.atlas("analyze").code, 0);
 });
+
+test("a package glob's * crosses /, and a rule side that matches no edge the rule examines is invalid", () => {
+  f.writeRepo("packages/api/src/schema.ts", `import { Schema } from "effect/Schema";\nexport const Id = Schema.String;\n`);
+  f.writeRepo("packages/api/src/server.test.ts", `import { saveOrder } from "../../store/src/orders.js";\nsaveOrder({ id: "1" });\n`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "schema and a test");
+  assert.equal(f.atlas("analyze").code, 0);
+  const packages = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:e*");
+  assert.match(packages.out, /violation: packages\/api\/src\/schema\.ts -> package:effect\/Schema/);
+  const testsOnly = f.atlas("rules", "--try", "forbid: path:**/*.test.ts -> path:packages/store/**");
+  assert.match(testsOnly.out, /error: path:\*\*\/\*\.test\.ts matches no edge this rule examines/);
+});
