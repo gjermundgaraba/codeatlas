@@ -50,9 +50,9 @@ A side (A, B, scope) is a comma list of selectors; `!` before one excludes it:
 - `component:<container.component>` or `component:<container>`: a component of the architecture model (`atlas.json` `model`).
 - `unit:<name>`: a declaration or Effect unit by name, such as a service `Payments`, its layer `Payments.layer`, or any top-level function.
 - `external:<name>`: an external Effect service such as `SqlClient` or `HttpClient` from `facts/units.json`. A layer that `yield*`s it depends on it.
-- `package:<glob>`: a third-party import, such as `pg`, `node:fs` or `@aws-sdk/*`.
+- `package:<glob>`: a third-party import specifier, such as `pg`, `node:fs` or `@aws-sdk/*`. A bare name also matches its subpaths (`effect` matches `effect/Schema`), and `*` crosses `/`, so `package:*` is every package.
 
-Not every repository has every fact: without TypeScript there is no declaration graph (`unit:` finds nothing) and without Effect there are no units (`external:` finds nothing), but paths, modules, components and packages work for every language with an import graph. A selector that matches nothing is an error, so a typo cannot make a rule pass by matching nothing.
+Not every repository has every fact: without TypeScript there is no declaration graph (`unit:` finds nothing) and without Effect there are no units (`external:` finds nothing), but paths, modules, components and packages work for every language with an import graph. A selector that matches nothing is an error, and so is a side that matches nothing once its `!` exclusions are taken out, so neither a typo nor an exclusion can make a rule pass by matching nothing.
 
 ## How to work
 

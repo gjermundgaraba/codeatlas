@@ -516,3 +516,16 @@ export const runJobs = Effect.gen(function* () {
   f.write("atlas.json", original);
   assert.equal(f.atlas("analyze").code, 0);
 });
+
+test("a package glob's * crosses /, and a rule side that matches nothing once its exclusions apply is invalid", () => {
+  f.writeRepo("packages/api/src/schema.ts", `import { Schema } from "effect/Schema";\nexport const Id = Schema.String;\n`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "schema");
+  assert.equal(f.atlas("analyze").code, 0);
+  const all = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:e*");
+  assert.match(all.out, /violation: packages\/api\/src\/schema\.ts -> package:effect\/Schema/);
+  const excused = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:e*; except: packages/api/src/schema.ts -> package:e*: schemas only");
+  assert.match(excused.out, /exception: packages\/api\/src\/schema\.ts -> package:effect\/Schema/);
+  const empty = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:effect/Schema, !package:effect");
+  assert.match(empty.out, /INVALID[\s\S]*error: package:effect\/Schema, !package:effect matches nothing in the facts once its ! exclusions are applied/);
+});
