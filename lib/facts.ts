@@ -44,7 +44,7 @@ export const FUNCTION_PARAMETER_MEMBER = "()";
 export interface Site {
   scope: string; file: string; line: number; end: number; text: string; via: string; cond?: Cond;
   to?: string; ref?: boolean; service?: string; member?: string; system?: string; bind?: string; store?: boolean;
-  handlers?: string[]; iface?: string; ifaceKey?: string; decl?: string;
+  handlers?: string[]; name?: string; iface?: string; ifaceKey?: string; decl?: string;
   from?: string; writes?: string[]; reads?: string[]; keyword?: string; ordered?: boolean;
 }
 export interface Calls { scopes: Record<string, Scope>; sites: Site[]; impls: Record<string, Record<string, string[]>>; ifaceImpls: Record<string, Record<string, string[]>>; entries: CallEntry[] }

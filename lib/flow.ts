@@ -125,6 +125,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
       k.from = s;
     };
     const own = ownSites(scopeId);
+    const viaFirst = (ids: string[]) => [...ids].sort((a, b) => (leadsToVia.get(b) ?? 0) - (leadsToVia.get(a) ?? 0));
     const pref = (s: Site) => Math.max(0, ...followTargets(s).map((t) => leadsToVia.get(t) ?? 0));
     for (const s of [...own].sort((a, b) => pref(b) - pref(a))) {
       if (range && (s.line < range[0] || s.line > range[1])) continue;
@@ -132,7 +133,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
       if (s.via === "call") { if (!enclosing(scopeId).includes(s.to!)) follow(s.to!, s, { kind: "call" }); else if (s.ref) (node.reentries ??= []).push({ site: s, to: s.to!, kind: "enclosing" }); }
       else if (s.via === "service") {
         const im = (impls[s.service!]?.[s.member!] ?? []).filter((x) => scopes[x]);
-        if (im.length) { for (const t of im) follow(t, s, { kind: "service", service: s.service!, member: s.member!, layer: layerAbove(t), alternatives: im.length > 1 ? im : undefined }); }
+        if (im.length) { for (const t of viaFirst(im)) follow(t, s, { kind: "service", service: s.service!, member: s.member!, layer: layerAbove(t), alternatives: im.length > 1 ? im : undefined }); }
         else {
           const svc = services.get(s.service!);
           const providers = svc?.providedBy ?? [];
@@ -145,19 +146,20 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
         const hs = [...new Set(regs.flatMap((r) => r.handlers!))].filter((h) => !enclosing(scopeId).includes(h));
         if (hs.length) {
           node.stops.push({ kind: "callback", system: s.system, site: s, note: `\`${s.text}\` hands control to ${s.system}, which calls back the handlers registered on the same client: ${regs.slice(0, 4).map((r) => `\`${r.text}\` → ${shortId(r.handlers![0])} (${r.file}:${r.line})`).join(", ")}${regs.length > 4 ? ", …" : ""}; which one runs depends on the input` });
-          for (const h of hs) follow(h, s, { kind: "callback", system: s.system!, registered: regs.filter((r) => r.handlers!.includes(h)) }, { kind: "callback", test: s.text, line: s.line });
+          for (const h of viaFirst(hs)) follow(h, s, { kind: "callback", system: s.system!, registered: regs.filter((r) => r.handlers!.includes(h)) }, { kind: "callback", test: s.text, line: s.line });
         }
       } else if (s.via === "dynamic") {
         const cand = (calls.ifaceImpls[s.ifaceKey!]?.[s.member!] ?? []).filter((x) => scopes[x]);
         const named = cand.filter((t) => leadsToVia.has(t));
-        const near = cand.length > 1 && !named.length ? nearest(cand, node) : null;
-        const go = near ? [near.id] : cand.length > 1 ? named : cand;
-        node.stops.push({ kind: "dynamic", site: s, note: `\`${s.text}\` calls ${s.iface}${s.member === FUNCTION_PARAMETER_MEMBER ? "" : `.${s.member}`} (declared at ${s.decl}), which is bound at runtime; ${!cand.length ? "nothing in the repository is bound to it" : cand.length === 1 ? `the only candidate in the repository, ${shortId(cand[0])}, is followed` : `${cand.length} candidates (${cand.slice(0, 4).map(shortId).join(", ")}); followed: ${go.map(shortId).join(", ")}, ${!near ? "named with --via" : near.passed ? "passed in by the code on this path" : "nearest the code this flow has run; name another with --via"}`}` });
+        const pool = named.length ? named : cand;
+        const near = pool.length > 1 ? nearest(pool, node) : null;
+        const go = near ? [near.id] : pool;
+        node.stops.push({ kind: "dynamic", site: s, note: `\`${s.text}\` calls ${s.iface}${s.member === FUNCTION_PARAMETER_MEMBER ? "" : `.${s.member}`} (declared at ${s.decl}), which is bound at runtime; ${!cand.length ? "nothing in the repository is bound to it" : cand.length === 1 ? `the only candidate in the repository, ${shortId(cand[0])}, is followed` : `${cand.length} candidates (${cand.slice(0, 4).map(shortId).join(", ")}); followed: ${go.map(shortId).join(", ")}, ${near?.passed ? "passed in by the code on this path" : !near ? "on the way to --via" : named.length ? "nearest the code this flow has run of those on the way to --via" : "nearest the code this flow has run; name another with --via"}`}` });
         for (const t of go) follow(t, s, { kind: "dynamic", iface: s.iface!, member: s.member!, candidates: cand.length }, cand.length > 1 ? { kind: "dynamic", test: s.text, line: s.line } : undefined);
       } else if (s.via === "register") node.stops.push({ kind: "register", system: s.system, site: s, note: `\`${s.text}\` hands ${s.handlers!.map(shortId).join(", ")} to ${s.system}, which calls it later` });
       else if (s.via === "define") {
         node.stops.push({ kind: "callback", system: s.system, site: s, note: `\`${s.text}\` hands ${s.handlers!.map(shortId).join(", ")} to ${s.system}, which calls ${s.handlers!.length > 1 ? "them" : "it"} later${s.handlers!.length > 1 ? "; which one runs depends on the input" : ""}` });
-        for (const h of s.handlers!) follow(h, s, { kind: "define", system: s.system! }, { kind: "callback", test: s.system, line: s.line });
+        for (const h of viaFirst(s.handlers!)) follow(h, s, { kind: "define", system: s.system! }, { kind: "callback", test: s.system, line: s.line });
       }
     }
     node.kids.sort((a, b) => order.get(a.from!)! - order.get(b.from!)!);
@@ -239,8 +241,10 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const unreached = viaNamed.filter(({ xs }) => !xs.some((x) => traced.has(x))).map(({ v }) => `"${v}"`);
   if (unreached.length) fail(`--via ${unreached.join(", ")}: no traced path from ${entryArg} reaches it`);
   segments.forEach((s) => keep(s, s));
-  if (target && !lastHop.some(reached)) fail(`no traced path from ${entryArg} reaches ${opts.to} (calls, services, callbacks${opts.noCross ? "" : " and queues"}; try a larger --depth, or \`atlas query path\`)`);
-  if (target) { const last = segments.indexOf(lastHop.find(reached)!); segments.splice(last + 1); }
+  if (target && !lastHop.some(reached)) fail(calls.entries.some((e) => target.scopes.has(e.unit))
+    ? `${opts.to} is an entry point that nothing traced from ${entryArg} calls; when something outside the code hands over to it, such as a browser, a person or a scheduler, name it with --then`
+    : `no traced path from ${entryArg} reaches ${opts.to} (calls, services, callbacks${opts.noCross ? "" : " and queues"}; try a larger --depth, or \`atlas query path\`)`);
+  if (target) segments.splice(segments.indexOf(lastHop.find(reached)!) + 1);
   walkNodes({ kids: segments } as TraceNode, (n) => {
     if (!n.scope) return;
     const handedOn = (n.reentries ?? []).filter((r) => r.kind !== "call" || writing.has(r.to)).map((r) => r.site);
@@ -258,6 +262,8 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     const preferred = ends.filter(throughVia);
     for (const n of preferred.length ? preferred : ends) for (let p: TraceNode | undefined = n; p; p = p.parent) spine.add(p);
   }
+  const choices: string[] = [];
+  if (target) for (const seg of segments.filter((x) => lastHop.includes(x))) walkNodes(seg, (n) => { if (spine.has(n) && n.via?.site?.cond) choices.push(`${shortId(n.scope)}, ${condText(n.via.site.cond)} of ${n.via.site.file}`); });
   const score = (n: TraceNode) => {
     if (segments.includes(n)) return -100;
     if ((n.hit || n.crossed) && spine.has(n)) return -50;
@@ -287,11 +293,15 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     .map((n) => ({ scope: n.scope, at: `${n.file}:${n.start}`, why: `not in the skeleton (--max ${maxSteps}): ${n.stops.filter((s) => s.kind !== "target").map((s) => s.kind).filter((k, i, a) => a.indexOf(k) === i).join(", ")}` }));
 
   const skeleton = (read: (f: string) => string[] | null) => {
+  const kebab = (s: string) => s.replace(/[^A-Za-z0-9]+/g, "-").replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase().replace(/^-|-$/g, "");
+  const baseOf = (scope: string) => kebab(scope.split("#")[1].split(".").pop()!.replace(/@\d+$/, "")) || "step";
+  const bases = all.map((r) => baseOf(r.n.scope));
   const ids = new Set<string>();
-  const idFor = (scope: string) => {
-    let base = scope.split("#")[1].split(".").pop()!.replace(/@\d+$/, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase().replace(/^-|-$/g, "") || "step";
-    let id = base, i = 2;
-    while (ids.has(id)) id = `${base}-${i++}`;
+  const idFor = (r: StepRec) => {
+    const base = baseOf(r.n.scope), file = kebab(path.posix.basename(r.n.file).replace(/\.\w+$/, ""));
+    const named = bases.filter((b) => b === base).length > 1 && file !== base ? `${file}-${base}` : base;
+    let id = named, i = 2;
+    while (ids.has(id)) id = `${named}-${i++}`;
     ids.add(id);
     return id;
   };
@@ -320,7 +330,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
       : n.stops.find((s) => BOUND.has(s.kind));
     const sc = scopeOf(n.scope);
     const out: Step = {
-      id: idFor(n.scope),
+      id: idFor(r),
       label: "",
       sub: `${path.posix.basename(n.file)} · ${sc?.name ?? n.scope}`,
       path: n.file,
@@ -363,13 +373,13 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     flow: {
       generated: `atlas flow ${JSON.stringify(entryArg)}${opts.to ? ` --to ${JSON.stringify(opts.to)}` : ""}${opts.via ? ` --via ${JSON.stringify(opts.via)}` : ""}${opts.then ? ` --then ${JSON.stringify(opts.then)}` : ""} at ${head.slice(0, 8)}`,
       entry: start.entry ? `${start.entry.kind} ${start.entry.label} (${start.entry.file}:${start.entry.line})` : start.scope,
-      ...(target ? { to: opts.to, reached: true } : {}),
+      ...(target ? { to: opts.to, choices } : {}),
       boundaries,
       omitted,
       note: "Derived from facts/calls.json. Fill in every empty label, text and out, the title, sub, background, intuition, omits and quiz; explain each step with a boundary. Keep path, lines and expect unless the code says otherwise; drop the flow fields when done if you like.",
     },
   };
-  return { id, walkthrough: wt, boundaries, text: render(segments, start, boundaries, omitted, all, steps, opts.tree) };
+  return { id, walkthrough: wt, boundaries, text: render(segments, start, boundaries, omitted, all, steps, opts.tree, choices) };
   };
   return { files: [...new Set(all.map((r) => r.n.file))], skeleton };
 }
@@ -394,7 +404,7 @@ function resolveStart(calls: Calls, q: string): Start {
     ].sort((a, b) => a.size - b.size || +!!b.hit.entry - +!!a.hit.entry)[0];
     if (inner) return inner.hit;
   }
-  let e = pick(es.filter((e) => e.label.toLowerCase() === low || `${e.kind} ${e.label}`.toLowerCase() === low));
+  let e = pick(es.filter((e) => entryNamed(e, q)));
   e ??= pick(es.filter((e) => e.label.toLowerCase().includes(low) || e.unit.split("#")[1] === q));
   if (e) return { scope: e.unit, entry: e };
   const sc = findScopes(calls, q);
@@ -402,6 +412,7 @@ function resolveStart(calls: Calls, q: string): Start {
   if (sc.length > 1) fail(`"${q}" is ambiguous; use one of:\n  ${sc.slice(0, 20).join("\n  ")}`);
   fail(`no entry point or declaration matches "${q}"; see \`atlas query entries\``);
 }
+const entryNamed = (e: CallEntry, q: string) => [e.label, `${e.kind} ${e.label}`].some((x) => x.toLowerCase() === q.toLowerCase());
 function findScopes(calls: Calls, q: string) {
   if (calls.scopes[q]) return [q];
   const all = Object.values(calls.scopes);
@@ -414,7 +425,7 @@ function findScopes(calls: Calls, q: string) {
 }
 function resolveTarget(calls: Calls, units: Units, q: string) {
   const ext = units.externals.find((x) => x.name === q || x.name.split(".").pop() === q);
-  const scopesHit = new Set(findScopes(calls, q));
+  const scopesHit = new Set([...findScopes(calls, q), ...calls.entries.filter((e) => entryNamed(e, q)).map((e) => e.unit)]);
   const svc = units.services.find((s) => s.name === q || s.id === q);
   if (svc) for (const ims of Object.values(calls.impls[svc.id] ?? {})) for (const i of ims) scopesHit.add(i);
   const table = q.replace(/^table:/, "");
@@ -470,7 +481,7 @@ function stopText(s: Stop) {
   if (s.kind === "external") return `external: ${s.system} \`${s.site.text}\` (${at})`;
   return `${s.kind}: ${s.note} (${at})`;
 }
-function render(segments: TraceNode[], start: Start, boundaries: { step: string; kind: string; note: string | undefined }[], omitted: { scope: string; at: string; why: string }[], all: StepRec[], steps: Step[], tree: unknown) {
+function render(segments: TraceNode[], start: Start, boundaries: { step: string; kind: string; note: string | undefined }[], omitted: { scope: string; at: string; why: string }[], all: StepRec[], steps: Step[], tree: unknown, choices: string[]) {
   const out = [`Flow from ${start.entry ? `${start.entry.kind} ${start.entry.label} (${start.entry.file}:${start.entry.line})` : start.scope}`];
   const walk = (n: TraceNode, ind: string): void => {
     const v = n.via?.kind === "service" ? `  [${shortId(n.via.service!)}.${n.via.member} → ${n.via.layer ? shortId(n.via.layer) : "impl"}]` : n.via?.kind === "callback" || n.via?.kind === "define" ? `  [callback from ${n.via.system}]` : n.via?.kind === "queue" ? `  [reads table ${n.via.table}]` : "";
@@ -490,6 +501,7 @@ function render(segments: TraceNode[], start: Start, boundaries: { step: string;
     out.push("", "(--tree prints every traced hop; --json prints the skeleton)");
   }
   if (boundaries.length && tree) { out.push("", "Boundaries static tracing cannot cross (the writer must explain these):"); for (const b of boundaries) out.push(`  ${b.step}: ${b.kind}: ${b.note}`); }
+  if (choices.length) { out.push("", "The path to --to takes these conditions as given; check each against the input, and name another branch with --via:"); for (const c of choices) out.push(`  ${c}`); }
   if (omitted.length) { out.push("", `Hops with stores or boundaries left out of the skeleton (${omitted.length}); raise --max or start a flow there:`); for (const o of omitted) out.push(`  ${o.scope} (${o.at}): ${o.why}`); }
   return out.join("\n");
 }
