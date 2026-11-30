@@ -1,6 +1,5 @@
 import type ts from "typescript";
 import { FUNCTION_PARAMETER_MEMBER, callTargets, paramTargets, type Bind, type CallEntry, type Calls, type Cond, type Guard, type Scope, type Site } from "../facts.ts";
-import type { AtlasConfig } from "../util.ts";
 import type { TsContext } from "./ts.ts";
 
 export type ServiceRef = { kind: "service"; id: string } | { kind: "external"; name: string; module: string };
@@ -33,6 +32,7 @@ const DATA_METHOD = /^(map|filter|join|find|findIndex|forEach|reduce|some|every|
 const HANDLER = /^(catch\w*|onError|retry\w*)$/;
 
 const isStoreName = (s: string) => STORE.test(s);
+const topLevelOf = (f: string) => `${f}#(top-level)`;
 const byMember = <T>(rec: Record<string, Record<string, T[]>>, key: string, member: string) => ((rec[key] ??= Object.create(null))[member] ??= []);
 
 const sqlOf = (q: string) => {
@@ -45,9 +45,10 @@ const sqlOf = (q: string) => {
   return { from, writes: uniq(writes), reads: uniq(reads.filter((t) => !writes.some((w) => w.toLowerCase() === t.toLowerCase()) || /\bSELECT\b/i.test(q))), keyword: kw[0], ordered: /\bORDER\s+BY\b/i.test(q) };
 };
 
-type EntryCalls = NonNullable<NonNullable<AtlasConfig["units"]>["entryCalls"]>;
+type EntryCalls = readonly { call: string; kind?: string | undefined }[];
+type PackageJson = { name?: string; bin?: string | Record<string, string> };
 
-export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], { isTest, entryCalls = [] }: { isTest: (f: string) => boolean | undefined; entryCalls?: EntryCalls }): Calls {
+export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], { isTest, entryCalls = [], packages }: { isTest: (f: string) => boolean | undefined; entryCalls?: EntryCalls | undefined; packages: readonly [string, PackageJson][] }): Calls {
   const { ts, checker, sources, decls, declOfNode, symbolTarget, lineOf, rel, sym, aliased, importOf, text, calleeText, isFn, unwrap, outer, returnedBy } = ctx;
   const runtime = (spec: string) => RUNTIME.test(spec) || fw.runtime.test(spec);
   const containsFn = (n: any, d = 0): boolean => {
@@ -99,7 +100,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     const p = outer(obj);
     if (ts.isCallExpression(p)) return contractOf(p);
     const fnCall: ts.Node | undefined = returnedBy(obj)?.parent;
-    const call = fnCall && ts.isCallExpression(fnCall) && !libraryCall(fnCall as ts.Node) ? fnCall.parent : fnCall;
+    const call = fnCall && ts.isCallExpression(fnCall) && fw.holdsFn.test(calleeText(fnCall)) ? fnCall.parent : fnCall;
     return call && ts.isCallExpression(call) ? contractOf(call) : null;
   };
   const libraryArg = (obj: ts.Node): { call: ts.CallExpression | ts.NewExpression; first: boolean } | null => {
@@ -446,7 +447,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
   };
   for (const [f, sf] of sources) {
     if (isTest(f)) continue;
-    const topLevel = `${f}#(top-level)`;
+    const topLevel = topLevelOf(f);
     const add = (n: ts.Node, scope: string, scopeNode: ts.Node, s: Partial<Site> & { via: string }) => {
       const line = lineOf(sf, n.getStart(sf));
       const site: Site = { scope, file: f, line, end: s.end ?? line, text: n.getText().split("\n")[0].trim().slice(0, 80), ...s, cond: condOf(n, scopeNode) };
@@ -541,7 +542,12 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     visit(sf, null, sf);
   }
 
-  const entries = [...given, ...called].filter((e, i, all) => all.findIndex((x) => x.file === e.file && x.line === e.line) === i);
+  const bins = packages.flatMap(([m, pkg]) => Object.entries(typeof pkg.bin === "string" ? { [String(pkg.name).split("/").pop()!]: pkg.bin } : pkg.bin ?? {}).flatMap(([name, bin]): CallEntry[] => {
+    const f = ctx.resolve(m, bin.startsWith(".") ? bin : `./${bin}`);
+    const sf = f && !isTest(f) ? sources.find(([x]) => x === f)?.[1] : undefined;
+    return f && sf ? [{ kind: "main", label: `${name} (bin)`, file: f, line: 1, end: lineOf(sf, sf.getEnd()), unit: topLevelOf(f) }] : [];
+  }));
+  const entries = [...given, ...bins, ...called].filter((e, i, all) => all.findIndex((x) => x.file === e.file && x.line === e.line) === i);
   for (const m of Object.values(impls)) for (const [k, v] of Object.entries(m)) m[k] = [...new Set(v.map((x) => (typeof x === "string" ? x : x.node ? scopeOfNode.get(x.node) : scopeTarget(ts.isPropertyAccessExpression(x.callee) ? x.callee.name : x.callee))).filter((x): x is string => !!x))];
   for (const m of Object.values(ifaceImpls)) for (const k of Object.keys(m)) m[k] = [...new Set(m[k])];
   const contractName = (key: string) => scopes[key.slice(CONTRACT_DISPATCH_PREFIX.length)].name;

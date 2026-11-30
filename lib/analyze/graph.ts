@@ -92,16 +92,12 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
     tsGraph = analyzeTs({ target, files, jsFiles, tracked: inScope, packageDirs: new Map(packageJsons.flatMap(([m, pkg]) => (pkg.name ? [[pkg.name, path.posix.dirname(m)]] : []))) });
     adapters.typescript = { files: jsFiles.length, parseErrors: tsGraph.parseErrors, tsconfigs: tsGraph.tsconfigs, declarations: Object.keys(tsGraph.decls).length, references: tsGraph.refs.length };
     const testFile = (f: string) => files[f]?.test;
-    const bins = packageJsons.flatMap(([m, pkg]) => Object.entries<string>(typeof pkg.bin === "string" ? { [String(pkg.name).split("/").pop()!]: pkg.bin } : pkg.bin ?? {}).flatMap(([name, bin]) => {
-      const f = tsGraph!.ctx.resolve(m, bin.startsWith(".") ? bin : `./${bin}`);
-      return f && files[f] && !files[f].test ? [{ kind: "main", label: `${name} (bin)`, file: f, line: 1, end: files[f].loc, unit: `${f}#(top-level)` }] : [];
-    }));
     const effect = jsFiles.some((f) => files[f].imports.some((i) => i.external && EFFECT_IMPORT.test(i.spec))) ? effectUnits(tsGraph.ctx, { isTest: testFile }) : null;
     if (effect) {
       units = { framework: "effect", ...effect.units };
       adapters.effect = { services: units.services.length, layers: units.layers.length, externals: units.externals.length, entries: effect.entries.length };
     }
-    calls = extractCalls(tsGraph.ctx, effect?.framework ?? noFramework, [...(effect?.entries ?? []), ...bins], { isTest: testFile, entryCalls: config.units?.entryCalls });
+    calls = extractCalls(tsGraph.ctx, effect?.framework ?? noFramework, effect?.entries ?? [], { isTest: testFile, entryCalls: config.units?.entryCalls, packages: packageJsons });
   }
 
   const pyFiles = Object.keys(files).filter((f) => files[f].lang === "python");
