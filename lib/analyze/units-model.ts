@@ -64,11 +64,12 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
 
   const comps: Record<string, UnitComp> = {};
   const member: Record<string, string> = {};
+  const outside: string[] = [];
   const addMember = (c: UnitComp, d: string) => { if (d && !member[d] && graph.decls[d] && !files[graph.decls[d].file]?.test) { member[d] = c.key; c.decls.add(d); } };
   for (const s of units.services) {
     const root = find(s.id);
     const area = areaOfFile(s.file);
-    if (!area) continue;
+    if (!area) { outside.push(s.name); continue; }
     const c = (comps[root] ??= { key: root, kind: "service", area, services: [], providers: new Set(), decls: new Set(), tags: new Set(["unit"]), entries: [] });
     c.services.push(s);
     for (const p of providersOf(s)) c.providers.add(p);
@@ -231,6 +232,6 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
     lines,
     areaRelations,
     importEdge: (a: string, b: string) => (`${a} -> ${b}` in areaRelations ? null : ["imports"]),
-    stats: { services: Object.values(comps).filter((c) => c.kind === "service").length, entries: Object.values(comps).filter((c) => c.kind === "entry").length, externals: Object.values(externals).filter((x) => x.own && x.users.length).length, relations, unattributed },
+    stats: { components: Object.values(comps).filter((c) => c.kind === "service").length, services: units.services.length, outside, entries: Object.values(comps).filter((c) => c.kind === "entry").length, externals: Object.values(externals).filter((x) => x.own && x.users.length).length, relations, unattributed },
   };
 }
