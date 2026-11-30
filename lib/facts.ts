@@ -50,7 +50,7 @@ type SiteOf = {
   call: { to: string; ref?: true; input?: Record<string, string> };
   service: { service: string; member: string; input?: Record<string, string> };
   dynamic: { iface: string; member: string; decl: string; dispatch: Dispatch };
-  external: { system: string; bind?: string; store?: true };
+  external: { system: string; bind?: string; store?: true; route?: string };
   register: { system: string; bind: string; member: string; handlers: string[] };
   define: { system: string; handlers: string[]; name?: string };
   next: { to: string; system: string; when?: Guard[] };

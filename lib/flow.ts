@@ -568,8 +568,8 @@ const resolveTarget = (calls: Calls, units: Units, q: string) => Effect.gen(func
 
 const actsOn = (s: Stop): string | undefined => {
   switch (s.kind) {
-    case "store": return s.site.via === "sql" ? s.site.writes[0] : s.site.system;
-    case "external": return s.site.system;
+    case "store": return s.site.via === "sql" ? s.site.writes[0] : s.site.route ?? s.site.system;
+    case "external": return s.site.route ?? s.site.system;
     case "target": case "queue": case "callback": case "register": case "dynamic": case "unresolved": return undefined;
     default: return s satisfies never;
   }
@@ -648,7 +648,7 @@ function stopText(s: Exclude<Stop, { kind: "target" }>) {
       const { writes, reads } = s.site;
       return `store: ${writes.length ? `writes ${writes.join(", ")}` : ""}${writes.length && reads.length ? ", " : ""}${reads.length ? `reads ${reads.join(", ")}` : ""} (${at})`;
     }
-    case "external": return `external: ${s.site.system} \`${s.site.text}\` (${at})`;
+    case "external": return `external: ${s.site.system}${s.site.route ? ` ${s.site.route}` : ""} \`${s.site.text}\` (${at})`;
     case "unresolved": case "dynamic": case "register": case "callback": case "queue": return `${s.kind}: ${s.note} (${at})`;
     default: return s satisfies never;
   }
