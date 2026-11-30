@@ -1,6 +1,7 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { marked, type Token, type Tokens } from "marked";
 import { exists, listFiles, readText, type Atlas } from "./io.ts";
 import { CITE_RE, decodeJSON, overBudget } from "./util.ts";
 
@@ -160,15 +161,29 @@ export function citationGroups(line: string) {
 }
 
 const FACTS_RE = /\(facts:[^)]*\)/g;
-const TABLE_RULE_RE = /^\s*\|?\s*:?-{3,}/;
-const CONTINUATION_RE = /^(?!\s*(?:[-*+>|#]|\d+[.)]\s|```|!\[|<))\s*\S/;
 
-export function uncitedLineEnding(line: string, nextLine = "") {
-  if (/^\s*#{1,6}\s/.test(line) || /\bUNVERIFIED:/.test(line) || TABLE_RULE_RE.test(line)) return null;
-  if (TABLE_RULE_RE.test(nextLine) || CONTINUATION_RE.test(nextLine)) return null;
-  const citedThrough = Math.max(0, ...[...line.matchAll(CITE_RE), ...line.matchAll(FACTS_RE)].map((m) => m.index + m[0].length));
-  const tail = line.slice(citedThrough).replace(EMBED_RE, "").replace(/\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)|<[^>]*>/g, "").replace(/^\s*(?:[-*+>]|\d+[.)])\s+|^[\s.,;:)]+/, "").trim();
-  return /[\p{L}\p{N}]/u.test(tail) ? tail : null;
+function uncitedEnding(text: string) {
+  if (/\bUNVERIFIED:/.test(text)) return null;
+  const citedThrough = Math.max(0, ...[...text.matchAll(CITE_RE), ...text.matchAll(FACTS_RE)].map((m) => m.index + m[0].length));
+  const tail = text.slice(citedThrough).replace(EMBED_RE, "").replace(/\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)|<[^>]*>/g, "").replace(/^[\s.,;:)]+/, "").trim();
+  return /[\p{L}\p{N}]/u.test(tail) && !tail.endsWith("?") ? tail : null;
+}
+
+const lineCount = (raw: string) => raw.replace(/\n+$/, "").split("\n").length;
+export function uncitedEndings(markdown: string) {
+  const out: { line: number; text: string }[] = [];
+  const judge = (line: number, text: string) => { const tail = uncitedEnding(text); if (tail) out.push({ line, text: tail }); };
+  const walk = (tokens: readonly Token[], line: number) => {
+    for (const t of tokens) {
+      if (t.type === "paragraph" || t.type === "text") judge(line + lineCount(t.raw) - 1, t.raw);
+      else if (t.type === "list") walk((t as Tokens.List).items, line);
+      else if (t.type === "list_item" || t.type === "blockquote") walk((t as Tokens.ListItem | Tokens.Blockquote).tokens, line);
+      else if (t.type === "table") (t as Tokens.Table).rows.forEach((row, i) => judge(line + 2 + i, row.map((c) => c.text).join(" | ")));
+      line += t.raw.split("\n").length - 1;
+    }
+  };
+  walk(marked.lexer(markdown), 1);
+  return out;
 }
 
 export interface EvidenceRange { path: string; start: number; end: number }

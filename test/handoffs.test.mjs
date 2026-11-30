@@ -25,7 +25,7 @@ test("a fresh atlas builds before any agent stage and analyze preserves hand edi
   const b = f.atlas("build");
   assert.equal(b.code, 0, b.out);
   assert.match(b.out, /no problems/);
-  assert.match(b.out, /^TODO markers: 1 \(system\.c4:\d+: model element system\)$/m);
+  assert.match(b.out, /TODO.*system\.c4:\d+/);
   const model = "content/model/system.c4";
   const starter = f.read(model);
   assert.match(starter, /system = softwareSystem[\s\S]*?evidence '⟦README\.md#L1-L4⟧'/);

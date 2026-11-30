@@ -161,8 +161,7 @@ const rules = Command.make("rules", { try: opt(Flag.String("try")), json: bool("
 }))).pipe(described("evaluates content/rules.md (or one draft rule with --try \"<rule>\") and lists every violation"));
 
 const reflexion = Command.make("reflexion", { level: opt(Flag.Literals("level", REFLEXION_LEVELS)), class: opt(Flag.Literals("class", REFLEXION_CLASSES)), evidence: Flag.Int("evidence").pipe(Flag.withDefault(5)), json: bool("json") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
-    const m = yield* loadModel(atlas);
-    if (m?.errors.length) return yield* new AtlasError({ message: `content/model does not validate:\n${m.errors.join("\n")}` });
+    const m = yield* loadModel(atlas).pipe(Effect.catchTag("ModelInvalid", (e) => new AtlasError({ message: `content/model does not validate:\n${e.errors.join("\n")}` })));
     const r = yield* writeReflexion(atlas, m?.model ?? null, yield* loadFacts(atlas));
     process.stdout.write((c.json ? JSON.stringify(r, null, 2) : reflexionText(r, { level: c.level, cls: c.class, evidence: c.evidence })) + "\n");
 }))).pipe(described("declared model vs actual dependencies: convergences, divergences, absences (--level container|component|unit, --class divergence)"));

@@ -6,7 +6,7 @@
 
 - `check-pass` prints `no problems` and exits 0 on valid content.
 - `check-citation` rejects a citation whose range is outside the cited file.
-- `check-uncited` rejects a paragraph, bullet or table row on a page that is not `kind: note` when it ends without a citation, `(facts: …)` or `UNVERIFIED:`; a wrapped line is judged on its last line.
+- `check-uncited` rejects a paragraph, bullet or table row on a page that is not `kind: note` when it ends without a citation, `(facts: …)` or `UNVERIFIED:`, unless it asks a question; a wrapped paragraph or bullet is judged on its end, and HTML blocks are skipped.
 - `check-embed` rejects an embed that names no view, chart, eval, agent file, model view or walkthrough.
 - `check-shape` rejects a walkthrough, diagram, change or eval file with a wrong type or an unknown key, naming the file and the field's path.
 - `check-diagram` checks diagram edges like citations, including that an edge's line calls the node it points at.

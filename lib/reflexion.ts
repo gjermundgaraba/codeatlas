@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { LikeC4 } from "likec4";
 import { listFiles, writeJSON, type Atlas, type Facts } from "./io.ts";
 import { AtlasError, type AtlasConfig } from "./util.ts";
@@ -22,26 +23,30 @@ export const loadModel = (atlas: Atlas) => Effect.gen(function* () {
   const mdir = atlas.content("model");
   if (!(yield* listFiles(mdir, ".c4")).length) return null;
   const lc4 = <A>(what: string, f: () => Promise<A>) => Effect.tryPromise({ try: f, catch: (e) => new AtlasError({ message: `likec4 ${what}: ${e instanceof Error ? e.message : e}` }) });
-  const loaded = yield* Effect.acquireUseRelease(
+  return yield* Effect.acquireUseRelease(
     lc4("load", () => LikeC4.fromWorkspace(mdir, { printErrors: false, logger: false })),
     (lc) => Effect.gen(function* () {
       const where = (fsPath: string, line: number) => `${path.relative(mdir, fsPath)}:${line + 1}`;
       const errors = lc.getErrors().map((e) => `${where(e.sourceFsPath, e.line)}: ${e.message}`);
-      const at: Record<string, string> = {};
-      if (errors.length) return { errors, model: null, at };
+      if (errors.length) return yield* new ModelInvalid({ errors });
       const model = (yield* lc4("layout", () => lc.layoutedModel())).$data;
-      const locate = (key: string, loc: { uri: string; range: { start: { line: number } } } | null) => { if (loc) at[key] = where(fileURLToPath(loc.uri), loc.range.start.line); };
-      for (const { id } of Object.values(model.elements)) locate(`element ${id}`, lc.languageServices.locate({ element: id }));
-      for (const { id } of Object.values(model.relations)) locate(`relation ${id}`, lc.languageServices.locate({ relation: id }));
-      for (const { id } of Object.values(model.deployments.elements)) locate(`deployment ${id}`, lc.languageServices.locate({ deployment: id }));
-      for (const { id } of Object.values(model.views)) locate(`view ${id}`, lc.languageServices.locate({ view: id }));
-      return { errors, model: model as any, at };
+      const at: Record<string, string> = {};
+      const ls = lc.languageServices;
+      const located = [
+        ...Object.values(model.elements).map(({ id }) => [`element ${id}`, ls.locate({ element: id })] as const),
+        ...Object.values(model.relations).map(({ id }) => [`relation ${id}`, ls.locate({ relation: id })] as const),
+        ...Object.values(model.deployments.elements).map(({ id }) => [`deployment ${id}`, ls.locate({ deployment: id })] as const),
+        ...Object.values(model.views).map(({ id }) => [`view ${id}`, ls.locate({ view: id })] as const),
+      ];
+      for (const [key, loc] of located) if (loc) at[key] = where(fileURLToPath(loc.uri), loc.range.start.line);
+      yield* writeJSON(atlas.build("likec4-model.json"), model);
+      return { model: model as any, at };
     }),
     (lc) => Effect.promise(() => lc.dispose()),
   );
-  if (loaded.model) yield* writeJSON(atlas.build("likec4-model.json"), loaded.model);
-  return loaded;
 });
+
+export class ModelInvalid extends Schema.TaggedError<ModelInvalid>()("ModelInvalid", { errors: Schema.Array(Schema.String) }) {}
 
 type ReflexionFacts = Pick<Facts, "head" | "files" | "owner" | "unitMap" | "graph" | "units" | "fileEdges">;
 
@@ -125,7 +130,7 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     container: (k) => (code.has(k) ? k.split(".").slice(0, 2).join(".") : k),
   };
   const rank = (k: string) => (unitKeys.has(k) ? 2 : components.has(k) ? 1 : 0);
-  const levels: Partial<Record<ReflexionLevelId, ReflexionRow[]>> = {};
+  const levels = {} as Record<ReflexionLevelId, ReflexionRow[]>;
   for (const level of REFLEXION_LEVELS) {
     const lift = liftTo[level], at = REFLEXION_LEVELS.indexOf(level);
     const pairs = new Map<string, { from: string; to: string; items: Item[] }>();
@@ -150,13 +155,12 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
       const cls: ReflexionClass = decl.length ? (items.length ? "convergence" : "absence") : via.length ? "convergence" : "divergence";
       return { level, from, to, declared: decl, via, ...summarize(items), class: cls, fromTitle: title(from), toTitle: title(to) };
     });
-    if (level === "unit" && !rows.length) continue;
     levels[level] = rows.sort((a, b) => REFLEXION_CLASSES.indexOf(a.class) - REFLEXION_CLASSES.indexOf(b.class) || b.total - a.total || a.from.localeCompare(b.from));
   }
 
   const strict: string[] = cfg.strict === true ? ["divergence", "absence"] : Array.isArray(cfg.strict) ? cfg.strict : [];
   const warnings: { class: ReflexionClass; level: string; text: string }[] = [], problems: string[] = [];
-  for (const row of Object.values(levels).flat()) {
+  for (const row of REFLEXION_LEVELS.flatMap((l) => levels[l])) {
     if (row.class === "convergence" || (row.class === "divergence" && row.weak && weakRule === "allow")) continue;
     const ex = row.items[0];
     const msg = row.class === "divergence"
@@ -164,18 +168,17 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
       : `reflexion absence (${row.level}): declared ${row.from} -> ${row.to}${row.declared[0].title ? ` '${row.declared[0].title}'` : ""} has no dependency in the code`;
     if (strict.includes(row.class)) problems.push(msg); else warnings.push({ class: row.class, level: row.level, text: msg });
   }
-  const counts = Object.fromEntries(Object.entries(levels).map(([l, rows]) => [l, { ...Object.fromEntries(REFLEXION_CLASSES.map((c) => [c, rows.filter((r) => r.class === c).length])), weak: rows.filter((r) => r.weak).length }])) as Partial<Record<ReflexionLevelId, Record<ReflexionClass | "weak", number>>>;
+  const counts = Object.fromEntries(REFLEXION_LEVELS.map((l) => [l, { ...Object.fromEntries(REFLEXION_CLASSES.map((c) => [c, levels[l].filter((r) => r.class === c).length])), weak: levels[l].filter((r) => r.weak).length }])) as Record<ReflexionLevelId, Record<ReflexionClass | "weak", number>>;
   return { head, weakRule, strict, counts, declared: declared.length, unchecked, levels, warnings, problems, bound: [...bound] };
 }
 
 export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { level?: ReflexionLevelId; cls?: ReflexionClass; evidence?: number } = {}) {
   const L: string[] = [];
   L.push(`reflexion @ ${r.head.slice(0, 8)}: ${r.declared} declared relations checked against the code, ${r.unchecked.length} not checkable; weak edges ${r.weakRule === "allow" ? "count as present, weak divergences do not warn" : "warn"}`);
-  for (const l of level ? [level] : REFLEXION_LEVELS) {
+  for (const l of level ? [level] : REFLEXION_LEVELS.filter((x) => r.levels[x].length)) {
     const c = r.counts[l];
-    if (!c) continue;
     L.push(`\n${l} level: ${c.convergence} convergences, ${c.divergence} divergences, ${c.absence} absences (${c.weak} weak)`);
-    for (const row of r.levels[l]!.filter((x) => !cls || x.class === cls)) {
+    for (const row of r.levels[l].filter((x) => !cls || x.class === cls)) {
       const kinds = Object.entries(row.byKind).map(([k, n]) => `${EDGES[k as EdgeKind]} ×${n}`).join(", ");
       const why = row.declared.length ? `declared '${row.declared[0].title}'` : row.via.length ? `allowed by ${row.via[0].from} -> ${row.via[0].to}` : "not declared";
       L.push(`  ${row.class.padEnd(11)} ${row.from} -> ${row.to}  [${why}]${row.total ? `  ${kinds}${row.weak ? "  WEAK" : ""}` : ""}`);

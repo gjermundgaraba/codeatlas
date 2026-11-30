@@ -29,7 +29,7 @@ summary: <one line for the home page card>
 6. `## Glossary`: the domain words a newcomer will meet, one line each.
 7. `## Check yourself`: 4–6 questions with answers in a collapsed `<details>` block.
 
-Every factual sentence ends with ⟦path#La-Lb⟧ citations: open the lines first, cite code rather than comments, count rather than round. That includes the opening paragraph, each Glossary line and each Check yourself question and answer: `atlas check` fails any paragraph, bullet or table row on the page that ends without a citation, a `(facts: …)` note or an `UNVERIFIED:` mark.
+Every factual sentence ends with ⟦path#La-Lb⟧ citations: open the lines first, cite code rather than comments, count rather than round. That includes the opening paragraph, each Glossary line and each Check yourself answer: `atlas check` fails any paragraph, bullet or table row on the page that ends without a citation, a `(facts: …)` note or an `UNVERIFIED:` mark, except a question.
 
 ## Embeds
 
