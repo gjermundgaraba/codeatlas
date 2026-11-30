@@ -413,17 +413,42 @@ test("a workspace package's root conditional export resolves to its tracked entr
   assert.deepEqual(imports, [["@shop/store", "packages/store/src/orders.ts"], ["@shop/gone", "unresolved"]]);
 });
 
-test("an author's relations that make a view edge read [...] fail check until the view titles the edge", () => {
-  const meta = "    metadata {\n      source 'docs'\n      evidence 'README.md'\n    }";
-  const nested = `  system.api.src -> system.store.src 'hands each order over' {\n${meta}\n  }\n  system.api.src -> system.store.src 'reads the stock' {\n${meta}\n  }\n`;
-  f.write("content/model/intent.c4", `model {\n${nested}}\n`);
-  assert.match(f.atlas("check").out, /model view containers: edge system\.api -> system\.store .*\[\.\.\.\]/);
-  const views = f.read("content/model/views.c4");
-  f.write("content/model/views.c4", views.replace("include system, system.*, user", "include system, system.*, user\n    include system.api -> system.store with { title 'stores orders' }"));
+test("generated views title each folder edge, and check fails a [...] edge in any other view until it is titled", () => {
+  const service = (name) => `import { Context, Layer } from "effect";
+export class ${name} extends Context.Service<${name}, { readonly run: () => number }>()("${name}") {
+  static readonly layer = Layer.succeed(${name}, { run: () => 0 });
+}
+`;
+  const user = (name, dir) => `import { Context, Effect, Layer } from "effect";
+import { Orders } from "${dir}orders-service.js";
+import { Stock } from "${dir}stock-service.js";
+export class ${name} extends Context.Service<${name}, { readonly run: () => number }>()("${name}") {
+  static readonly layer = Layer.effect(${name}, Effect.gen(function* () {
+    const orders = yield* Orders;
+    const stock = yield* Stock;
+    return { run: () => orders.run() + stock.run() };
+  }));
+}
+`;
+  f.writeRepo("packages/store/src/orders-service.ts", service("Orders"));
+  f.writeRepo("packages/store/src/stock-service.ts", service("Stock"));
+  f.writeRepo("packages/store/src/jobs/restock.ts", user("Restock", "../"));
+  f.writeRepo("packages/api/src/checkout-flow.ts", user("Checkout", "../../store/src/"));
+  f.git("add", ".");
+  f.git("commit", "-qm", "services");
+  const original = f.read("atlas.json");
+  setConfig((c) => { c.model.componentsFrom = "units"; });
+  assert.equal(f.atlas("analyze").code, 0);
+  f.write("content/model/views.c4", "views {\n  view containers {\n    include system, system.*\n  }\n}\n");
+  const r = f.atlas("check");
+  assert.match(r.out, /model view containers: edge system\.api -> system\.store merges 2 relations/);
+  assert.doesNotMatch(r.out, /storeComponents/);
+  f.write("content/model/views.c4", "views {\n  view containers {\n    include system, system.*\n    include system.api -> system.store with { title 'orders and stock' }\n  }\n}\n");
   const ok = f.atlas("check");
   assert.equal(ok.code, 0, ok.out);
-  fs.rmSync(path.join(f.dir, "content/model/intent.c4"));
-  f.write("content/model/views.c4", views);
+  fs.rmSync(path.join(f.dir, "content/model/views.c4"));
+  f.write("atlas.json", original);
+  assert.equal(f.atlas("analyze").code, 0);
 });
 
 test("a service a function re-provides inline stays a component with its layer", () => {

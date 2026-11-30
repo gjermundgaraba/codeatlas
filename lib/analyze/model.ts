@@ -38,7 +38,6 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   const declared = declaredContainers(handC4);
   const missing = cfg.containers.filter((c) => !declared.has(c.id));
   const stale = [...declared].filter((id) => !cfg.containers.some((c) => c.id === id));
-  const views = path.join(dir, "views.c4");
 
   const { owner, unmatched } = fileOwners(cfg, files);
   const comp: Record<string, Comp> = {};
@@ -62,7 +61,6 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
     p.imports.push(`${e.from} -> ${e.to}`);
     for (const n of e.names) if (n !== "*" && n !== "default") p.names[n] = (p.names[n] ?? 0) + 1;
   }
-  if (!(yield* exists(views))) yield* writeText(views, STARTER_VIEWS);
   const units = cfg.componentsFrom === "units"
     ? unitsModel(atlas.config, { units: yield* readJSON(atlas.facts("units.json"), null), entries: yield* readEntries(atlas), graph: yield* readJSON(atlas.facts("graph.json"), { decls: {}, refs: [] }), owner, comp, files, q, ident })
     : null;
@@ -98,7 +96,7 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
     L.push("  }");
   }
   let relations = 0;
-  const drawn: Record<string, number> = {};
+  const drawn: Record<string, number> = {}, titles: Record<string, string> = {};
   for (const [k, { from: a, to: b, imports: ps, names }] of Object.entries(pairs).sort((x, y) => y[1].imports.length - x[1].imports.length)) {
     const extraTags = unitsOn ? unitsOn.importEdge(a, b) : [];
     if (!extraTags) continue;
@@ -117,9 +115,13 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   if (unitsOn) {
     L.push(...unitsOn.lines);
     relations += unitsOn.stats.relations;
-    for (const r of unitsOn.areaRelations) drawn[`${r.from} -> ${r.to}`] = (drawn[`${r.from} -> ${r.to}`] ?? 0) + r.count;
+    for (const r of unitsOn.areaRelations) {
+      const k = `${r.from} -> ${r.to}`;
+      drawn[k] = (drawn[k] ?? 0) + r.count;
+      titles[k] = r.label;
+    }
   }
-  L.push("}", "", "views {", ...componentViews(cfg.containers, comp, drawn), "}", "");
+  L.push("}", "", "views {", ...componentViews(cfg.containers, comp, drawn, titles), "}", "");
   yield* writeText(path.join(dir, "components.generated.c4"), L.join("\n"));
   return { components: Object.keys(comp).length, relations, unmatched, units: units && ("stats" in units ? units.stats : { note: units.note }), generatedContainers: missing.map((c) => c.id), staleContainers: stale };
 });
@@ -237,7 +239,7 @@ ${containers.map((c) => containerBlock(c, inv, "    ")).join("\n")}
 `;
 }
 
-function componentViews(containers: readonly Container[], comp: Record<string, Comp>, drawn: Record<string, number>) {
+function componentViews(containers: readonly Container[], comp: Record<string, Comp>, drawn: Record<string, number>, titles: Record<string, string>) {
   const views: string[] = [];
   for (const c of containers) {
     const ids = Object.values(comp).filter((x) => x.container === c.id).map((x) => x.id).sort();
@@ -246,30 +248,19 @@ function componentViews(containers: readonly Container[], comp: Record<string, C
       const [suffix, title, description] = groups.length > 1
         ? [`${i + 1}`, `${q(c.title)} components around ${q(g[0])}`, `\n    description '${i + 1} of the component groups of ${q(c.title)}; components that import each other are drawn together'`]
         : ["", `${q(c.title)} components`, ""];
+      const titled = g.flatMap((a) => g.flatMap((b) => {
+        const t = a !== b && titles[`${c.id}.${a} -> ${c.id}.${b}`];
+        return t ? [`\n    include system.${c.id}.${a} -> system.${c.id}.${b} with { title '${q(t)}' }`] : [];
+      }));
       views.push(`  view ${c.id}Components${suffix} {
     title '${title}'${description}
-    include ${g.map((id) => `system.${c.id}.${id}`).join(", ")}
+    include ${g.map((id) => `system.${c.id}.${id}`).join(", ")}${titled.join("")}
     exclude * -> * where tag is #weak or tag is not #generated
   }`);
     });
   }
   return views;
 }
-
-const STARTER_VIEWS = `// Hand-owned views. Component views are generated into components.generated.c4; add views here for the
-// questions they don't answer.
-views {
-  view context {
-    title 'System context'
-    include user, system
-  }
-  view containers {
-    title 'Containers'
-    include system, system.*, user
-    exclude * -> * where tag is #weak
-  }
-}
-`;
 
 function groupComponents(cid: string, ids: string[], drawn: Record<string, number>) {
   const w = (x: string, y: string) => drawn[`${cid}.${x} -> ${cid}.${y}`] ?? 0;
