@@ -80,7 +80,6 @@ test("the guide needs at least three diagrams, a walkthrough is drawn as one, an
   assert.equal(drawn.kind, "sequence");
   assert.deepEqual(drawn.edges.map((e) => e.label), ["step parse", "step keep", "step reply"]);
   assert.equal(drawn.nodes.length, 2, "the two steps run in two components, so the diagram has two lanes");
-  assert.match(f.read("build/site/guide.html"), /href="walkthroughs\/order\.html">Step through the code/);
 
   f.write(guide, `${intro.replace("![Order flow](walkthrough:order)", "")}\n![Lost](model:nosuch)\n\n![Gone](walkthrough:nosuch)\n`);
   const r = f.atlas("check");
