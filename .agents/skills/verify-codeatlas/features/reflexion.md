@@ -24,7 +24,7 @@ Preconditions:
 
 - The README's baseline atlas. Its model declares no relation, so the one real dependency, `system.api -> system.store`, is a divergence.
 
-- **Text.** Run `$A reflexion`. The container level reads `0 convergences, 1 divergences, 0 absences (0 weak)` with `divergence  system.api -> system.store  [not declared]  uses ×1` and evidence at `packages/api/src/server.ts:5` (the import on `:1` is carried by that reference); the component level shows `system.api.src -> system.store.src` the same way.
+- **Text.** Run `$A reflexion`. The container level reads `0 convergences, 1 divergences (0 weak), 0 absences` with `divergence  system.api -> system.store  [not declared]  uses ×1` and evidence at `packages/api/src/server.ts:5` (the import on `:1` is carried by that reference); the component level shows `system.api.src -> system.store.src` the same way.
 - **Filter.** Run `$A reflexion --level component --class divergence --evidence 1`. After the header, only the component level prints, with its one evidence line.
 - **Converge.** Write `content/model/intent.c4` as below. `$A reflexion` reads `1 convergences, 0 divergences` at both levels, with `[declared 'saves orders']` and `[allowed by system.api -> system.store]`, and `$A check` prints no `reflexion:` line. Delete the file.
 

@@ -10,8 +10,10 @@ export type Verdict = (typeof VERDICTS)[number];
 export type Evidence =
   | { path: string; start: number; end: number; ok: boolean; sha256?: string; error?: string }
   | { commit: string; ok: boolean; path?: undefined };
+export const CLAIM_KINDS = ["page", "rules", "walkthrough", "view", "model"] as const;
+export type ClaimKind = (typeof CLAIM_KINDS)[number];
 export interface Claim {
-  id: string; key: string; kind: "page" | "walkthrough" | "view" | "model"; page: string; line?: number; claim: string;
+  id: string; key: string; kind: ClaimKind; page: string; line?: number; claim: string;
   evidence: Evidence[]; head?: string;
 }
 export interface Audit { page: string; claim?: string; verdict: Verdict; note?: string; by: string; fixed?: boolean }

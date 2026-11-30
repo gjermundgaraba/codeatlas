@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { LikeC4 } from "likec4";
 import { listFiles, writeJSON, type Atlas, type Facts } from "./io.ts";
-import { AtlasError, type AtlasConfig } from "./util.ts";
+import { AtlasError, plural, type AtlasConfig } from "./util.ts";
 import { REFLEXION_CLASSES, REFLEXION_LEVELS, declOf, type ReflexionLevelId } from "./facts.ts";
 import { EDGES, EDGE_RANK, declName, finestEdges, packageEdges, typeOnly, type Edge, type EdgeKind } from "./edges.ts";
 
@@ -168,16 +168,23 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
       : `reflexion absence (${row.level}): declared ${row.from} -> ${row.to}${row.declared[0].title ? ` '${row.declared[0].title}'` : ""} has no dependency in the code`;
     if (strict.includes(row.class)) problems.push(msg); else warnings.push({ class: row.class, level: row.level, text: msg });
   }
-  const counts = Object.fromEntries(REFLEXION_LEVELS.map((l) => [l, { ...Object.fromEntries(REFLEXION_CLASSES.map((c) => [c, levels[l].filter((r) => r.class === c).length])), weak: levels[l].filter((r) => r.weak).length }])) as Record<ReflexionLevelId, Record<ReflexionClass | "weak", number>>;
+  const counts = Object.fromEntries(REFLEXION_LEVELS.map((l) => [l, { ...Object.fromEntries(REFLEXION_CLASSES.map((c) => [c, levels[l].filter((r) => r.class === c).length])), weakDivergence: levels[l].filter((r) => r.class === "divergence" && r.weak).length }])) as Record<ReflexionLevelId, Record<ReflexionClass | "weakDivergence", number>>;
   return { head, weakRule, strict, counts, declared: declared.length, unchecked, levels, warnings, problems, bound: [...bound] };
 }
+
+export const describeReflexion = (r: Pick<Reflexion, "counts" | "weakRule">) => REFLEXION_LEVELS.flatMap((l) => {
+  const c = r.counts[l];
+  const weak = c.weakDivergence ? ` (${c.weakDivergence} weak${r.weakRule === "allow" ? ", not warned" : ""})` : "";
+  const found = [c.divergence ? plural(c.divergence, "divergence") + weak : "", c.absence ? plural(c.absence, "absence") : ""].filter(Boolean);
+  return found.length ? [`${l}: ${found.join(", ")}`] : [];
+}).join("; ") || "no divergences or absences";
 
 export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { level?: ReflexionLevelId; cls?: ReflexionClass; evidence?: number } = {}) {
   const L: string[] = [];
   L.push(`reflexion @ ${r.head.slice(0, 8)}: ${r.declared} declared relations checked against the code, ${r.unchecked.length} not checkable; weak edges ${r.weakRule === "allow" ? "count as present, weak divergences do not warn" : "warn"}`);
   for (const l of level ? [level] : REFLEXION_LEVELS.filter((x) => r.levels[x].length)) {
     const c = r.counts[l];
-    L.push(`\n${l} level: ${c.convergence} convergences, ${c.divergence} divergences, ${c.absence} absences (${c.weak} weak)`);
+    L.push(`\n${l} level: ${c.convergence} convergences, ${c.divergence} divergences (${c.weakDivergence} weak), ${c.absence} absences`);
     for (const row of r.levels[l].filter((x) => !cls || x.class === cls)) {
       const kinds = Object.entries(row.byKind).map(([k, n]) => `${EDGES[k as EdgeKind]} ×${n}`).join(", ");
       const why = row.declared.length ? `declared '${row.declared[0].title}'` : row.via.length ? `allowed by ${row.via[0].from} -> ${row.via[0].to}` : "not declared";
