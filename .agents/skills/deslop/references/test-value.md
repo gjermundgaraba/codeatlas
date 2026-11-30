@@ -4,7 +4,7 @@ Judge tests by the regressions they detect that nothing else does, and by their 
 
 ## Protection and overlap
 
-Inspect what existing tests assert, not merely which code they execute. A test is redundant when every plausible regression it catches also fails a test that stays; one shared failure is not enough. Of two such tests, keep the one at the most outward interface that still shows what broke, and report the other, even when it isolates the failure more narrowly.
+Inspect what existing tests assert, not merely which code they execute. A test is redundant when every plausible regression it catches also fails a test that stays; one shared failure is not enough. Of two such tests, keep the one AGENTS.md's test rule keeps, and report the other, even when it isolates the failure more narrowly.
 
 Do not treat passing checks after a deletion as proof of equivalent coverage. Support redundancy findings with the specific surviving assertions relied on.
 
