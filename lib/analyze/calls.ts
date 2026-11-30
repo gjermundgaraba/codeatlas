@@ -5,6 +5,7 @@ import { readText, remove, run, writeText } from "../io.ts";
 import { ROOT } from "../util.ts";
 import { FUNCTION_PARAMETER_MEMBER, type Calls, type Cond, type Entry, type Scope, type Site, type Units } from "../facts.ts";
 import type { TsContext } from "./ts.ts";
+import { serviceLookup } from "./effect.ts";
 
 type Binding =
   | { kind: "service"; service: string }
@@ -23,10 +24,10 @@ const HANDLER = /^(catch\w*|orElse\w*|on(Error|Failure|Interrupt|Exit)|tapError\
 const isStoreName = (s: string) => STORE.test(s);
 
 export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: Entry[], { isTest }: { isTest: (f: string) => boolean | undefined }): Calls {
-  const { ts, checker, sources, declOfNode, symbolTarget, lineOf, rel, resolve, sym, aliased, text, calleeText } = ctx;
+  const { ts, checker, sources, declOfNode, symbolTarget, lineOf, rel, sym, aliased, importOf, text, calleeText } = ctx;
   const services = new Set((units?.services ?? []).map((s) => s.id));
   const layerIds = new Set((units?.layers ?? []).map((l) => l.id));
-  const externalNames = new Set((units?.externals ?? []).map((e) => e.name));
+  const yielded = new Set((units?.externals ?? []).map((e) => e.name));
   const isFn = (n: ts.Node): n is ts.FunctionLikeDeclaration => ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n) || ts.isGetAccessorDeclaration(n) || ts.isConstructorDeclaration(n);
   const unwrap = (n: any): any => { while (n && (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isAwaitExpression(n) || ts.isSatisfiesExpression(n))) n = n.expression; return n; };
   const containsFn = (n: any, d = 0): boolean => {
@@ -39,25 +40,8 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     if (ts.isArrayLiteralExpression(n)) return n.elements.some((e: ts.Node) => containsFn(e, d + 1));
     return false;
   };
-  const serviceOf = (expr: any): string | null => {
-    expr = unwrap(expr);
-    if (ts.isIdentifier(expr)) { const t = symbolTarget(sym(expr)); return t && services.has(t) ? t : null; }
-    if (ts.isPropertyAccessExpression(expr)) {
-      if (externalNames.has(text(expr))) return `external:${text(expr)}`;
-      const d = sym(expr.name)?.declarations?.[0];
-      if (!d || !(ts.isClassDeclaration(d) || ts.isVariableDeclaration(d) || ts.isImportSpecifier(d) || ts.isExportSpecifier(d))) return null;
-      const t = symbolTarget(sym(expr.name));
-      return t && services.has(t) ? t : null;
-    }
-    return null;
-  };
-  const importOf = (s: ts.Symbol | undefined) => {
-    let d: ts.Node | undefined = s?.declarations?.[0];
-    while (d && !ts.isImportDeclaration(d) && !ts.isSourceFile(d)) d = d.parent;
-    if (!d || !ts.isImportDeclaration(d) || !ts.isStringLiteral(d.moduleSpecifier)) return null;
-    const spec = d.moduleSpecifier.text;
-    return { spec, external: resolve(rel(d.getSourceFile().fileName), spec) === null };
-  };
+  const lookup = serviceLookup(ctx, services);
+  const serviceOf = (expr: any): string | null => { const r = lookup(unwrap(expr)); return r?.kind === "service" ? r.id : null; };
   const rootOf = (e: any): any => { e = unwrap(e); while (e && (ts.isPropertyAccessExpression(e) || ts.isCallExpression(e) || ts.isElementAccessExpression(e))) e = unwrap(e.expression); return e; };
 
   const serviceMembers = new Map<string, ts.TypeElement[]>();
@@ -280,9 +264,9 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
 
   const keyAt = (n: ts.Node) => `${rel(n.getSourceFile().fileName)}:${lineOf(n.getSourceFile(), n.getStart())}`;
   const yieldedBinding = (y: ts.Node | undefined, at: ts.Node): Binding | null => {
-    const svc = y && ts.isYieldExpression(y) && y.asteriskToken && y.expression ? serviceOf(y.expression) : null;
-    if (!svc) return null;
-    return svc.startsWith("external:") ? { kind: "client", client: svc.slice(9), key: keyAt(at), store: isStoreName(svc) } : { kind: "service", service: svc };
+    const r = y && ts.isYieldExpression(y) && y.asteriskToken && y.expression ? lookup(unwrap(y.expression)) : null;
+    if (!r) return null;
+    return r.kind === "external" ? { kind: "client", client: r.name, key: keyAt(at), store: isStoreName(r.name) } : { kind: "service", service: r.id };
   };
   const bindCache = new Map<ts.Node, Binding | null>();
   const bindingOf = (id: ts.Identifier): Binding | null => {
@@ -351,7 +335,8 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     try {
       for (const e of exprs) {
         const r = rootOf(e);
-        const ns = r && ts.isIdentifier(r) ? [...externalNames].find((x) => x.startsWith(r.text + ".")) : null;
+        let x: any = unwrap(e), ns: string | null = null;
+        while (x && !ns && (ts.isCallExpression(x) || ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x))) { const l = lookup(x); if (l?.kind === "external" && yielded.has(l.name)) ns = l.name; x = unwrap(x.expression); }
         if (ns) return { kind: "client", client: ns, key: `external:${ns}`, store: isStoreName(ns) };
         const b = r && ts.isIdentifier(r) ? bindingOf(r) : ts.isCallExpression(unwrap(e)) ? returnedBinding(unwrap(e)) : null;
         if (b?.kind === "client" || b?.kind === "service") return b;

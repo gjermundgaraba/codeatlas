@@ -9,8 +9,29 @@ const SERVICE_RE = /^(Context|ServiceMap|Effect)\.(Service|Tag|GenericTag|Key|Re
 const PROVIDE = new Set(["effect", "scoped", "succeed", "sync", "effectDiscard", "scopedDiscard"]);
 const ROUTE_RE = /^(HttpRouter|HttpApiEndpoint|Router)\.(add|get|post|put|patch|del|delete|all|route|head|options)$/;
 
+export type ServiceRef = { kind: "service"; id: string } | { kind: "external"; name: string; module: string };
+
+export function serviceLookup(ctx: TsContext, services: ReadonlySet<string>) {
+  const { ts, declOfNode, topNode, symbolTarget, sym, importOf, text } = ctx;
+  const service = (id: string | null | undefined): ServiceRef | null => (id && services.has(id) ? { kind: "service", id } : null);
+  const external = (expr: ts.Expression): ServiceRef | null => {
+    let left: ts.Expression = expr;
+    while (ts.isPropertyAccessExpression(left)) left = left.expression;
+    const imp = ts.isIdentifier(left) ? importOf(sym(left)) : null;
+    const name = text(expr);
+    return imp?.external && /^[A-Z]\w*(\.[A-Z]\w*)*$/.test(name) ? { kind: "external", name, module: imp.spec } : null;
+  };
+  return (expr: ts.Expression): ServiceRef | null => {
+    if (expr.kind === ts.SyntaxKind.ThisKeyword) return service(declOfNode.get(topNode(expr)));
+    if (ts.isIdentifier(expr)) { const t = symbolTarget(sym(expr)); return t ? service(t) : external(expr); }
+    if (!ts.isPropertyAccessExpression(expr) || (ts.isIdentifier(expr.expression) && symbolTarget(sym(expr.expression)))) return null;
+    const t = symbolTarget(sym(expr.name));
+    return t ? service(t) : external(expr);
+  };
+}
+
 export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTest: (f: string) => boolean | undefined; entryCalls?: readonly { call: string; kind?: string }[] }) {
-  const { ts, sources, decls, declOfNode, symbolTarget, lineOf, sym, text, calleeText } = ctx;
+  const { ts, sources, decls, declOfNode, topNode, topOf, symbolTarget, lineOf, sym, text, calleeText } = ctx;
   const services: Record<string, ServiceBuild> = {}, layers: Record<string, LayerBuild> = {}, externals: Record<string, { name: string; module: string; requiredBy: Set<string> }> = {}, entries: Entry[] = [], uses = new Map<string, Use>();
 
   const effectServiceClasses = new Set<ts.Node>();
@@ -35,51 +56,21 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
     }
   }
 
-  const topNode = (n: ts.Node) => { while (n.parent && !ts.isSourceFile(n.parent)) n = n.parent; return n; };
+  const lookup = serviceLookup(ctx, new Set(Object.keys(services)));
   const ownerOf = (n: ts.Node): string => {
     const top = topNode(n);
-    const topId = declOfNode.get(top) ?? (ts.isVariableStatement(top) ? top.declarationList.declarations.map((d) => declOfNode.get(d)).find(Boolean) : undefined) ?? `${ctx.rel(n.getSourceFile().fileName)}#(top-level)`;
+    const topId = topOf(n) ?? `${ctx.rel(n.getSourceFile().fileName)}#(top-level)`;
     if (ts.isClassDeclaration(top)) {
       if (effectServiceClasses.has(top) && top.heritageClauses?.some((h) => n.pos >= h.pos && n.end <= h.end)) return `${topId}.Default`;
       for (let p: ts.Node = n; p && p !== top; p = p.parent) if (ts.isPropertyDeclaration(p) && p.parent === top && p.name && ts.isIdentifier(p.name) && p.modifiers?.some((m) => m.kind === ts.SyntaxKind.StaticKeyword)) return `${topId}.${p.name.text}`;
     }
     return topId;
   };
-  const externalOf = (expr: ts.Expression) => {
-    let left: ts.Expression = expr;
-    while (ts.isPropertyAccessExpression(left)) left = left.expression;
-    if (!ts.isIdentifier(left)) return null;
-    const s = sym(left);
-    const d = s?.declarations?.[0];
-    let imp: ts.Node | undefined = d;
-    while (imp && !ts.isImportDeclaration(imp)) imp = imp.parent;
-    if (!imp || !ts.isStringLiteral(imp.moduleSpecifier)) return null;
-    if (ctx.resolve(ctx.rel(expr.getSourceFile().fileName), imp.moduleSpecifier.text) !== null) return null;
-    const name = text(expr);
-    return /^[A-Z]\w*(\.[A-Z]\w*)*$/.test(name) ? { name, module: imp.moduleSpecifier.text } : null;
-  };
   const serviceOf = (expr: ts.Expression): string | null => {
-    if (expr.kind === ts.SyntaxKind.ThisKeyword) {
-      const id = declOfNode.get(topNode(expr));
-      return id && services[id] ? id : null;
-    }
-    if (ts.isIdentifier(expr)) {
-      const t = symbolTarget(sym(expr));
-      if (t) return services[t] ? t : null;
-      const e = externalOf(expr);
-      if (!e) return null;
-      externals[e.name] ??= { name: e.name, module: e.module, requiredBy: new Set() };
-      return `external:${e.name}`;
-    }
-    if (ts.isPropertyAccessExpression(expr)) {
-      const left = ts.isIdentifier(expr.expression) ? symbolTarget(sym(expr.expression)) : null;
-      if (left) return null;
-      const t = symbolTarget(sym(expr.name));
-      if (t) return services[t] ? t : null;
-      const e = externalOf(expr);
-      if (e) { externals[e.name] ??= { name: e.name, module: e.module, requiredBy: new Set() }; return `external:${e.name}`; }
-    }
-    return null;
+    const r = lookup(expr);
+    if (r?.kind !== "external") return r?.id ?? null;
+    externals[r.name] ??= { name: r.name, module: r.module, requiredBy: new Set() };
+    return `external:${r.name}`;
   };
   const layer = (id: string, node: ts.Node) => {
     if (!layers[id]) {

@@ -551,3 +551,22 @@ def submit_nested(body):
     assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]), want, r.out);
   }
 });
+
+test("a bare imported platform service is an external in units and in calls, owned by the declarator that yields it", () => {
+  f.writeRepo("packages/api/src/fetcher.ts", `import { Effect } from "effect";
+import { HttpClient } from "@effect/platform/HttpClient";
+
+export const retries = 3, fetchStatus = Effect.gen(function* () {
+  const http = yield* HttpClient;
+  return yield* http.post("https://status");
+});
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "fetcher");
+  assert.equal(f.atlas("analyze").code, 0);
+  const http = JSON.parse(f.read("facts/units.json")).externals.find((e) => e.name === "HttpClient");
+  assert.deepEqual(http?.requiredBy, ["packages/api/src/fetcher.ts#fetchStatus"]);
+  const r = f.atlas("flow", "fetchStatus", "--json");
+  assert.equal(r.code, 0, r.out);
+  assert.ok(JSON.parse(r.out).steps[0].flow.stops.some((s) => s.startsWith("external: HttpClient `http.post`")), r.out);
+});

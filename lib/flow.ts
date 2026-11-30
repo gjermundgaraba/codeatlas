@@ -24,7 +24,6 @@ interface Step {
   flow: { scope: string; via: string; when?: string; calls: string[]; stops: string[]; hops?: string[]; alsoCalls?: string[] };
 }
 
-const STOP_SERVICE = /sql|client|db|database|redis|queue|storage|cache/i;
 const ERROR_BRANCH = new Set(["handler", "catch"]);
 
 interface FlowOpts { to?: string; via?: string; then?: string; max?: number; depth?: number; noCross?: boolean; id?: string; tree?: boolean }
@@ -130,7 +129,6 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
       if (target?.sites(s)) { node.stops.push({ kind: "target", site: s }); node.hit = true; continue; }
       if (s.via === "call") { if (!enclosing(scopeId).includes(s.to!)) follow(s.to!, s, { kind: "call" }); else if (s.ref) (node.reentries ??= []).push({ site: s, to: s.to!, kind: "enclosing" }); }
       else if (s.via === "service") {
-        if (s.service!.startsWith("external:")) { if (STOP_SERVICE.test(s.service!)) node.stops.push({ kind: /sql|db|database/i.test(s.service!) ? "store" : "external", system: s.service!.slice(9), site: s }); continue; }
         const im = (impls[s.service!]?.[s.member!] ?? []).filter((x) => scopes[x]);
         if (im.length) { for (const t of im) follow(t, s, { kind: "service", service: s.service!, member: s.member!, layer: layerAbove(t), alternatives: im.length > 1 ? im : undefined }); }
         else {

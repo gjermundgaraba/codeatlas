@@ -134,16 +134,22 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
     walk(sf);
   }
 
+  const topNode = (node: ts.Node) => { let n = node; while (n.parent && !ts.isSourceFile(n.parent)) n = n.parent; return n; };
   const topOf = (node: ts.Node): string | null => {
-    let n: ts.Node = node;
-    while (n && n.parent && !ts.isSourceFile(n.parent)) n = n.parent;
-    if (!n) return null;
+    const n = topNode(node);
     if (declOfNode.has(n)) return declOfNode.get(n)!;
     if (ts.isVariableStatement(n)) for (const d of n.declarationList.declarations) if (declOfNode.has(d) && (node === d || isInside(node, d))) return declOfNode.get(d)!;
     return null;
   };
   const isInside = (node: ts.Node, outer: ts.Node) => node.pos >= outer.pos && node.end <= outer.end;
   const sym = (n: ts.Node) => checker.getSymbolAtLocation(n);
+  const importOf = (s: ts.Symbol | undefined) => {
+    let d: ts.Node | undefined = s?.declarations?.[0];
+    while (d && !ts.isImportDeclaration(d) && !ts.isSourceFile(d)) d = d.parent;
+    if (!d || !ts.isImportDeclaration(d) || !ts.isStringLiteral(d.moduleSpecifier)) return null;
+    const spec = d.moduleSpecifier.text;
+    return { spec, external: resolve(rel(d.getSourceFile().fileName), spec) === null };
+  };
   const aliased = (s: ts.Symbol | undefined) => (s && s.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(s) : s);
   const symbolTarget = (s: ts.Symbol | undefined) => {
     const t = aliased(s);
@@ -190,6 +196,6 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
   }
   const text = (n: ts.Node) => n.getText().replace(/\s+/g, "");
   const calleeText = (call: ts.CallExpression) => text(call.expression).replace(/<.*>$/, "");
-  const ctx = { ts, checker, sources, decls, declOfNode, symbolTarget, lineOf, rel, fileSet, resolve, sym, aliased, text, calleeText };
+  const ctx = { ts, checker, sources, decls, declOfNode, topNode, topOf, symbolTarget, lineOf, rel, fileSet, resolve, sym, aliased, importOf, text, calleeText };
   return { ctx, decls, refs: [...refs.values()], parseErrors: jsFiles.filter((f) => files[f].parseError).length, tsconfigs: tsconfigs.length };
 }
