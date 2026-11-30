@@ -245,9 +245,9 @@ for f, tree in trees.items():
         owner = scope or f"{f}#(top-level)"
 
         def add(node, **s):
-            cond = {"kind": stack[-1][0], "test": stack[-1][1], "line": stack[-1][2]} if stack else None
+            cond = {"cond": {"kind": stack[-1][0], "test": stack[-1][1], "line": stack[-1][2]}} if stack else {}
             sites.append({"scope": owner, "file": f, "line": node.lineno, "end": node.end_lineno or node.lineno,
-                          "text": ast.unparse(node).split("\n")[0][:80], **s, "cond": cond})
+                          "text": ast.unparse(node).split("\n")[0][:80], **s, **cond})
 
         handed_over = [c for c in [*n.args, *n.keywords] if isinstance(c.value if isinstance(c, ast.keyword) else c, ast.Lambda)] if isinstance(n, ast.Call) else []
         for c in ast.iter_child_nodes(n):
@@ -322,6 +322,6 @@ iface_impls = {}
 for s in sites:
     if s["via"] == "dynamic":
         key = f"{s['file']}#{s['iface']}"
-        s["ifaceKey"] = key
+        s["dispatch"] = {"kind": "iface", "key": key}
         iface_impls.setdefault(key, {})[s["member"]] = s.pop("candidates")
 print(json.dumps({"files": file_out, "calls": {"scopes": scopes, "sites": sites, "ifaceImpls": iface_impls, "entries": entries}}))

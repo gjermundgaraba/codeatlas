@@ -1,5 +1,5 @@
 import type ts from "typescript";
-import { FUNCTION_PARAMETER_MEMBER, callTargets, paramTargets, type Bind, type CallEntry, type Calls, type Cond, type Guard, type Param, type Scope, type Site } from "../facts.ts";
+import { FUNCTION_PARAMETER_MEMBER, callTargets, paramTargets, type Bind, type CallEntry, type Calls, type Cond, type Guard, type Param, type Scope, type At, type Site, type SiteBody } from "../facts.ts";
 import type { TsContext } from "./ts.ts";
 
 export type ServiceRef = { kind: "service"; id: string } | { kind: "external"; name: string; module: string };
@@ -400,7 +400,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
   };
   const paramMember = (root: ts.Identifier, member: string) => {
     const d = sym(root)?.valueDeclaration, param = paramOf(d);
-    return param && { iface: `${root.text} (parameter ${param.i + 1} of ${param.fn.split("#")[1]})`, param, member, decl: keyAt(d!) };
+    return param && { iface: `${root.text} (parameter ${param.i + 1} of ${param.fn.split("#")[1]})`, member, decl: keyAt(d!), dispatch: { kind: "param" as const, param } };
   };
   const declValue = (d: ts.Declaration | undefined): string | Param | null => {
     const t = scopeOfDecl(d);
@@ -428,7 +428,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     if (!p || ts.isSourceFile(p)) return null;
     const owner = declOfNode.get(p);
     if (owner && fw.services.has(owner)) return { service: owner };
-    return { iface: p.name?.text ?? "?", key: p.name ? `${f}#${p.name.text}` : null, file: f, line: lineOf(d.getSourceFile(), d.getStart()) };
+    return p.name ? { iface: p.name.text, key: `${f}#${p.name.text}`, file: f, line: lineOf(d.getSourceFile(), d.getStart()) } : null;
   };
   const scopeTarget = (id: ts.Node): string | null => {
     const sid = declTarget(id);
@@ -455,7 +455,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     return scopeOfDecl(t?.valueDeclaration ?? t?.declarations?.[0]);
   };
 
-  const sites: Site[] = [], called: CallEntry[] = [], binds: Calls["binds"] = {}, inputs = new Map<Site, Record<string, string>>(), definitions = new Set<string>();
+  const sites: Site[] = [], called: CallEntry[] = [], binds: Calls["binds"] = {}, inputs = new Map<Site & { via: "call" | "service" }, Record<string, string>>(), definitions = new Set<string>();
   const condOf = (n: ts.Node, scopeNode: ts.Node): Cond | undefined => {
     for (let c: ts.Node = n, p: any = n.parent; p && p !== scopeNode; c = p, p = p.parent) {
       const sf = p.getSourceFile();
@@ -474,12 +474,12 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
   for (const [f, sf] of sources) {
     if (isTest(f)) continue;
     const topLevel = topLevelOf(f);
-    const add = (n: ts.Node, scope: string, scopeNode: ts.Node, s: Partial<Site> & { via: string }) => {
+    const add = (n: ts.Node, scope: string, scopeNode: ts.Node, s: SiteBody & Partial<Pick<At, "end" | "text">>) => {
       const line = lineOf(sf, n.getStart(sf));
       const site: Site = { scope, file: f, line, end: s.end ?? line, text: n.getText().split("\n")[0].trim().slice(0, 80), ...s, cond: condOf(n, scopeNode) };
       sites.push(site);
       const call = outer(n);
-      if ((ts.isCallExpression(call) || ts.isNewExpression(call)) && call.arguments?.includes(n as ts.Expression))
+      if ((site.via === "call" || site.via === "service") && (ts.isCallExpression(call) || ts.isNewExpression(call)) && call.arguments?.includes(n as ts.Expression))
         inputs.set(site, Object.fromEntries(call.arguments.map(unwrap).filter(ts.isObjectLiteralExpression).flatMap((o: ts.ObjectLiteralExpression) => o.properties.flatMap((x) => ts.isPropertyAssignment(x) && nameOf(x.name) && ts.isStringLiteralLike(x.initializer) ? [[nameOf(x.name)!, x.initializer.text]] : []))));
     };
     const define = (at: ts.Node, handedTo: ts.Node, owner: string, scopeNode: ts.Node) => {
@@ -534,12 +534,12 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
           else if (contract) {
             const contractId = contract.contract.slice(CONTRACT_DISPATCH_PREFIX.length);
             const contractDecl = scopes[contractId];
-            add(callee, owner, scopeNode, { via: "dynamic", iface: `${contractDecl?.name ?? contractId} (served through ${contract.client})`, ifaceKey: contract.contract, member: member!, decl: contractDecl ? `${contractDecl.file}:${contractDecl.start}` : "", text: chain });
+            add(callee, owner, scopeNode, { via: "dynamic", iface: `${contractDecl?.name ?? contractId} (served through ${contract.client})`, member: member!, decl: contractDecl ? `${contractDecl.file}:${contractDecl.start}` : "", dispatch: { kind: "iface", key: contract.contract }, text: chain });
           } else if (made) add(callee, owner, scopeNode, { via: "call", to: made, text: chain });
           else if (pm) add(callee, owner, scopeNode, { via: "dynamic", ...pm, text: chain });
           else if (b?.kind === "service" && (member || iface?.service)) add(callee, owner, scopeNode, { via: "service", service: b.service, member: member ?? callee.name.text, text: chain });
           else if (iface?.service) add(callee, owner, scopeNode, { via: "service", service: iface.service, member: callee.name.text, text: chain });
-          else if (iface) add(callee, owner, scopeNode, { via: "dynamic", iface: iface.iface, ifaceKey: iface.key ?? undefined, member: callee.name.text, decl: `${iface.file}:${iface.line}`, text: chain });
+          else if (iface?.key) add(callee, owner, scopeNode, { via: "dynamic", iface: iface.iface, member: callee.name.text, decl: `${iface.file}:${iface.line}`, dispatch: { kind: "iface", key: iface.key }, text: chain });
           else if ((b?.kind === "client" || b?.kind === "contract") && !DATA_METHOD.test(callee.name.text)) {
             const handlers = (n.arguments ?? []).flatMap((a: ts.Node) => { const x = rootOf(a); const id = x && ts.isIdentifier(x) ? scopeTarget(x) : null; return id && scopes[id]?.fn ? [id] : []; });
             add(callee, owner, scopeNode, handlers.length
@@ -581,20 +581,20 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
       entries.push({ kind: "handler", label: m === FUNCTION_PARAMETER_MEMBER ? contractName(key) : `${contractName(key)}.${m}`, file: scopes[h].file, line: scopes[h].start, end: scopes[h].end, unit: h });
   for (const s of sites) if (s.via === "define" && s.name) entries.push({ kind: "handler", label: s.name, file: s.file, line: s.line, end: s.line, unit: s.scope });
   for (let i = sites.length - 1; i >= 0; i--) {
-    const { param, member } = sites[i];
-    if (param && !paramTargets(binds, param, member!).length) sites.splice(i, 1);
+    const s = sites[i];
+    if (s.via === "dynamic" && s.dispatch.kind === "param" && !paramTargets(binds, s.dispatch.param, s.member).length) sites.splice(i, 1);
   }
   for (const [site, input] of inputs) if (Object.keys(input).length && callTargets(impls, site).some((t) => definitions.has(t))) site.input = input;
   return { scopes, sites, impls, ifaceImpls, entries, binds };
 }
 
-export type PythonCalls = Omit<Calls, "sites" | "impls" | "binds"> & { sites: (Site & { sql?: string })[] };
+export type PythonCalls = Omit<Calls, "sites" | "impls" | "binds"> & { sites: (Exclude<Site, { via: "sql" }> | (At & { via: "sql"; system: string; sql: string }))[] };
 
 export const withPythonCalls = (calls: Calls | null, py: PythonCalls): Calls => {
-  const sites = py.sites.flatMap(({ sql, ...s }): Site[] => {
-    if (sql === undefined) return [s];
-    const q = sqlOf(sql);
-    return q ? [{ ...s, ...q, text: q.keyword }] : [];
+  const sites = py.sites.flatMap((s): Site[] => {
+    if (!("sql" in s)) return [s];
+    const { sql, ...at } = s, q = sqlOf(sql);
+    return q ? [{ ...at, ...q, text: q.keyword }] : [];
   });
   if (!calls) return { ...py, impls: {}, binds: {}, sites };
   return { ...calls, scopes: { ...calls.scopes, ...py.scopes }, sites: [...calls.sites, ...sites], ifaceImpls: { ...calls.ifaceImpls, ...py.ifaceImpls }, entries: [...calls.entries, ...py.entries] };
