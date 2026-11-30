@@ -228,7 +228,7 @@ function missedTargets(calls: Calls, called: string[], dg: Diagram): string[] {
   const within = (id: string, hits: Set<string>) => { for (let p: string | undefined = id; p; p = calls.scopes[p]?.parent) if (hits.has(p)) return true; return false; };
   return dg.refs.flatMap((r) => {
     if (!r.edge || r.edge.dashed) return [];
-    const label = String(dg.spec!.nodes.find((n: { id: string }) => n.id === r.edge!.to)?.label ?? "").trim();
+    const label = r.edge.target;
     const hits = new Set(findScopes(calls, label));
     const inRange = calls.sites.filter((s) => s.file === r.path && s.line >= r.start && s.line <= r.end).flatMap((s) => callTargets(calls.impls, s));
     if (!hits.size || !inRange.length || !called.some((t) => within(t, hits)) || inRange.some((t) => within(t, hits))) return [];

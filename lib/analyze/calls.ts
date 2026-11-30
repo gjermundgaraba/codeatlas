@@ -90,9 +90,9 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     const find = (n: ts.Node) => {
       if (ts.isCallExpression(n) && /^Layer\.(effect|scoped|sync)$/.test(calleeText(n)) && n.arguments[1]) {
         const svc = serviceOf(n.arguments[0]);
-        for (const id of svc ? factories(n.arguments[1]) : []) {
+        if (svc) for (const id of factories(n.arguments[1])) {
           const d = aliased(sym(id))?.valueDeclaration;
-          if (d && ts.isVariableDeclaration(d) && d.initializer) madeBy.set(unwrap(d.initializer), svc!);
+          if (d && ts.isVariableDeclaration(d) && d.initializer) madeBy.set(unwrap(d.initializer), svc);
         }
       }
       ts.forEachChild(n, find);
