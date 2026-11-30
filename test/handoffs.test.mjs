@@ -114,7 +114,6 @@ test("a claim audited wrong or partial, then rewritten and marked fixed, passes 
     f.write("content/audits/v1.jsonl", JSON.stringify({ ...row, verdict, fixed: true }) + "\n");
     const fixed = f.atlas("check");
     assert.equal(fixed.code, 0, fixed.out);
-    assert.match(fixed.out, new RegExp(`audits: .*1 ${verdict}`));
   }
   fs.rmSync(path.join(f.dir, "content/audits/v1.jsonl"));
 });

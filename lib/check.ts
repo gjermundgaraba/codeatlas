@@ -143,11 +143,10 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     for (const row of yield* readJSONL(f)) {
       const page = row.page ?? String(row.id ?? "").split("#")[0];
       const c = byKey.get(row.key) ?? (row.text ? byText.get(`${page}\n${norm(row.text)}`) : undefined) ?? (row.text ? undefined : byId.get(row.id));
-      if (!c && !row.fixed) { problems.push(`${path.basename(f)}: audit row ${row.id ?? row.key} matches no current claim (claim text changed? re-audit it)`); continue; }
+      if (!c) { if (!row.fixed) problems.push(`${path.basename(f)}: audit row ${row.id ?? row.key} matches no current claim (claim text changed? re-audit it)`); continue; }
       if (!(row.verdict in verdicts)) problems.push(`${path.basename(f)}: ${row.id}: verdict must be one of ${Object.keys(verdicts).join(", ")}`);
       else verdicts[row.verdict]++;
-      if (!c) continue;
-      c.audit = { verdict: row.verdict, note: row.note, by: row.by ?? path.basename(f, ".jsonl") };
+      c.audit = { verdict: row.verdict, note: row.note, by: row.by ?? path.basename(f, ".jsonl"), fixed: row.fixed };
       if (row.verdict === "wrong" && !row.fixed) problems.push(`${c.id}: audited wrong and not marked fixed: ${row.note ?? ""}`);
     }
   }
