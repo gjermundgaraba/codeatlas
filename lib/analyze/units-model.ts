@@ -47,7 +47,6 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
   if (!units) return { note: "no framework units in facts/units.json (no adapter for this code); components come from folders" };
   const cfgExt = config.model?.externals ?? {};
   const areaOfFile = (f: string): string | undefined => owner[f];
-  const containerOf = (key: string | undefined) => key?.split(".")[0];
   const span = (id: string) => graph.decls[id] ?? null;
   const layers: Record<string, Layer> = Object.fromEntries(units.layers.map((L) => [L.id, L]));
   const services: Record<string, Service> = Object.fromEntries(units.services.map((s) => [s.id, s]));
@@ -63,7 +62,13 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
 
   const comps: Record<string, UnitComp> = {};
   const member: Record<string, string> = {};
-  const addMember = (c: UnitComp, d: string) => { if (d && !member[d] && graph.decls[d] && !files[graph.decls[d].file]?.test) { member[d] = c.key; c.decls.add(d); } };
+  const addMember = (c: UnitComp, d: string) => {
+    const file = graph.decls[d]?.file;
+    if (!file || member[d] || files[file]?.test || areaOfFile(file) !== c.area) return false;
+    member[d] = c.key;
+    c.decls.add(d);
+    return true;
+  };
   for (const s of units.services) {
     const root = find(s.id);
     const area = areaOfFile(s.file);
@@ -105,13 +110,11 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
   for (let changed = true; changed; ) {
     changed = false;
     for (const [d, dd] of Object.entries(graph.decls)) {
-      if (member[d] || files[dd.file]?.test || dd.name === "(top-level)") continue;
+      if (dd.name === "(top-level)") continue;
       const rs = [...(referrers[d] ?? [])];
       if (!rs.length) continue;
       const k = member[rs[0]];
-      if (!k || !rs.every((r) => member[r] === k) || containerOf(areaOfFile(dd.file)) !== containerOf(comps[k].area)) continue;
-      addMember(comps[k], d);
-      changed = true;
+      if (k && rs.every((r) => member[r] === k) && addMember(comps[k], d)) changed = true;
     }
   }
 

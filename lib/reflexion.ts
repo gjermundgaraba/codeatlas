@@ -92,11 +92,11 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     else if (e.kind === "needs") for (const p of providers.get(e.to.id) ?? []) add(a, keyOf(p.to.file!, p.to.node), { kind: e.kind, file: e.file, line: e.line, target: p.to.file, targetLine: p.line, detail: `${EDGES.needs} ${declName(e.to.id)}, ${EDGES["provided-by"]} ${declName(p.to.id)}` });
   }
   const imported = new Set<string>();
-  for (const e of packageEdges(files)) {
-    const k = `${e.file}\t${e.line}\t${e.to.package}`;
+  for (const e of packageEdges(files, graph)) {
+    const k = `${e.from.id}\t${e.line}\t${e.to.package}`;
     if (imported.has(k)) continue;
     imported.add(k);
-    for (const b of binds) if (b.imports.some((re) => re.test(e.to.package!))) add(keyOf(e.file), b.element, { kind: e.kind, file: e.file, line: e.line, detail: `${EDGES[e.kind]} ${e.to.package}` });
+    for (const b of binds) if (b.imports.some((re) => re.test(e.to.package!))) add(keyOf(e.file, e.from.node), b.element, { kind: e.kind, file: e.file, line: e.line, detail: `${e.from.node ? `${declName(e.from.node)} ` : ""}${EDGES[e.kind]} ${e.to.package}` });
   }
 
   const declared: Declared[] = [], unchecked: (Declared & { reason: string })[] = [];

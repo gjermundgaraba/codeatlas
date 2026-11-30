@@ -700,7 +700,7 @@ export class ${name} extends Context.Service<${name}, { readonly run: () => numb
   assert.equal(f.atlas("analyze").code, 0);
 });
 
-test("a service a function re-provides inline stays a component with its layer, a service lives where its provider is, and a relation's evidence counts the services each range names", () => {
+test("a service a function re-provides inline stays a component with its layer, a unit lives where its provider is but holds only its own component's declarations, a package import counts for the declarations that use it, and a relation's evidence counts the services each range names", () => {
   f.writeRepo("packages/store/src/clock.ts", `import { Context, Layer } from "effect";
 export class Clock extends Context.Service<Clock, { readonly now: () => number }>()("Clock") {
   static readonly layer = Layer.succeed(Clock, { now: () => 0 });
@@ -718,6 +718,9 @@ export const runJobs = Effect.gen(function* () {
   f.writeRepo("packages/store/src/ledger.ts", `import { Context } from "effect";
 export class Ledger extends Context.Service<Ledger, { readonly at: () => number }>()("Ledger") {}
 `);
+  f.writeRepo("packages/store/src/audit.ts", `import { Ledger } from "./ledger.js";
+export type Audited = { ledger: Ledger };
+`);
   f.writeRepo("packages/api/src/ledger-live.ts", `import { Effect, Layer } from "effect";
 import { Clock } from "../../store/src/clock.js";
 import { Ledger } from "../../store/src/ledger.js";
@@ -727,14 +730,16 @@ export const LedgerLive = Layer.effect(Ledger, Effect.gen(function* () {
 }));
 `);
   f.writeRepo("packages/api/src/greeter.ts", `import { Context, Layer } from "effect";
+import { wave } from "greetings";
+export type Greeting = string;
 export class Greeter extends Context.Service<Greeter, { readonly hi: () => string }>()("Greeter") {
-  static readonly layer = Layer.succeed(Greeter, { hi: () => "hi" });
+  static readonly layer = Layer.succeed(Greeter, { hi: () => wave() });
 }
 `);
   f.git("add", ".");
   f.git("commit", "-qm", "clock");
   const original = f.read("atlas.json");
-  setConfig((c) => { c.model.componentsFrom = "units"; });
+  setConfig((c) => { c.model.componentsFrom = "units"; c.reflexion = { bind: [{ element: "greetings", imports: ["^greetings$"] }] }; });
   const a = f.atlas("analyze");
   assert.equal(a.code, 0, a.out);
   const generated = f.read("content/model/components.generated.c4");
@@ -757,12 +762,20 @@ export class Greeter extends Context.Service<Greeter, { readonly hi: () => strin
   }
   system.api.src.greeter -> system.store.src.clock 'greets on time' {
     metadata {
-      evidence '⟦packages/api/src/greeter.ts#L3⟧'
+      evidence '⟦packages/api/src/greeter.ts#L5⟧'
+    }
+  }
+  greetings = external 'Greetings'
+  system.api.src.greeter -> greetings 'waves' {
+    metadata {
+      evidence '⟦packages/api/src/greeter.ts#L2⟧'
     }
   }
 }
 `);
+  assert.doesNotMatch(f.atlas("reflexion", "--level", "container").out, /system\.store -> system\.api/, "code that names a service declared beside it does not depend on the provider's container");
   const rx = f.atlas("reflexion", "--level", "unit");
+  assert.match(rx.out, /convergence system\.api\.src\.greeter -> greetings  \[declared 'waves'\]/);
   assert.match(rx.out, /convergence system\.api\.src\.ledger -> system\.store\.src\.clock  \[declared 'stamps entries'\]/);
   assert.match(rx.out, /absence     system\.api\.src\.greeter -> system\.store\.src\.clock  \[declared 'greets on time'\]/, "a unit's declaration is not met by its folder siblings' code");
   fs.rmSync(path.join(f.dir, "content/model/clock.c4"));
