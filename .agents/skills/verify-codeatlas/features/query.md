@@ -6,7 +6,7 @@
 
 - `query-uses` lists the direct users of a declaration, file or module.
 - `query-blast` lists what can break if a thing changes, grouped by module.
-- `query-path` and `query-why` show how one thing reaches another and every direct edge between them; `--to` is the same as the second argument. An entry point's label, with or without its kind, names it when no declaration, file or module does, and a path that isn't there names the `atlas flow` command that traces runtime hops.
+- `query-path` and `query-why` show how one thing reaches another and every direct edge between them; `--to` is the same as the second argument. An entry point's label, with or without its kind, names it when no declaration, file or module does; after that a component's name (`api.src`, or its last part), then any name `atlas flow` takes, such as `Service.member`, answered at the declaration that holds it. A path that isn't there names the `atlas flow` command that traces runtime hops.
 - `query-entries`, `query-cycles` and `query-map` list entry points, import cycles and the files that matter for some words.
 - `query-who-provides` lists the layers that provide an Effect service, and refuses anything else.
 - `query-matrix` prints the dependency matrix by module, component or, with Effect units, service.

@@ -135,7 +135,7 @@ const queryCmd = Command.make("query", {
     process.stdout.write((c.json && r.json !== undefined ? JSON.stringify(r.json, null, 2) : r.text) + "\n");
 }))).pipe(described(`${QUESTIONS.map((x) => x.q).join(" | ")} | matrix (--json for agents); the site's explore.html, matrix.html and ![cap](query:…) embeds ask the same questions`));
 
-const rules = Command.make("rules", { try: opt(Flag.String("try")), json: bool("json") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+const rules = Command.make("rules", { try: opt(Flag.String("try").pipe(Flag.withDescription("evaluate this one rule instead of content/rules.md, such as \"forbid: path:src/a/** -> package:pg; tests: include\""))), json: bool("json").pipe(Flag.withDescription("print each rule's result as JSON")) }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const file = atlas.content("rules.md");
     if (!c.try && !(yield* exists(file))) return yield* new AtlasError({ message: `no ${file}; write one (see \`atlas brief rules\`) or pass --try "<rule>"` });
     const facts = yield* loadFacts(atlas);
@@ -147,7 +147,7 @@ const rules = Command.make("rules", { try: opt(Flag.String("try")), json: bool("
       for (const e of v.evidence) console.log(`${indent}    ${e.file}:${e.line}  ${e.what}`);
     };
     for (const x of r.rules) {
-      console.log(`\n${x.id}: ${x.status!.toUpperCase()}  (${x.checked} edges examined; ${x.violations.length} violations, ${x.exceptions.length} known exceptions)`);
+      console.log(`\n${x.id}: ${x.status!.toUpperCase()}  (${x.checked} edges examined${x.skippedTests ? `, ${x.skippedTests} from test files skipped (tests: include checks them)` : ""}; ${x.violations.length} violations, ${x.exceptions.length} known exceptions)`);
       for (const e of x.errors) console.log(`  error: ${e}`);
       for (const v of x.violations) show("violation: ", v, "  ");
       for (const e of x.exceptions) {

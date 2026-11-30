@@ -23,8 +23,8 @@ const DEFAULT_EXCLUDE = [
   /\.min\.(js|css)$/, /(^|\/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock|Cargo\.lock|go\.sum|poetry\.lock|uv\.lock)$/,
 ];
 const TEST_DIR = /(^|\/)(tests?|__tests__|spec|specs|testdata|fixtures?|e2e)\//;
-const TEST_NAME = /\.(test|spec|stories|story)(?=\.[a-z]+$)|_test(?=\.(go|py)$)|(?<=(^|\/))test_(?=[^/]+\.py$)/;
-const TEST_SUPPORT = /(^|\/)conftest\.py$|(^|\/)(testing|test-?utils?|test-?helpers?)\.[a-z]+$/;
+const TEST_NAME = /\.(test|spec|stories|story)(?=\.[a-z]+$)|_test(?=\.(go|py)$)/;
+const TEST_SUPPORT = /(^|\/)(conftest\.py|testing\.[a-z]+|tests?[-_][^/]*\.[a-z]+)$/;
 const isTest = (f: string) => TEST_DIR.test(f) || TEST_NAME.test(f) || TEST_SUPPORT.test(f);
 const MANIFESTS = /(^|\/)(package\.json|pyproject\.toml|setup\.py|setup\.cfg|go\.mod|Cargo\.toml|pom\.xml|build\.gradle(\.kts)?|[^/]+\.csproj|mix\.exs|Gemfile|composer\.json|deno\.json)$/;
 const RULE_FILES = /(^|\/)(\.importlinter|importlinter\.ini|\.dependency-cruiser\.[cm]?js(on)?|tach\.toml|nx\.json|project\.json|\.depguard\.ya?ml|deny\.toml|archunit\.properties|CODEOWNERS|\.github\/CODEOWNERS|AGENTS\.md|CLAUDE\.md|ARCHITECTURE\.md|CONTRIBUTING\.md|\.cursor\/rules\/[^/]+|\.github\/copilot-instructions\.md|docs\/adr\/[^/]+|docs\/decisions\/[^/]+)$/i;

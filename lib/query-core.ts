@@ -1,4 +1,4 @@
-import { entryId, entryNamed, type Decl, type Def, type Entry, type FileEdge, type FileRecord, type Graph, type Layer, type Service, type Units } from "./facts.ts";
+import { declOf, entryId, entryNamed, findScopes, type Decl, type Def, type Entry, type FileEdge, type FileRecord, type Graph, type Layer, type Names, type Service, type Units } from "./facts.ts";
 import { cycles, layerOrder, lift, pageRank } from "./digraph.ts";
 import { EDGES, EDGE_RANK, finestEdges, follows, importGraph, typeOnly, type EdgeKind } from "./edges.ts";
 
@@ -7,6 +7,7 @@ export interface IndexFacts {
   graph: { decls: Record<string, Omit<Decl, "exported">>; refs: Graph["refs"] };
   units: Units | null;
   entries: Entry[];
+  names: Names;
   files: Record<string, IndexFile>;
   fileEdges: FileEdge[];
   owner: Record<string, string>;
@@ -40,7 +41,7 @@ export const QUESTION = Object.fromEntries(QUESTIONS.map((x) => [x.q, x]));
 
 const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
-export function buildIndex({ graph, units, entries, files, fileEdges, owner, moduleOrder }: IndexFacts) {
+export function buildIndex({ graph, units, entries, names, files, fileEdges, owner, moduleOrder }: IndexFacts) {
   const nodes = new Map<string, Node>();
   const out = new Map<string, Edge[]>(), inn = new Map<string, Edge[]>();
   const node = (id: string, n: Omit<Node, "id"> | Record<string, never>): Node => { if (!nodes.has(id)) nodes.set(id, { id, ...n } as Node); return nodes.get(id)!; };
@@ -70,7 +71,7 @@ export function buildIndex({ graph, units, entries, files, fileEdges, owner, mod
     const parent = n.id.replace(/\.[^.#/]+$/, "");
     if (parent !== n.id && unitOwners.has(parent) && !unitOwners.has(n.id)) unitOwners.set(n.id, unitOwners.get(parent)!);
   }
-  return { graph, units, entries, files, fileEdges, owner, moduleOrder, modIndex, nodes, out, inn, covered, unitOwners };
+  return { graph, units, entries, names, files, fileEdges, owner, moduleOrder, modIndex, nodes, out, inn, covered, unitOwners };
 }
 
 export function resolveThing(ix: Index, raw: unknown): Resolved {
@@ -110,6 +111,12 @@ export function resolveThing(ix: Index, raw: unknown): Resolved {
   const entries = ix.entries.filter((e) => entryNamed(e, q)).map(entryId);
   if (entries.length > 1) return { ambiguous: entries };
   if (entries.length) return { ids: entries, label: ix.nodes.get(entries[0])!.label };
+  const comps = [...new Set(Object.values(ix.owner))].filter((c) => c === q || c.endsWith("." + q));
+  if (comps.length > 1) return { ambiguous: comps.map((c) => `component:${c}`) };
+  if (comps.length) return resolveThing(ix, `component:${comps[0]}`);
+  const decls = [...new Set(findScopes(ix.names, q).map(declOf))].filter((id) => ix.nodes.has(id));
+  if (decls.length > 1) return { ambiguous: decls };
+  if (decls.length) return { ids: decls, label: `${ix.nodes.get(decls[0])!.label} (which holds ${q})` };
   return { ids: [] };
 }
 type Unanswered = Extract<Answer, { error: string }>;
@@ -117,7 +124,7 @@ function must(ix: Index, question: string, q: unknown, what = "thing"): Extract<
   if (!String(q ?? "").trim()) return { q: question, error: `name a ${what}`, choices: [] };
   const r = resolveThing(ix, q);
   if (r.ambiguous) return { q: question, error: `"${q}" is ambiguous; use one of:\n  ${r.ambiguous.slice(0, 20).join("\n  ")}`, choices: r.ambiguous.slice(0, 20) };
-  if (!r.ids.length) return { q: question, error: `nothing in the graph matches "${q}" (try a declaration name, a file path or a module)`, choices: [] };
+  if (!r.ids.length) return { q: question, error: `nothing in the graph matches "${q}" (try a declaration, Service.member, a file path, a module or a component, or say which with ${["file", ...levels(ix)].map((k) => `${k}:`).join(", ")})`, choices: [] };
   return r as Extract<Resolved, { ids: string[] }>;
 }
 
@@ -449,7 +456,7 @@ export function catalog(ix: Index) {
 
 export type Packed = ReturnType<typeof packFacts>;
 export type ExploreData = Packed & { name: string; head: string; repoUrl: string; levels: Level[] };
-export function packFacts({ graph, units, entries, files, fileEdges, owner, moduleOrder }: IndexFacts) {
+export function packFacts({ graph, units, entries, names, files, fileEdges, owner, moduleOrder }: IndexFacts) {
   const fl = Object.keys(files), fi = new Map(fl.map((f, i) => [f, i]));
   const ids = Object.keys(graph.decls), di = new Map(ids.map((d, i) => [d, i]));
   return {
@@ -459,6 +466,8 @@ export function packFacts({ graph, units, entries, files, fileEdges, owner, modu
     refs: graph.refs.map((r): [number, number, number, number, number[]] => [di.get(r.from)!, di.get(r.to)!, r.kind === "type" ? 1 : 0, r.count ?? 1, r.lines]),
     edges: fileEdges.map((e): [number, number, number, number, string[], number] => [fi.get(e.from)!, fi.get(e.to)!, e.typeOnly ? 1 : 0, e.weight, e.names, e.line]),
     owner: fl.map((f) => owner[f] ?? null),
+    scopes: Object.fromEntries(Object.values(names.scopes).map((s) => [s.id, s.parent ?? null])),
+    impls: names.impls, sites: names.sites.filter((s) => s.via === "define"),
   };
 }
 export function unpackFacts(p: Packed): IndexFacts {
@@ -469,7 +478,8 @@ export function unpackFacts(p: Packed): IndexFacts {
   const refs = p.refs.map(([a, b, t, count, lines]) => ({ from: ids[a], to: ids[b], kind: t ? "type" as const : "value" as const, count, lines }));
   const fileEdges = p.edges.map(([a, b, t, weight, names, line]) => ({ from: fl[a], to: fl[b], typeOnly: !!t || undefined, weight, names, line }));
   const owner = Object.fromEntries(fl.map((f, i) => [f, p.owner[i]]).filter((x): x is [string, string] => !!x[1]));
-  return { graph: { decls, refs }, units: p.units, entries: p.entries, files, fileEdges, owner, moduleOrder: p.moduleOrder };
+  const scopes = Object.fromEntries(Object.entries(p.scopes).map(([id, parent]) => { const [file, name] = id.split("#"); return [id, { id, file, name, ...(parent ? { parent } : {}) }]; }));
+  return { graph: { decls, refs }, units: p.units, entries: p.entries, names: { scopes, impls: p.impls, sites: p.sites }, files, fileEdges, owner, moduleOrder: p.moduleOrder };
 }
 
 export function parseQueryEmbed(arg: string) {

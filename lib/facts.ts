@@ -74,7 +74,8 @@ export const paramTargets = (binds: Calls["binds"], p: Param, member: string) =>
 export const boundTargets = (binds: Calls["binds"], v: string | Param) => typeof v === "string" ? [v] : paramTargets(binds, v, FUNCTION_PARAMETER_MEMBER);
 export const callTargets = (impls: Calls["impls"], s: Site): string[] => (s.via === "call" ? [s.to] : s.via === "service" ? impls[s.service]?.[s.member] ?? [] : []);
 export const scopeChain = (scopes: Calls["scopes"], id: string) => { const out: string[] = []; for (let p = scopes[id]; p; p = scopes[p.parent!]) out.push(p.id); return out; };
-export function findScopes(calls: Calls, q: string) {
+export type Names = { scopes: Record<string, Pick<Scope, "id" | "file" | "name" | "parent">> } & Pick<Calls, "impls" | "sites">;
+export function findScopes(calls: Names, q: string) {
   if (calls.scopes[q]) return [q];
   const all = Object.values(calls.scopes);
   let xs = all.filter((s) => s.name === q);
