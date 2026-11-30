@@ -95,7 +95,6 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
     c.tags.add(kind);
     c.entries.push(e);
     addMember(c, d);
-    if (!graph.decls[d]) c.decls.add(d);
   }
 
   const referrers: Record<string, Set<string>> = {};

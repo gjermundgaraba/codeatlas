@@ -9,7 +9,7 @@ import { ruleFacts, runRules, type EvidenceRow } from "./rules.ts";
 import type { FileEdge, Files } from "./facts.ts";
 import { reflexion } from "./reflexion.ts";
 
-export const COUPLING_MIN = 50;
+const COUPLING_MIN = 50;
 const LIMIT = 40;
 
 type Snapshot = Effect.Success<ReturnType<typeof snapshot>>;

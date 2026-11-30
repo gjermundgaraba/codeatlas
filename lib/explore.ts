@@ -10,7 +10,7 @@ import { markdownLines, type Page } from "./content.ts";
 
 export const QUERY_EMBED_RE = /!\[([^\]]*)\]\(query:([^)\s]+)\)/g;
 
-export function parseQueryEmbed(arg: string) {
+function parseQueryEmbed(arg: string) {
   const [q, qs = ""] = arg.split("?");
   const u = new URLSearchParams(qs);
   const unknown = unknownKeys(u);

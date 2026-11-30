@@ -48,7 +48,7 @@ export const listFiles = (dir: string, ext?: string): Io<string[]> =>
     return out.sort();
   });
 
-export interface Ran { code: number; stdout: string; stderr: string }
+interface Ran { code: number; stdout: string; stderr: string }
 export const run = (cmd: string, args: readonly string[], options: { cwd?: string; env?: Record<string, string | undefined> } = {}): Io<Ran> =>
   Effect.scoped(Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -66,21 +66,23 @@ export const exec = (cmd: string, args: readonly string[], options: { cwd?: stri
 
 export const gitIn = (repo: string): Git => (...args) => exec("git", ["-C", repo, ...args]);
 
-export const revReader = (git: Git, rev: string): Lines => {
+const revReader = (git: Git): ((rev: string) => Lines) => {
   const cache = new Map<string, string[] | null>();
-  return (p) =>
-    cache.has(p)
-      ? Effect.succeed(cache.get(p)!)
-      : git("show", `${rev}:${p}`).pipe(
+  return (rev) => (p) => {
+    const k = `${rev}:${p}`;
+    return cache.has(k)
+      ? Effect.succeed(cache.get(k)!)
+      : git("show", k).pipe(
           Effect.map((t) => t.split("\n")),
           Effect.orElseSucceed(() => null),
-          Effect.tap((v) => Effect.sync(() => cache.set(p, v))),
+          Effect.tap((v) => Effect.sync(() => cache.set(k, v))),
         );
+  };
 };
 
-export const loadLines = (git: Git, rev: string, paths: Iterable<string>) =>
+export const loadLines = (read: Lines, paths: Iterable<string>) =>
   Effect.map(
-    Effect.forEach(new Set(paths), (p) => git("show", `${rev}:${p}`).pipe(Effect.map((t) => [p, t.split("\n")] as const), Effect.orElseSucceed(() => [p, null] as const)), { concurrency: 16 }),
+    Effect.forEach(new Set(paths), (p) => Effect.map(read(p), (l) => [p, l] as const), { concurrency: 16 }),
     (rows) => { const m = new Map(rows); return (p: string) => m.get(p) ?? null; },
   );
 
@@ -100,6 +102,7 @@ export const loadAtlas = (dir = ".") =>
     const target = path.resolve(d, config.target);
     if (!(yield* exists(path.join(target, ".git")))) return yield* new AtlasError({ message: `target ${target} is not a git checkout` });
     const p = (...a: string[]) => path.join(d, ...a);
+    const git = gitIn(target);
     return {
       dir: d,
       config,
@@ -107,7 +110,8 @@ export const loadAtlas = (dir = ".") =>
       facts: (...a: string[]) => p("facts", ...a),
       content: (...a: string[]) => p("content", ...a),
       build: (...a: string[]) => p("build", ...a),
-      git: gitIn(target),
+      git,
+      at: revReader(git),
     };
   });
 

@@ -1,16 +1,16 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { loadFacts, exists, likec4, listFiles, readJSON, readJSONL, readText, revReader, trackedFiles, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
+import { loadFacts, exists, likec4, listFiles, readJSON, readJSONL, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
 import { hash16, overBudget } from "./util.ts";
 import { VERDICTS, citationGroups, loadDiagrams, loadPages, markdownLines, type Claim, type Evidence } from "./content.ts";
-import { checkRules } from "./rules.ts";
+import { ruleFacts, runRules } from "./rules.ts";
 import { QUERY_EMBED_RE, checkQueryEmbeds } from "./explore.ts";
 import { exportModel, writeReflexion, type Reflexion } from "./reflexion.ts";
 
 export type CheckResult = Effect.Success<ReturnType<typeof check>>;
 export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(function* () {
   const head = (yield* readText(atlas.facts("head.txt"))).trim();
-  const lines = revReader(atlas.git, head);
+  const lines = atlas.at(head);
   const facts = yield* Effect.cached(loadFacts(atlas));
   const tracked = new Set(yield* trackedFiles(atlas.git));
   const commits = new Map<string, boolean>();
@@ -41,18 +41,25 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const pages = yield* loadPages(atlas);
   const views = new Set((yield* listFiles(atlas.content("views"))).map((f) => path.basename(f)));
   const slugs = new Set(pages.map((p) => p.slug));
-  for (const page of pages) {
+  const proseClaims = (slug: string, file: string, text: string, offset: number, onLine: (line: string, at: string) => void = () => {}) => Effect.gen(function* () {
     let n = 0;
-    for (const [li, { line, prose }] of markdownLines(page.body).entries()) {
+    for (const [li, { line, prose }] of markdownLines(text).entries()) {
       if (!prose) continue;
-      if (/\bUNVERIFIED:/.test(line)) unverified++;
-      for (const m of line.matchAll(/!\[[^\]]*\]\(view:([^)\s]+)\)/g)) if (![".json", ".html"].some((x) => views.has(m[1] + x))) problems.push(`${page.slug}:${li + 1 + page.bodyOffset}: view:${m[1]} has no content/views/${m[1]}.json or .html`);
-      for (const m of line.matchAll(/\[\[([a-z0-9][a-z0-9/-]*)\]\]/g)) if (!slugs.has(m[1])) problems.push(`${page.slug}:${li + 1 + page.bodyOffset}: dangling [[${m[1]}]]`);
+      const at = `${file}:${li + 1 + offset}`;
+      onLine(line, at);
       for (const g of citationGroups(line)) {
-        const evidence = yield* citations(g.items, `${page.slug}:${li + 1 + page.bodyOffset}`);
-        claims.push({ id: `${page.slug}#${++n}`, key: hash16(page.slug + "\n" + g.claim), kind: "page", page: page.slug, line: li + 1 + page.bodyOffset, claim: g.claim, evidence });
+        const evidence = yield* citations(g.items, at);
+        claims.push({ id: `${slug}#${++n}`, key: hash16(slug + "\n" + g.claim), kind: "page", page: slug, line: li + 1 + offset, claim: g.claim, evidence });
       }
     }
+    return n;
+  });
+  for (const page of pages) {
+    const n = yield* proseClaims(page.slug, page.slug, page.body, page.bodyOffset, (line, at) => {
+      if (/\bUNVERIFIED:/.test(line)) unverified++;
+      for (const m of line.matchAll(/!\[[^\]]*\]\(view:([^)\s]+)\)/g)) if (![".json", ".html"].some((x) => views.has(m[1] + x))) problems.push(`${at}: view:${m[1]} has no content/views/${m[1]}.json or .html`);
+      for (const m of line.matchAll(/\[\[([a-z0-9][a-z0-9/-]*)\]\]/g)) if (!slugs.has(m[1])) problems.push(`${at}: dangling [[${m[1]}]]`);
+    });
     if (page.slug === "guide") {
       const pictures = (page.body.match(/!\[[^\]]*\]\((?:view|model):/g) ?? []).length;
       if (pictures < 3) problems.push(`guide: ${pictures} diagrams; embed at least 3 (view: or model:)`);
@@ -107,7 +114,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     const raw = yield* readText(f);
     let n;
     try { n = JSON.parse(raw); } catch (e) { problems.push(`${slug}: invalid JSON ${(e as Error).message}`); continue; }
-    const atHead = revReader(atlas.git, facts.head);
+    const atHead = atlas.at(facts.head);
     for (const x of (n.chapters ?? []).flatMap((c: any) => c.files ?? [])) if (!facts.files.some((y: { path: string }) => y.path === x)) problems.push(`${slug}: chapter file ${x} is not in the change`);
     const texts: [string, unknown][] = [["intent", n.intent], ...(n.chapters ?? []).map((c: any, i: number) => [`chapter ${i + 1}`, c.text]), ...(n.callouts ?? []).map((c: any, i: number) => [`callout ${i + 1}`, c.text])];
     for (const [where, text] of texts) for (const g of citationGroups(String(text ?? ""))) yield* citations(g.items, `${slug} ${where} at ${facts.head.slice(0, 8)}`, atHead);
@@ -132,7 +139,16 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     }
   }
 
-  const rules = yield* checkRules(atlas, facts, { citations, problems, claims });
+  let rules = null;
+  if (yield* exists(atlas.content("rules.md"))) {
+    const text = yield* readText(atlas.content("rules.md"));
+    yield* proseClaims("invariants", "rules.md", text, 0);
+    const loaded = yield* facts;
+    const r = runRules(ruleFacts(loaded), loaded.head, text);
+    problems.push(...r.problems);
+    yield* writeJSON(atlas.build("rules.json"), r);
+    rules = r.summary;
+  } else yield* remove(atlas.build("rules.json"));
 
   const byKey = new Map(claims.map((c) => [c.key, c]));
   const byId = new Map(claims.map((c) => [c.id, c]));

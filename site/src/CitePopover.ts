@@ -112,6 +112,6 @@ const panel = <M>(h: Html.H<M>, e: Cited) => {
       ...e.lines.map((t, i) => h.div.class(e.hl === e.start + i ? "hl" : "").children(h.i(String(e.start + i)), t)),
       e.cut ? h.div.children(h.i("…"), `${e.cut} more lines`) : "",
     ),
-    e.claims.length ? h.footer.children(...e.claims.slice(0, 3).map((c) => h.p(c))) : "",
+    e.claims.length ? h.footer.children(...e.claims.map((c) => h.p(c))) : "",
   ];
 };

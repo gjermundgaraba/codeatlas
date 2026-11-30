@@ -171,7 +171,7 @@ test("atlas flow --to tries each queue reader on its own, whichever order the re
   const file = "packages/api/src/server.ts";
   const scope = (name) => ({ id: `${file}#${name}`, file, name, start: 1, end: 6, kind: "function", fn: true });
   const call = (from, to) => ({ scope: `${file}#${from}`, file, line: 2, end: 2, text: `${to}()`, via: "call", to: `${file}#${to}` });
-  const sql = (from, op) => ({ scope: `${file}#${from}`, file, line: 3, end: 3, text: "db.query()", via: "sql", system: "postgres", op, from: "jobs", writes: op === "select" ? [] : ["jobs"], reads: op === "insert" ? [] : ["jobs"], ordered: op === "select" });
+  const sql = (from, op) => ({ scope: `${file}#${from}`, file, line: 3, end: 3, text: "db.query()", via: "sql", system: "postgres", from: "jobs", writes: op === "select" ? [] : ["jobs"], reads: op === "insert" ? [] : ["jobs"], ordered: op === "select" });
   const entry = (name) => ({ kind: "worker", label: name, file, line: 1, end: 6, unit: `${file}#${name}` });
   const readers = { deep: [sql("deepWorker", "select"), sql("deepWorker", "update"), call("deepWorker", "middle"), call("middle", "shared")], near: [sql("nearWorker", "select"), sql("nearWorker", "update"), call("nearWorker", "shared")] };
   const facts = (order) => JSON.stringify({

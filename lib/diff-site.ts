@@ -17,7 +17,7 @@ export const changePage = (atlas: Atlas, r: Change) =>
     const hunks = new Map(yield* Effect.forEach(r.files.filter((f) => !f.binary), (f) =>
       atlas.git("diff", "-M", "--no-color", "-U2", r.base, r.head, "--", ...(f.from ? [f.from, f.path] : [f.path])).pipe(Effect.orElseSucceed(() => ""), Effect.map((t) => [f.path, t] as const))));
     const { body, ev, cited } = renderChange(atlas, r, story, hunks);
-    const at = { base: yield* loadLines(atlas.git, r.base, cited.filter((c) => c.rev === "base").map((c) => c.p)), head: yield* loadLines(atlas.git, r.head, cited.filter((c) => c.rev === "head").map((c) => c.p)) };
+    const at = { base: yield* loadLines(atlas.at(r.base), cited.filter((c) => c.rev === "base").map((c) => c.p)), head: yield* loadLines(atlas.at(r.head), cited.filter((c) => c.rev === "head").map((c) => c.p)) };
     for (const { k, rev, p } of cited) ev[k].lines = (at[rev](p) ?? []).slice(ev[k].start - 1, ev[k].end);
     return { body, ev };
   });
@@ -52,7 +52,7 @@ function renderChange(atlas: Atlas, r: Change, story: Story | null, hunks: Map<s
   const comp = new Map<string, (typeof r.components)[number]>(r.components.map((c) => [c.id, c]));
   const nodes = shown.map((id) => { const c = comp.get(id); return { id, label: short(id), sub: c ? `${c.change === "edited" ? "" : c.change + " · "}+${c.added} −${c.removed}, ${n(c.files, "file")}` : "unchanged", highlight: !!c }; });
   const title = r.edgesAdded.length || r.edgesRemoved.length
-    ? `This change ${[r.edgesAdded.length && `adds ${n(r.edgesAdded.length, "dependency")}`, r.edgesRemoved.length && `removes ${r.edgesRemoved.length}`].filter(Boolean).join(" and ")} between components, across ${n(r.components.length, "r.components component")}`
+    ? `This change ${[r.edgesAdded.length && `adds ${r.edgesAdded.length} ${r.edgesAdded.length === 1 ? "dependency" : "dependencies"}`, r.edgesRemoved.length && `removes ${r.edgesRemoved.length}`].filter(Boolean).join(" and ")} between components, across ${n(r.components.length, "component")}`
     : `This change stays inside the existing dependencies of ${n(r.components.length, "component")}`;
   const diagram = nodes.length && edges.length
     ? `<figure class="diagram"><p class="dg-title">${esc(title)}</p><script type="application/json">${JSON.stringify({ title, kind: "flow", nodes, edges: edges.slice(0, budget) }).replace(/</g, "\\u003c")}</script><figcaption class="ui-caption">Blue boxes changed; gray boxes are unchanged components on a dependency the change adds or removes. Blue arrows are dependencies the change adds, dashed arrows ones it removes. Select an arrow for the import behind it.</figcaption></figure>`
@@ -72,7 +72,7 @@ ${r.blast.entries.length ? `<ul class="entries">${r.blast.entries.slice(0, 15).m
   const lift = (x: string) => x.split(".").slice(0, 2).join(".");
   for (const d of k.divergences ?? []) if (d.level === "container" || !containerDiv.has(`${lift(d.from)} -> ${lift(d.to)}`)) risk.push(["warning", `New dependency the architecture model does not declare: ${esc(d.from)} → ${esc(d.to)} ${d.evidence.map((e) => cite("head", e.file, e.line)).join(" ")}`, true]);
   for (const m of k.missingPartners.slice(0, 10)) risk.push(["warning", `<code>${esc(m.changed)}</code> changed without <code>${esc(m.partner)}</code>; they change together in ${m.degree}% of their commits${m.imports ? "" : " with no import between them"}`, true]);
-  if (k.staleClaims?.length) risk.push(["info", `${n(k.staleClaims.length, "atlas claim")} cite lines this change edits: ${k.staleClaims.slice(0, 5).map((c) => `<span class="ui-chip">${esc(c.id)}</span>`).join(" ")}${k.staleClaims.length > 5 ? ` and ${k.staleClaims.length - 5} more` : ""}; \`atlas refresh\` sorts them`, true]);
+  if (k.staleClaims?.length) risk.push(["info", `${n(k.staleClaims.length, "atlas claim")} cite lines this change edits: ${k.staleClaims.slice(0, 5).map((c) => `<span class="ui-chip">${esc(c.id)}</span>`).join(" ")}${k.staleClaims.length > 5 ? ` and ${k.staleClaims.length - 5} more` : ""}; <code>atlas refresh</code> sorts them`, true]);
   const risks = `<h2>Risks</h2>${risk.length ? `<ul class="risks">${risk.map(([tone, html, raw]) => `<li><span class="ui-status" data-tone="${tone}"></span><span>${raw ? html : esc(html)}</span></li>`).join("")}</ul>` : `<p class="ui-muted">No new cycles${k.rulesBroken ? ", no rules broken" : ""}${k.divergences ? ", no undeclared dependencies" : ""}, and no usual co-change partner left out.</p>`}`;
 
   const declsBy = new Map<string, (typeof r.decls)[number][]>();

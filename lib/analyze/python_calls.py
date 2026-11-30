@@ -63,16 +63,8 @@ def sql_of(q):
     writes = [m.lower() for m in re.findall(r"\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+[\"`]?(\w+)", q, re.I)]
     reads = [m.lower() for m in re.findall(r"\b(?:FROM|JOIN)\s+[\"`]?(\w+)", q, re.I)]
     frm = re.search(r"\bSELECT\b[\s\S]*?\bFROM\s+[\"`]?(\w+)", q, re.I)
-    return {"op": "write" if writes else "read", "from": frm.group(1).lower() if frm else None,
+    return {"from": frm.group(1).lower() if frm else None,
             "writes": sorted(set(writes)), "reads": sorted(set(reads)), "keyword": SQL.search(q).group(0)}
-
-
-def resolve_mod(name):
-    while name:
-        if name in modmap:
-            return modmap[name]
-        name = name.rpartition(".")[0]
-    return None
 
 
 trees = {}
@@ -86,12 +78,12 @@ scopes, classes = {}, {}
 node_scope = {}
 
 
-def add_scope(f, node, name, parent, kind):
+def add_scope(f, node, name, parent):
     sid = f"{f}#{name}" if not parent else f"{parent}.{name}"
     if sid in scopes:
         sid += f"@{node.lineno}"
     scopes[sid] = {"id": sid, "file": f, "name": sid.split("#", 1)[1], "start": node.lineno, "end": node.end_lineno,
-                   "kind": kind, "parent": parent, "fn": isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or None}
+                   "parent": parent, "fn": isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or None}
     node_scope[node] = sid
     return sid
 
@@ -102,16 +94,16 @@ for f, tree in trees.items():
             if isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 if any(ast.unparse(d).split(".")[-1] == "overload" for d in c.decorator_list):
                     continue  # typing.overload declares signatures, not the runtime implementation
-                sid = add_scope(f, c, c.name, parent, "member" if cls else ("local" if parent else "decl"))
+                sid = add_scope(f, c, c.name, parent)
                 if cls:
                     classes[cls]["methods"][c.name] = sid
                 walk(c, sid, None)
             elif isinstance(c, ast.ClassDef):
-                sid = add_scope(f, c, c.name, parent, "decl")
+                sid = add_scope(f, c, c.name, parent)
                 classes[sid] = {"bases": c.bases, "methods": {}, "file": f}
                 walk(c, sid, sid)
             elif isinstance(c, ast.If) and not parent and ast.unparse(c.test).replace("'", '"') == '__name__ == "__main__"':
-                add_scope(f, c, "(main)", None, "decl")
+                add_scope(f, c, "(main)", None)
                 walk(c, None, None)
             else:
                 walk(c, parent, cls)
@@ -127,7 +119,7 @@ for f, tree in trees.items():
     for n in ast.walk(tree):
         if isinstance(n, ast.Import):
             for a in n.names:
-                t = resolve_mod(a.name) if a.name in modmap else None
+                t = modmap.get(a.name)
                 m.setdefault(a.asname or a.name.split(".")[0], ("module", t) if t else ("external", a.name if a.asname else a.name.split(".")[0]))
         elif isinstance(n, ast.ImportFrom):
             base = n.module or ""
@@ -235,15 +227,12 @@ for f, tree in trees.items():
                     entries.append({"kind": "route", "label": f"{attr.upper() if attr != 'route' else ''} {lit[0]}".strip(), "file": f, "line": d.lineno, "end": n.lineno, "unit": scope})
                 elif attr in ("command", "group") and isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     entries.append({"kind": "command", "label": lit[0] if lit else n.name, "file": f, "line": d.lineno, "end": n.lineno, "unit": scope})
-            if getattr(n, "name", None) is None and isinstance(n, ast.If):
+            if isinstance(n, ast.If):
                 entries.append({"kind": "main", "label": f"__main__ ({f})", "file": f, "line": n.lineno, "end": n.lineno, "unit": scope})
         owner = scope or f"{f}#(top-level)"
 
         def add(node, **s):
-            cond = None
-            for kind, test, line in reversed(stack):
-                cond = {"kind": kind, "test": test, "line": line}
-                break
+            cond = {"kind": stack[-1][0], "test": stack[-1][1], "line": stack[-1][2]} if stack else None
             sites.append({"scope": owner, "file": f, "line": node.lineno, "end": node.end_lineno or node.lineno,
                           "text": ast.unparse(node).split("\n")[0][:80], **s, "cond": cond})
 

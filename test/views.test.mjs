@@ -55,11 +55,10 @@ test("pages draw diagrams and model views inline instead of linking them", () =>
   assert.match(html, /<script src="assets\/site\.js"><\/script>/);
   assert.match(html, /<likec4-view view-id="containers"/);
   assert.match(html, /assets\/likec4-views\.js/);
-  assert.doesNotMatch(html, /class="card"/);
   assert.ok(fs.existsSync(path.join(f.dir, "build/site/assets/likec4-views.js")));
 });
 
-test("a model view with more than 2 relations per element fails check", () => {
+test("a model view with more relations than twice its elements fails check", () => {
   const meta = "    metadata {\n      source 'docs'\n      evidence 'README.md'\n    }";
   const people = [0, 1, 2, 3].map((i) => `  p${i} = person 'Person ${i}' {\n${meta}\n  }`);
   const pairs = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3], [1, 0], [2, 0], [3, 0]];

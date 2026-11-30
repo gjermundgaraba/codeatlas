@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 repo, facts = sys.argv[1], pathlib.Path(sys.argv[2])
-months = sys.argv[3] if len(sys.argv) > 3 else "12"
+months = sys.argv[3]
 files = json.loads((facts / "files.json").read_text())
 src = {f for f, r in files.items() if not r["test"]}
 by_name = collections.defaultdict(list)

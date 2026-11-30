@@ -12,7 +12,7 @@ export interface ReflexionRow {
 }
 export type Reflexion = ReturnType<typeof reflexion>;
 
-export type ReflexionClass = (typeof REFLEXION_CLASSES)[number];
+type ReflexionClass = (typeof REFLEXION_CLASSES)[number];
 const MAX_ITEMS = 200;
 
 export const exportModel = (atlas: Atlas) => Effect.gen(function* () {
@@ -98,7 +98,7 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     else declared.push(d);
   }
 
-  const weakRule = cfg.weak === "warn" ? "warn" : "allow";
+  const weakRule = cfg.weak ?? "allow";
   const summarize = (items: Item[]) => {
     const byKind: Record<string, number> = {};
     for (const i of items) byKind[i.kind] = (byKind[i.kind] ?? 0) + 1;

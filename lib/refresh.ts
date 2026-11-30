@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import { exists, readJSONL, readText, revReader, writeJSON, writeText, type Atlas } from "./io.ts";
+import { exists, readJSONL, readText, writeJSON, writeText, type Atlas } from "./io.ts";
 import { AtlasError, hash16 } from "./util.ts";
 import type { Claim, Evidence } from "./content.ts";
 
@@ -11,12 +11,12 @@ export const refresh = (atlas: Atlas, rev = "HEAD", { relink = false } = {}) => 
   if (!claims.length) return yield* new AtlasError({ message: "no build/claims.jsonl; run `atlas check` first" });
   const head = claims[0].head!;
   const target = (yield* atlas.git("rev-parse", rev)).trim();
-  const atHead = revReader(atlas.git, head);
-  const atRev = revReader(atlas.git, target);
+  const atHead = atlas.at(head);
+  const atRev = atlas.at(target);
   const changed = new Set((yield* atlas.git("diff", "--name-only", head, target)).split("\n").filter(Boolean));
   const result = { from: head, to: target, changedFiles: changed.size, ok: 0, moved: [] as { id: string; page: string; moves: Move[] }[], stale: [] as { id: string; page: string; line: number | undefined; claim: string; evidence: string[] }[], gone: [] as string[], relinked: undefined as number | undefined };
   for (const c of claims) {
-    const evs = (c.evidence ?? []).filter((e): e is Cited => !!e.path && e.ok);
+    const evs = c.evidence.filter((e): e is Cited => !!e.path && e.ok);
     if (!evs.length) continue;
     let state = "ok";
     const moves: Move[] = [];
