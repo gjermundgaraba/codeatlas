@@ -266,8 +266,8 @@ export const idleWorker = pollTable(ignoreJob);
   assert.deepEqual(JSON.parse(callback.out).steps.map((s) => s.flow.scope.split("#")[1]), ["startWorker", "notify"]);
 });
 
-test("handlers a library serves for a contract are entries, and atlas flow --to reaches a library call made in a callback", () => {
-  f.writeRepo("packages/chat/src/chat.ts", `import { Context, Effect } from "effect";
+test("handlers a library serves for a contract are entries, and atlas flow --to reaches a library call made in a callback or through an inline yield*", () => {
+  f.writeRepo("packages/chat/src/chat.ts", `import { Context, Data, Effect, Layer } from "effect";
 import * as Action from "some-actions";
 import { WebClient } from "some-chat";
 import { modifyFields } from "some-store";
@@ -287,6 +287,21 @@ export const chatActions = Action.implement(ChatApi, Effect.gen(function* () {
 
 export const ping = Action.implement(Ping, () => Effect.succeed("pong"));
 
+export class Notes extends Context.Service<Notes, {
+  readonly add: (text: string) => Effect.Effect<void>;
+}>()("Notes") {
+  static readonly layer = Layer.effect(Notes, Effect.gen(function* () {
+    const chat = yield* Chat;
+    return Notes.of({ add: (text: string) => chat.call((web) => web.chat.postMessage({ text })) });
+  }));
+}
+export const note = Effect.fn("note")(function* (text: string) {
+  yield* (yield* Notes).add(text);
+});
+
+const Command = Data.taggedEnum();
+export const route = (command: unknown) => Command.match(command, { Send: () => "send" });
+
 const select = (model: { id: string }) => model;
 export const next = (model: { id: string }) => modifyFields(select(model), { id: () => "next" });
 
@@ -297,12 +312,16 @@ export function main() {
 `);
   f.git("add", ".");
   f.git("commit", "-qm", "chat");
-  assert.equal(f.atlas("analyze").code, 0);
+  const a = f.atlas("analyze");
+  assert.equal(a.code, 0, a.out);
   const entries = JSON.parse(f.atlas("query", "entries", "--json").out).filter((e) => e.kind === "handler").map((e) => e.label);
   assert.deepEqual(entries.sort(), ["ChatApi.send", "Ping"]);
   const r = f.atlas("flow", "ChatApi.send", "--to", "chat.postMessage", "--json");
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]), ["chatActions.send"]);
+  const inline = f.atlas("flow", "note", "--to", "chat.postMessage", "--json");
+  assert.equal(inline.code, 0, inline.out);
+  assert.deepEqual(JSON.parse(inline.out).steps.map((s) => s.flow.scope.split("#")[1]), ["note", "Notes.layer.add"]);
 });
 
 test("the component views analyze writes stay within the view budget for a densely coupled container", () => {
