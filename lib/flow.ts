@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import { loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
 import { AtlasError } from "./util.ts";
 import type { CallEntry, Calls, Cond, Files, Scope, Site, SiteVia, Units } from "./facts.ts";
-import { CONTEXT_RE, FUNCTION_PARAMETER_MEMBER, boundTargets, callTargets, contradicts, findScopes, paramTargets, scopeChain, type Bind } from "./facts.ts";
+import { CONTEXT_RE, FUNCTION_PARAMETER_MEMBER, boundTargets, entryNamed, callTargets, contradicts, findScopes, paramTargets, scopeChain, type Bind } from "./facts.ts";
 import type { WalkthroughNode, WalkthroughStep } from "./content.ts";
 
 interface Reader { e: CallEntry; at: string; hops: number }
@@ -96,7 +96,8 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const implOf = new Map<string, { service: string; member: string }>();
   for (const [service, members] of Object.entries(impls)) for (const [member, xs] of Object.entries(members)) for (const x of xs) implOf.set(x, { service, member });
   const nameOf = (id: string) => { const im = implOf.get(id); return im ? `${shortId(im.service)}.${im.member}` : scopes[id]?.name ?? shortId(id); };
-  const partOf = (id: string) => { const im = implOf.get(id), top = scopeChain(scopes, id).at(-1); return im ? shortId(im.service) : top ? scopes[top].name : path.posix.basename(id.split("#")[0]); };
+  const topOf = (id: string) => scopeChain(scopes, id).at(-1);
+  const partOf = (id: string) => { const im = implOf.get(id), top = topOf(id); return im ? shortId(im.service) : top ? scopes[top].name : path.posix.basename(id.split("#")[0]); };
   const services = new Map(units.services.map((s) => [s.id, s]));
   const layerOf = new Map(units.layers.map((l) => [l.id, l]));
   const sqlSites = sites.filter((s) => s.via === "sql"), defineSites = sites.filter((s) => s.via === "define");
@@ -206,7 +207,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
         }
         case "dynamic": {
           const called = `\`${s.text}\` calls ${s.iface}${s.member === FUNCTION_PARAMETER_MEMBER ? "" : `.${s.member}`} (declared at ${s.decl})`;
-          const guess = { kind: "dynamic", test: s.text, line: s.line };
+          const guess: Cond = { kind: "dynamic", test: s.text, line: s.line };
           if (s.dispatch.kind === "param") {
             const { param } = s.dispatch;
             const all = calls.binds[param.fn], earlier = chosenBinds.get(param.fn);
@@ -367,28 +368,23 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     ends.push(...(viaHits.length ? viaHits : hits));
     if (!ends.length) walkNodes(seg, (n) => { if (!ends.length || n.depth > ends[0].depth) ends[0] = n; });
     for (const n of ends) for (let p: TraceNode | undefined = n; p; p = p.parent) spine.add(p);
-    for (let grew = true; grew;) {
-      grew = false;
-      const onSpine = new Set([...spine].map((n) => n.scope));
-      walkNodes(seg, (n) => {
-        if (spine.has(n) || !n.reentries?.some((r) => onSpine.has(r.to) && !onPath(n, (scope) => scope === r.to))) return;
-        const route: TraceNode[] = [];
-        for (let p: TraceNode | undefined = n; p && !spine.has(p); p = p.parent) route.push(p);
-        if (route.at(-1)!.cond) return;
-        route.forEach((p) => spine.add(p));
-        grew = true;
-      });
-    }
+    const toGoal = new Set<string>();
+    walkNodes(seg, (n) => { if (n.hit || n.crossed) for (let p: TraceNode | undefined = n; p; p = p.parent) toGoal.add(p.scope); });
+    walkNodes(seg, (n) => {
+      if (!n.reentries?.some((r) => toGoal.has(r.to) && !onPath(n, (scope) => scope === r.to))) return;
+      const route: TraceNode[] = [];
+      for (let p: TraceNode | undefined = n; p && !spine.has(p); p = p.parent) route.push(p);
+      if (!route.at(-1)?.cond) route.forEach((p) => spine.add(p));
+    });
   }
-  const choiceSet = new Set<string>();
+  const choices = new Set<string>();
   const spineScopes = new Set([...spine].map((n) => n.scope));
   for (const seg of reachingHops) walkNodes(seg, (n) => {
     if (!spine.has(n)) return;
-    if (n.cond && "site" in n.via) choiceSet.add(`${nameOf(n.scope)}, ${condText(n.cond)} of ${n.via.site.file}`);
+    if (n.cond && "site" in n.via) choices.add(`${nameOf(n.scope)}, ${condText(n.cond)} of ${n.via.site.file}`);
     const others = [...callersInTrace.get(n.scope) ?? []].filter((c) => !spineScopes.has(c));
-    if (n.parent && others.length) choiceSet.add(`${nameOf(n.scope)}, reached from ${nameOf(n.parent.scope)}; the trace also reaches it from ${others.slice(0, 3).map(nameOf).join(", ")}`);
+    if (n.parent && others.length) choices.add(`${nameOf(n.scope)}, reached from ${nameOf(n.parent.scope)}; the trace also reaches it from ${others.slice(0, 3).map(nameOf).join(", ")}`);
   });
-  const choices = [...choiceSet];
   const score = (n: TraceNode) => {
     const c = n.cond?.kind;
     return n.depth * 2 + (c ? (ERROR_BRANCH.has(c) ? 3 : 1) : 0) - (n.stops.some((s) => isBound(s) || s.kind === "store") ? 1 : 0);
@@ -398,7 +394,6 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   for (const [n] of cands.map((n, i) => [n, i] as const).sort((a, b) => score(a[0]) - score(b[0]) || a[1] - b[1])) {
     if (room > 0 && !shown.has(n.scope)) { chosen.add(n); shown.add(n.scope); room--; }
   }
-  const topOf = (id: string) => scopeChain(scopes, id).at(-1) ?? id;
   const unitOf = (n: TraceNode): string => {
     if (!n.parent) return partOf(n.scope);
     switch (n.via.kind) {
@@ -423,7 +418,8 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const all: StepRec[] = [];
   const emit = (n: TraceNode, parentStep: StepRec | null, branchRec: StepRec | null, through: string[]): void => {
     const c = n.cond?.kind;
-    const loop = !branchRec && !!parentStep && fromOf(n) === toOf(n);
+    const end = n.hit || !!n.crossed || viaScopes.has(n.scope) || n.stops.some(isBound);
+    const loop = !branchRec && !!parentStep && !end && fromOf(n) === toOf(n);
     const branch = !!parentStep && (loop || (!spine.has(n) && (!!target || (!!c && (ERROR_BRANCH.has(c) || !below(n))))));
     if (!chosen.has(n) || (loop && below(n))) { n.kids.forEach((k) => emit(k, parentStep, branchRec, [...through, n.scope])); return; }
     n.through = through;
@@ -520,13 +516,13 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     flow: {
       generated: `atlas flow ${JSON.stringify(entryArg)}${opts.to ? ` --to ${JSON.stringify(opts.to)}` : ""}${opts.via ? ` --via ${JSON.stringify(opts.via)}` : ""}${opts.then ? ` --then ${JSON.stringify(opts.then)}` : ""} at ${head.slice(0, 8)}`,
       entry: start.entry ? `${start.entry.kind} ${start.entry.label} (${start.entry.file}:${start.entry.line})` : start.scope,
-      ...(target ? { to: opts.to, choices } : {}),
+      ...(target ? { to: opts.to, choices: [...choices] } : {}),
       boundaries,
       omitted,
       note: "Derived from facts/calls.json. Fill in every empty label, text and out, the title, sub, background, intuition, omits and quiz; explain each step with a boundary. Keep path, lines and expect unless the code says otherwise; delete the flow fields when done.",
     },
   };
-  return { id, walkthrough: wt, boundaries, text: render(segments, start, boundaries, omitted, all, steps, opts.tree, choices, nameOf) };
+  return { id, walkthrough: wt, boundaries, text: render(segments, start, boundaries, omitted, all, steps, opts.tree, [...choices], nameOf) };
   };
   return { files: [...new Set(all.map((r) => r.n.file))], skeleton };
 }
@@ -555,7 +551,6 @@ const resolveStart = (calls: Calls, q: string) => Effect.gen(function* () {
   if (sc.length > 1) return yield* new AtlasError({ message: `"${q}" is ambiguous; use one of:\n  ${sc.slice(0, 20).join("\n  ")}` });
   return yield* new AtlasError({ message: `no entry point or declaration matches "${q}"; see \`atlas query entries\`` });
 });
-const entryNamed = (e: CallEntry, q: string) => [e.label, `${e.kind} ${e.label}`].some((x) => x.toLowerCase() === q.toLowerCase());
 type Target = Effect.Success<ReturnType<typeof resolveTarget>>;
 const resolveTarget = (calls: Calls, units: Units, q: string) => Effect.gen(function* () {
   const ext = units.externals.find((x) => x.name === q || x.name.split(".").pop() === q);
@@ -591,15 +586,18 @@ function expectFor(s: Site | { line: number; text: string }, L: string[], ranges
   return t.length > 3 ? t.slice(0, 50) : null;
 }
 function condText(c: Cond) {
-  if (c.kind === "handler") return `in an error handler (${c.test}, line ${c.line})`;
-  if (c.kind === "catch") return `in a catch block (line ${c.line})`;
-  if (c.kind === "dynamic") return `if ${c.test} dispatches here (line ${c.line})`;
-  if (c.kind === "callback") return `when ${c.test} calls it back (line ${c.line})`;
-  if (c.kind === "case") return `in case ${c.test} (line ${c.line})`;
-  if (c.kind === "guard") return `when ${c.test}, which returns early (line ${c.line})`;
-  if (c.kind === "else") return `when not ${c.test} (line ${c.line})`;
-  if (c.kind === "||" || c.kind === "??") return `when ${c.test} is falsy (line ${c.line})`;
-  return `when ${c.test} (line ${c.line})`;
+  switch (c.kind) {
+    case "handler": return `in an error handler (${c.test}, line ${c.line})`;
+    case "catch": return `in a catch block (line ${c.line})`;
+    case "dynamic": return `if ${c.test} dispatches here (line ${c.line})`;
+    case "callback": return `when ${c.test} calls it back (line ${c.line})`;
+    case "case": return `in case ${c.test} (line ${c.line})`;
+    case "guard": return `when ${c.test}, which returns early (line ${c.line})`;
+    case "else": return `when not ${c.test} (line ${c.line})`;
+    case "||": case "??": return `when ${c.test} is falsy (line ${c.line})`;
+    case "if": case "&&": return `when ${c.test} (line ${c.line})`;
+    default: return c.kind satisfies never;
+  }
 }
 function describeVia(v: Via, through: string[] | undefined, nameOf: (id: string) => string) {
   const thr = through?.length ? `, through ${through.map(nameOf).join(" → ")}` : "";

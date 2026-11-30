@@ -464,14 +464,14 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
       if (ts.isConditionalExpression(p) && c !== p.condition) return { kind: c === p.whenTrue ? "if" : "else", test: p.condition.getText().replace(/\s+/g, " ").slice(0, 80), line: lineOf(sf, p.getStart(sf)) };
       if (ts.isCatchClause(p)) return { kind: "catch", line: lineOf(sf, p.getStart(sf)) };
       if (ts.isCaseClause(p)) return { kind: "case", test: p.expression.getText().slice(0, 80), line: lineOf(sf, p.getStart(sf)) };
-      if (ts.isBinaryExpression(p) && c === p.right && [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(p.operatorToken.kind)) return { kind: p.operatorToken.getText(), test: p.left.getText().replace(/\s+/g, " ").slice(0, 80), line: lineOf(sf, p.getStart(sf)) };
+      if (ts.isBinaryExpression(p) && c === p.right && [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(p.operatorToken.kind)) return { kind: p.operatorToken.getText() as "&&" | "||" | "??", test: p.left.getText().replace(/\s+/g, " ").slice(0, 80), line: lineOf(sf, p.getStart(sf)) };
       if (ts.isCallExpression(p) && p.arguments.includes(c as ts.Expression)) {
         const name = ts.isPropertyAccessExpression(p.expression) ? p.expression.name.text : ts.isIdentifier(p.expression) ? p.expression.text : "";
         if (HANDLER.test(name) || fw.handler.test(name)) return { kind: "handler", test: calleeText(p).slice(0, 60), line: lineOf(sf, p.getStart(sf)) };
       }
     }
-    const arms = (ts.isPropertyAssignment(scopeNode) || ts.isMethodDeclaration(scopeNode)) && ts.isObjectLiteralExpression(scopeNode.parent) ? scopeNode.parent.properties.filter((p) => ts.isMethodDeclaration(p) || (ts.isPropertyAssignment(p) && isFn(unwrap(p.initializer)))) : [];
-    if (arms.length > 1 && scopes[scopeOfNode.get(scopeNode)!]?.inline) return { kind: "case", test: nameOf((scopeNode as ts.PropertyAssignment).name)!, line: lineOf(scopeNode.getSourceFile(), scopeNode.getStart()) };
+    const arm = (ts.isPropertyAssignment(scopeNode) || ts.isMethodDeclaration(scopeNode)) && ts.isObjectLiteralExpression(scopeNode.parent) && scopes[scopeOfNode.get(scopeNode)!]?.inline ? scopeNode : null;
+    if (arm && (arm.parent as ts.ObjectLiteralExpression).properties.filter((p) => ts.isMethodDeclaration(p) || (ts.isPropertyAssignment(p) && isFn(unwrap(p.initializer)))).length > 1) return { kind: "case", test: nameOf(arm.name)!, line: lineOf(arm.getSourceFile(), arm.getStart()) };
     return undefined;
   };
   for (const [f, sf] of sources) {
