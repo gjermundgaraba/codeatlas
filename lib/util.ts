@@ -47,7 +47,7 @@ export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ "&": 
 export const CITE_RE = /⟦([^⟧#]+)#L(\d+)(?:-L(\d+))?⟧|commit:([0-9a-f]{7,40})\b/g;
 
 export const GRAPH_BUDGET = { nodes: 12, edgesPerNode: 2 };
-const STEP_BUDGET: Record<string, { nodes: number; steps: number }> = { sequence: { nodes: 8, steps: 30 }, dynamic: { nodes: 20, steps: 30 } };
+const STEP_BUDGET: Record<string, { nodes: number; steps: number }> = { sequence: { nodes: 8, steps: 30 } };
 export function overBudget(kind: string, nodes: number, edges: number): string | null {
   const s = STEP_BUDGET[kind];
   if (s) return nodes > s.nodes || edges > s.steps ? `${nodes} nodes and ${edges} steps; keep it to ${s.nodes} nodes and ${s.steps} steps` : null;

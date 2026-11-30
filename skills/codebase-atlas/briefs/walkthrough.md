@@ -23,7 +23,7 @@ Without `facts/calls.json` (other languages), or where the skeleton cannot reach
 
 Copy the shape of `<codeatlas>/templates/walkthrough.example.json`. Fields:
 
-- `label`, `title` (the one-sentence insight of the flow, not its name), `sub` (what it covers), and `order`, the flow's place in the plan's list (1 for the first), which orders the flows on the home page.
+- `label`, `title` (the one-sentence insight of the flow, not its name), `sub` (what it covers).
 - `background`: 2–5 `[term, explanation]` pairs the reader needs before step 1.
 - `intuition`: 1–2 paragraphs with an everyday analogy and the one or two mechanisms that make the flow safe or correct.
 - `omits`: one sentence on what the walkthrough leaves out and where that is covered.
