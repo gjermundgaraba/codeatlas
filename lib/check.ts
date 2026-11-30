@@ -198,7 +198,7 @@ const checkModel = (model: any, tracked: Set<string>, lines: Lines, problems: st
     if (over) problems.push(`model view ${v.id}: ${over} (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
     for (const e of v.edges ?? []) {
       if (e.label !== "[...]") continue;
-      const titles = [...new Set<string>(e.relations.map((id: string) => model.relations[id]?.title).filter(Boolean))];
+      const titles = [...new Set<string>(e.relations.map((id: string) => model.relations[id].title).filter(Boolean))];
       problems.push(`model view ${v.id}: edge ${e.source} -> ${e.target} merges ${e.relations.length} relations (${titles.slice(0, 3).map((t) => `'${t}'`).join(", ")}${titles.length > 3 ? ", …" : ""}) and reads [...]; say what they carry in one title in the view: include ${e.source} -> ${e.target} with { title '…' }`);
     }
   }

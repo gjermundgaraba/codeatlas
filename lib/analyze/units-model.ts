@@ -224,16 +224,12 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
   const areaOfRef = (ref: string) => ref.replace(/^system\./, "").split(".").slice(0, -1).join(".");
   const byArea: Record<string, Relation[]> = {};
   for (const r of Object.values(rel)) if (r.to.startsWith("system.")) (byArea[`${areaOfRef(r.from)} -> ${areaOfRef(r.to)}`] ??= []).push(r);
-  const areaRelations = Object.entries(byArea).map(([k, rs]) => {
-    const [from, to] = k.split(" -> ");
-    return { from, to, count: rs.reduce((n, r) => n + r.count, 0), label: relationLabel(rs) };
-  });
-  const explained = new Set(areaRelations.map((r) => `${r.from} -> ${r.to}`));
+  const areaRelations = Object.fromEntries(Object.entries(byArea).map(([k, rs]) => [k, { count: rs.reduce((n, r) => n + r.count, 0), label: relationLabel(rs) }]));
   return {
     children,
     lines,
     areaRelations,
-    importEdge: (a: string, b: string) => (explained.has(`${a} -> ${b}`) ? null : ["imports"]),
+    importEdge: (a: string, b: string) => (`${a} -> ${b}` in areaRelations ? null : ["imports"]),
     stats: { services: Object.values(comps).filter((c) => c.kind === "service").length, entries: Object.values(comps).filter((c) => c.kind === "entry").length, externals: Object.values(externals).filter((x) => x.own && x.users.length).length, relations, unattributed },
   };
 }

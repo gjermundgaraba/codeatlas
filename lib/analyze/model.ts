@@ -115,9 +115,8 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   if (unitsOn) {
     L.push(...unitsOn.lines);
     relations += unitsOn.stats.relations;
-    for (const r of unitsOn.areaRelations) {
-      const k = `${r.from} -> ${r.to}`;
-      drawn[k] = (drawn[k] ?? 0) + r.count;
+    for (const [k, r] of Object.entries(unitsOn.areaRelations)) {
+      drawn[k] = r.count;
       titles[k] = r.label;
     }
   }
