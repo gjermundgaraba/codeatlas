@@ -157,8 +157,7 @@ function containerBlock(c: Container, inv: Inventory) {
 
 function starterSystem(atlas: Atlas, inv: Inventory) {
   return `// Hand-owned part of the architecture model. Written once by \`atlas analyze\` as a starter;
-// edit it freely. Containers come from atlas.json model.containers and, with the components
-// and their edges, are generated into components.generated.c4; extend system.<container> to add to one.
+// edit it freely.
 //
 // RULES (checked by \`atlas check\`):
 // - Every element and relationship carries metadata { source '...'; evidence '...' }.
