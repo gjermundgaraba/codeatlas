@@ -68,18 +68,25 @@ test("a model view with more relations than twice its elements fails check", () 
   fs.rmSync(path.join(f.dir, "content/model/crowd.c4"));
 });
 
-test("the guide needs at least three diagrams, and a model: embed must name a view", () => {
-  f.write("content/views/guide-order.json", diagram([{ from: "api", to: "store", label: "calls", evidence: "packages/api/src/server.ts#L5" }]));
+test("the guide needs at least three diagrams, a walkthrough is drawn as one, and an embed must name what exists", () => {
+  const step = (id, p, a, b, expect) => ({ id, label: `step ${id}`, text: "Handles the order.", path: p, lines: [[a, b]], expect: [expect] });
+  f.write("content/walkthroughs/order.json", JSON.stringify({ label: "Order", title: "An order is parsed, then stored", steps: [step("parse", "packages/api/src/server.ts", 3, 6, "saveOrder(order)"), step("keep", "packages/store/src/db.ts", 1, 1, "export const db"), step("reply", "packages/api/src/server.ts", 5, 5, "return saveOrder")] }));
   const guide = "content/pages/guide.md";
-  const intro = "# Guide\n\nThe API hands each order to the store and returns its id. ⟦packages/api/src/server.ts#L3-L6⟧\n\n![Order flow](view:guide-order)\n";
+  const intro = "# Guide\n\nThe API hands each order to the store and returns its id. ⟦packages/api/src/server.ts#L3-L6⟧\n\n![Order flow](walkthrough:order)\n";
   f.write(guide, `${intro}\n![System context](model:context)\n\n![Containers](model:containers)\n`);
-  const ok = f.atlas("check");
+  const ok = f.atlas("build");
   assert.equal(ok.code, 0, ok.out);
+  const drawn = JSON.parse(f.read("build/site/guide.html").match(/<figure class="diagram">.*?<script type="application\/json">(.*?)<\/script>/s)[1]);
+  assert.equal(drawn.kind, "sequence");
+  assert.deepEqual(drawn.edges.map((e) => e.label), ["step parse", "step keep", "step reply"]);
+  assert.equal(drawn.nodes.length, 2, "the two steps run in two components, so the diagram has two lanes");
 
-  f.write(guide, `${intro}\n![Lost](model:nosuch)\n`);
+  f.write(guide, `${intro.replace("![Order flow](walkthrough:order)", "")}\n![Lost](model:nosuch)\n\n![Gone](walkthrough:nosuch)\n`);
   const r = f.atlas("check");
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /guide: 2 diagrams; embed at least 3/);
   assert.match(r.out, /guide: model:nosuch is not a view in content\/model/);
+  assert.match(r.out, /walkthrough:nosuch has no content\/walkthroughs\/nosuch\.json/);
   fs.rmSync(path.join(f.dir, guide));
+  fs.rmSync(path.join(f.dir, "content/walkthroughs/order.json"));
 });

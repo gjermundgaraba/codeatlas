@@ -1,6 +1,6 @@
 # Walkthrough brief: one flow, step by step
 
-You are tracing one flow through the repository at {{TARGET}} and writing it as `{{ATLAS}}/content/walkthroughs/<id>.json`. The site renders it as a numbered path the reader clicks through, each step showing the real code, with side branches for what can go differently and a short quiz at the end. The reader is {{READER}}; they should come out able to debug this flow.
+You are tracing one flow through the repository at {{TARGET}} and writing it as `{{ATLAS}}/content/walkthroughs/<id>.json`. The site renders it as a numbered path the reader clicks through, each step showing the real code, with side branches for what can go differently and a short quiz at the end. The guide and the home page also draw it as a sequence diagram: one lane per model component its main steps' files belong to, one arrow per main step labelled with the step's `label` and opening its first line range, dashed where a step has a `boundary`. It is the only drawing of the flow in the atlas, so keep each `label` short enough to read on an arrow. The reader is {{READER}}; they should come out able to debug this flow.
 
 Work read-only on the target. Write only your walkthrough file. The flow's id, trigger, end point and entry file are given at the end of this brief or in `{{ATLAS}}/work/plan.md`.
 
