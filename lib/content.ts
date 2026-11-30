@@ -13,7 +13,10 @@ export interface Claim {
   audit?: { verdict: string; note?: string; by: string; fixed?: boolean };
 }
 
-const GROUP_OF_KIND: Record<string, string> = { overview: "Start", guide: "Guide", wiki: "Wiki", flow: "Flows", decision: "Decisions", eval: "Evaluation", agents: "For agents", note: "Notes" };
+export const NAV_GROUPS: readonly { group: string; kind?: string }[] = [
+  { group: "Start", kind: "overview" }, { group: "Changes" }, { group: "Guide", kind: "guide" }, { group: "Flows" }, { group: "Architecture" },
+  { group: "Wiki", kind: "wiki" }, { group: "For agents", kind: "agents" }, { group: "Evaluation", kind: "eval" }, { group: "Notes", kind: "note" },
+];
 
 type PageMeta = Record<string, any>;
 export type Page = ReturnType<typeof parsePage>;
@@ -44,8 +47,8 @@ export function parsePage(rel: string, raw: string) {
     bodyOffset = fm[0].split("\n").length - 1;
   }
   const h1 = body.match(/^#\s+(.+)$/m)?.[1];
-  const kind: string = Object.hasOwn(GROUP_OF_KIND, meta.kind) ? meta.kind : slug.startsWith("wiki/") ? "wiki" : "guide";
-  return { slug, meta, body, bodyOffset, kind, title: meta.title ?? h1 ?? slug, group: meta.group ?? GROUP_OF_KIND[kind], order: meta.order ?? 100 };
+  const nav = NAV_GROUPS.find((g) => g.kind && g.kind === meta.kind) ?? NAV_GROUPS.find((g) => g.kind === (slug.startsWith("wiki/") ? "wiki" : "guide"))!;
+  return { slug, meta, body, bodyOffset, kind: nav.kind!, title: meta.title ?? h1 ?? slug, group: meta.group ?? nav.group, order: meta.order ?? 100 };
 }
 
 export const CHARTS = ["hotspots", "coupling", "clusters", "modules"] as const;
