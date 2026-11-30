@@ -73,8 +73,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     for (const ta of (call?.typeArguments ?? []).flatMap(parts)) {
       if (ts.isTypeLiteralNode(ta)) members.push(...ta.members);
       if (!ts.isTypeReferenceNode(ta)) continue;
-      let t = sym(ts.isQualifiedName(ta.typeName) ? ta.typeName.right : ta.typeName);
-      t = aliased(t);
+      const t = aliased(sym(ts.isQualifiedName(ta.typeName) ? ta.typeName.right : ta.typeName));
       const d = t?.declarations?.find((x): x is ts.InterfaceDeclaration | ts.TypeAliasDeclaration => ts.isInterfaceDeclaration(x) || ts.isTypeAliasDeclaration(x));
       if (d && ctx.fileSet.has(rel(d.getSourceFile().fileName))) members.push(...(ts.isInterfaceDeclaration(d) ? d.members : ts.isTypeLiteralNode(d.type) ? d.type.members : []));
     }
@@ -85,8 +84,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     if (isTest(f)) continue;
     const find = (n: ts.Node) => {
       if (ts.isCallExpression(n) && /^Layer\.(effect|scoped|sync)$/.test(calleeText(n)) && n.arguments[1] && ts.isIdentifier(n.arguments[1])) {
-        let s = sym(n.arguments[1]);
-        s = aliased(s);
+        const s = aliased(sym(n.arguments[1]));
         const d = s?.valueDeclaration;
         const svc = serviceOf(n.arguments[0]);
         if (svc && d && ts.isVariableDeclaration(d) && d.initializer) madeBy.set(unwrap(d.initializer), svc);
@@ -121,8 +119,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     if (!libraryCall(call)) return null;
     for (const a of call.arguments ?? []) {
       const x = rootOf(a);
-      let s = x && ts.isIdentifier(x) ? sym(x) : undefined;
-      s = aliased(s);
+      const s = x && ts.isIdentifier(x) ? aliased(sym(x)) : undefined;
       const d = s?.valueDeclaration;
       const t = d && ts.isVariableDeclaration(d) && libraryCall(unwrap(d.initializer)) ? declOfNode.get(d) ?? declOfNode.get(d.parent.parent) : undefined;
       if (t && !layerIds.has(t)) return { kind: "contract", id: `${CONTRACT_DISPATCH_PREFIX}${t}` };
@@ -175,8 +172,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
   const objectMembers: { obj: ts.ObjectLiteralExpression; member: string; scope: string }[] = [];
   const ifaceKey = (d: ts.InterfaceDeclaration | ts.TypeAliasDeclaration) => { const f = rel(d.getSourceFile().fileName); return ctx.fileSet.has(f) && d.name ? `${f}#${d.name.text}` : null; };
   const ifaceOfObject = (obj: ts.Expression) => {
-    let t: ts.Type | undefined;
-    try { t = checker.getContextualType(obj); } catch { return null; }
+    const t = checker.getContextualType(obj);
     const s = t?.aliasSymbol ?? t?.getSymbol?.();
     const d = s?.declarations?.find((x): x is ts.InterfaceDeclaration | ts.TypeAliasDeclaration => ts.isInterfaceDeclaration(x) || ts.isTypeAliasDeclaration(x));
     return d ? ifaceKey(d) : paramIface(obj);
@@ -213,8 +209,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
   };
   const parameterType = (call: ts.CallExpression, i: number) => {
     const callee = unwrap(call.expression);
-    let s = sym(ts.isPropertyAccessExpression(callee) ? callee.name : callee);
-    s = aliased(s);
+    const s = aliased(sym(ts.isPropertyAccessExpression(callee) ? callee.name : callee));
     const r = !s?.declarations?.length && ts.isPropertyAccessExpression(callee) ? unwrap(callee.expression) : null;
     const b = r && ts.isIdentifier(r) ? bindingOf(r) : null;
     const d = b?.kind === "service" ? serviceMembers.get(b.service)?.find((m) => nameOf(m.name) === callee.name.text) : s?.declarations?.[0];
@@ -226,8 +221,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     if (!ts.isCallExpression(p)) return null;
     const type = parameterType(p, p.arguments.indexOf(obj));
     if (!type || !ts.isTypeReferenceNode(type)) return null;
-    let ts2 = sym(ts.isQualifiedName(type.typeName) ? type.typeName.right : type.typeName);
-    ts2 = aliased(ts2);
+    const ts2 = aliased(sym(ts.isQualifiedName(type.typeName) ? type.typeName.right : type.typeName));
     const d = ts2?.declarations?.find((x): x is ts.InterfaceDeclaration | ts.TypeAliasDeclaration => ts.isInterfaceDeclaration(x) || ts.isTypeAliasDeclaration(x));
     return d ? ifaceKey(d) : null;
   };
@@ -265,8 +259,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
       } else if (ts.isShorthandPropertyAssignment(n) && parent) {
         const owner = implOf(n.parent);
         const svc = owner?.kind === "service" ? owner.id : null;
-        let t = null;
-        if (svc) { try { t = checker.getShorthandAssignmentValueSymbol(n)?.valueDeclaration; } catch {} }
+        const t = svc ? checker.getShorthandAssignmentValueSymbol(n)?.valueDeclaration : undefined;
         if (t) ((impls[svc!] ??= {})[n.name.text] ??= []).push({ node: t });
       } else if (!parent && declOfNode.has(n) && !ts.isVariableStatement(n)) here = addScope(n, declOfNode.get(n)!.split("#")[1], null);
       ts.forEachChild(n, (c: ts.Node) => visit(c, here));
@@ -346,8 +339,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
   const returnedBinding = (call: any): Binding | null => {
     if (!call || !ts.isCallExpression(call) || returnDepth > 3) return null;
     const c = unwrap(call.expression);
-    let t = sym(ts.isPropertyAccessExpression(c) ? c.name : c);
-    t = aliased(t);
+    const t = aliased(sym(ts.isPropertyAccessExpression(c) ? c.name : c));
     let fn: any = t?.valueDeclaration;
     if (!fn || !ctx.fileSet.has(rel(fn.getSourceFile().fileName))) return null;
     if (ts.isVariableDeclaration(fn)) { let f: ts.Node | null = null; const find = (n: ts.Node) => { if (!f && isFn(n)) f = n; else if (!f) ts.forEachChild(n, find); }; if (fn.initializer) find(fn.initializer); fn = f; }
@@ -397,9 +389,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     return sid && !layerIds.has(sid) && !services.has(sid) ? sid : null;
   };
   const declTarget = (id: ts.Node): string | null => {
-    const s = sym(id);
-    let t = s;
-    t = aliased(t);
+    const t = aliased(sym(id));
     const d = t?.valueDeclaration ?? t?.declarations?.[0];
     if (!d) return null;
     return scopeOfNode.get(d) ?? (ts.isVariableDeclaration(d) && ts.isVariableDeclarationList(d.parent) ? scopeOfNode.get(d.parent.parent) : undefined) ?? null;

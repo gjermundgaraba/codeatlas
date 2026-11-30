@@ -41,12 +41,14 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const pages = yield* loadPages(atlas);
   const views = new Set((yield* listFiles(atlas.content("views"))).map((f) => path.basename(f)));
   const slugs = new Set(pages.map((p) => p.slug));
-  const proseClaims = (slug: string, file: string, text: string, offset: number, onLine: (line: string, at: string) => void = () => {}) => Effect.gen(function* () {
+  const proseClaims = (slug: string, file: string, text: string, offset: number) => Effect.gen(function* () {
     let n = 0;
     for (const [li, { line, prose }] of markdownLines(text).entries()) {
       if (!prose) continue;
       const at = `${file}:${li + 1 + offset}`;
-      onLine(line, at);
+      if (/\bUNVERIFIED:/.test(line)) unverified++;
+      for (const m of line.matchAll(/!\[[^\]]*\]\(view:([^)\s]+)\)/g)) if (![".json", ".html"].some((x) => views.has(m[1] + x))) problems.push(`${at}: view:${m[1]} has no content/views/${m[1]}.json or .html`);
+      for (const m of line.matchAll(/\[\[([a-z0-9][a-z0-9/-]*)\]\]/g)) if (!slugs.has(m[1])) problems.push(`${at}: dangling [[${m[1]}]]`);
       for (const g of citationGroups(line)) {
         const evidence = yield* citations(g.items, at);
         claims.push({ id: `${slug}#${++n}`, key: hash16(slug + "\n" + g.claim), kind: "page", page: slug, line: li + 1 + offset, claim: g.claim, evidence });
@@ -55,11 +57,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     return n;
   });
   for (const page of pages) {
-    const n = yield* proseClaims(page.slug, page.slug, page.body, page.bodyOffset, (line, at) => {
-      if (/\bUNVERIFIED:/.test(line)) unverified++;
-      for (const m of line.matchAll(/!\[[^\]]*\]\(view:([^)\s]+)\)/g)) if (![".json", ".html"].some((x) => views.has(m[1] + x))) problems.push(`${at}: view:${m[1]} has no content/views/${m[1]}.json or .html`);
-      for (const m of line.matchAll(/\[\[([a-z0-9][a-z0-9/-]*)\]\]/g)) if (!slugs.has(m[1])) problems.push(`${at}: dangling [[${m[1]}]]`);
-    });
+    const n = yield* proseClaims(page.slug, page.slug, page.body, page.bodyOffset);
     if (page.slug === "guide") {
       const pictures = (page.body.match(/!\[[^\]]*\]\((?:view|model):/g) ?? []).length;
       if (pictures < 3) problems.push(`guide: ${pictures} diagrams; embed at least 3 (view: or model:)`);

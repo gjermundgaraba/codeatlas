@@ -52,7 +52,7 @@ function renderChange(atlas: Atlas, r: Change, story: Story | null, hunks: Map<s
   const comp = new Map<string, (typeof r.components)[number]>(r.components.map((c) => [c.id, c]));
   const nodes = shown.map((id) => { const c = comp.get(id); return { id, label: short(id), sub: c ? `${c.change === "edited" ? "" : c.change + " · "}+${c.added} −${c.removed}, ${n(c.files, "file")}` : "unchanged", highlight: !!c }; });
   const title = r.edgesAdded.length || r.edgesRemoved.length
-    ? `This change ${[r.edgesAdded.length && `adds ${r.edgesAdded.length} ${r.edgesAdded.length === 1 ? "dependency" : "dependencies"}`, r.edgesRemoved.length && `removes ${r.edgesRemoved.length}`].filter(Boolean).join(" and ")} between components, across ${n(r.components.length, "component")}`
+    ? `This change ${[r.edgesAdded.length && `adds ${n(r.edgesAdded.length, "dependency", "dependencies")}`, r.edgesRemoved.length && `removes ${r.edgesRemoved.length}`].filter(Boolean).join(" and ")} between components, across ${n(r.components.length, "component")}`
     : `This change stays inside the existing dependencies of ${n(r.components.length, "component")}`;
   const diagram = nodes.length && edges.length
     ? `<figure class="diagram"><p class="dg-title">${esc(title)}</p><script type="application/json">${JSON.stringify({ title, kind: "flow", nodes, edges: edges.slice(0, budget) }).replace(/</g, "\\u003c")}</script><figcaption class="ui-caption">Blue boxes changed; gray boxes are unchanged components on a dependency the change adds or removes. Blue arrows are dependencies the change adds, dashed arrows ones it removes. Select an arrow for the import behind it.</figcaption></figure>`

@@ -172,7 +172,7 @@ const flowCmd = Command.make("flow", {
   depth: opt(Flag.Int("depth").pipe(Flag.withDescription("call depth to trace (default 16)"))),
   noCross: bool("no-cross").pipe(Flag.withDescription("cross no queue tables")),
   id: opt(Flag.String("id")), tree: bool("tree").pipe(Flag.withDescription("print every traced hop")), json: bool("json"),
-  out: opt(Flag.String("out")), force: bool("force").pipe(Flag.withDescription("replace an existing skeleton")),
+  out: opt(Flag.String("out")),
 }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const r = yield* flow(atlas, c.entry, c);
     if (c.json) { process.stdout.write(JSON.stringify(r.walkthrough, null, 1) + "\n"); return; }

@@ -182,7 +182,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
   };
   const children: Record<string, string[]> = {};
   for (const c of Object.values(comps)) {
-    const decls = [...c.decls].filter((d) => graph.decls[d]);
+    const decls = [...c.decls];
     const fl = [...new Set(decls.map((d) => graph.decls[d].file))].sort();
     const loc = decls.reduce((a, d) => a + graph.decls[d].end - graph.decls[d].start + 1, 0);
     const named = c.kind === "service" ? [...c.services.map((s) => s.id), ...c.providers] : [...new Set(c.entries.map((e) => e.unit))];

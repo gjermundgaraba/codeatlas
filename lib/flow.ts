@@ -1,6 +1,6 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { exists, loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
+import { loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
 import { AtlasError, fail } from "./util.ts";
 import type { CallEntry, Calls, Cond, Files, Scope, Site, Units } from "./facts.ts";
 import { FUNCTION_PARAMETER_MEMBER } from "./facts.ts";
@@ -494,9 +494,8 @@ function render(segments: TraceNode[], start: Start, boundaries: { step: string;
   return out.join("\n");
 }
 
-export const writeFlow = (atlas: Atlas, r: Flow, opts: { out?: string; force?: boolean }) => Effect.gen(function* () {
+export const writeFlow = (atlas: Atlas, r: Flow, opts: { out?: string }) => Effect.gen(function* () {
   const out = path.resolve(opts.out ?? atlas.content("..", "work", "flows", `${r.id}.json`));
-  if ((yield* exists(out)) && !opts.force) return yield* new AtlasError({ message: `${out} exists; pass --force to replace it` });
   yield* writeJSON(out, r.walkthrough);
   return out;
 });
