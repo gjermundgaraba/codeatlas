@@ -61,7 +61,7 @@ function renderChange(atlas: Atlas, r: Change, story: Story | null, hunks: Map<s
 
   const bc = Object.entries(r.blast.components).sort((a, b) => b[1] - a[1]).slice(0, 12);
   const blast = `<h2>Who it can break</h2><p>${n(r.blast.files, "other file")} in ${n(Object.keys(r.blast.components).length, "component")} reach the changed code${r.blast.entries.length ? `, from ${n(r.blast.entries.length, "entry point")}` : ""}.</p>
-${bc.length ? bars(bc.map(([label, value]) => ({ label, value })), { fmt: (v) => n(v, "file") }) : ""}
+${bc.length ? bars(bc.map(([label, value]) => ({ label, value })), (v) => n(v, "file")) : ""}
 ${r.blast.entries.length ? `<ul class="entries">${r.blast.entries.slice(0, 15).map((e) => `<li><span class="ui-chip">${esc(e.kind)}</span> ${esc(e.label)} ${cite("head", e.file, e.line)}</li>`).join("")}</ul>` : ""}`;
 
   const k = r.risks, risk: [string, string, boolean?][] = [];

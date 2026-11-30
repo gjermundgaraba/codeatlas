@@ -9,13 +9,13 @@ import type { Reflexion } from "./reflexion.ts";
 import type { Change } from "./diff.ts";
 import { linker, type Modules, type WalkthroughSpec } from "./facts.ts";
 import type { RulesResult } from "./rules.ts";
-import { EMBED_RE, VERDICTS, citationGroups, loadDiagrams, markdownLines, loadPages, pageEmbeds, type Claim, type Evidence } from "./content.ts";
+import { EMBED_RE, VERDICTS, citationGroups, loadDiagrams, markdownLines, loadPages, pageEmbeds, type Claim, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
 import { invariantsPage } from "./rules-site.ts";
 import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
 import { CHANGE_CSS, changePage } from "./diff-site.ts";
 import { siteScript } from "./site-script.ts";
-import { bars, chip, commitChip, figure, island, type Cite } from "./html.ts";
+import { bars, chip, commitChip, figure, island, type CiteChip } from "./html.ts";
 
 const MAX_LINES = 160;
 
@@ -28,12 +28,6 @@ interface WtSpec {
 interface EvalSpec { title?: string; columns?: string[]; rows?: (unknown[] | Record<string, unknown>)[]; notes?: string }
 interface ChartFacts { hot: any[]; coup: any[]; clusters: any; modules: Modules; gs: { months: number; commits: number } | null }
 interface ModelView { id: string; title: string; description: string; width: number | undefined }
-interface Ref { path: string; start: number; end: number }
-interface RefDiagram {
-  title: string; kind: "flow" | "sequence"; caption?: string;
-  nodes: { id: string; label: string; sub?: string; highlight?: boolean; ref?: Ref }[];
-  edges: { from: string; to: string; label: string; highlight?: boolean; dashed?: boolean; ref?: Ref }[];
-}
 interface NavItem { group: string; href: string; title: string; order: number }
 
 export const buildSite = (atlas: Atlas, { model = true } = {}) =>
@@ -75,7 +69,7 @@ const loadSite = (atlas: Atlas, out: string, model: boolean) =>
       pages: yield* loadPages(atlas),
       walkthroughs: (yield* texts(atlas.content("walkthroughs"), ".json")).map((w) => ({ id: path.posix.basename(w.rel, ".json"), spec: JSON.parse(w.text) as WtSpec })),
       views: yield* texts(atlas.content("views"), ".html"),
-      diagrams: new Map((yield* loadDiagrams(atlas)).filter((d) => d.spec).map((d) => [d.name, d])),
+      diagrams: new Map((yield* loadDiagrams(atlas)).flatMap((d) => (d.spec ? [[d.name, d.spec] as const] : []))),
       evals: Object.fromEntries((yield* texts(atlas.content("evals"), ".json")).map((e) => [path.posix.basename(e.rel, ".json"), JSON.parse(e.text) as EvalSpec])),
       agentFiles: new Map((yield* texts(atlas.content("agent-files"))).map((a) => [a.rel, a.text])),
       facts: { hot: yield* readJSON(atlas.facts("hotspots.json"), []), coup: yield* readJSON(atlas.facts("coupling.json"), []), clusters: yield* readJSON(atlas.facts("clusters.json"), null), modules: yield* readJSON(atlas.facts("modules.json"), {}), gs: yield* readJSON(atlas.facts("git-summary.json"), null) } as ChartFacts,
@@ -149,7 +143,7 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script>${body.includes("<
     if (claimText && ev[k].claims.length < 3 && !ev[k].claims.includes(claimText)) ev[k].claims.push(claimText);
     return k;
   };
-  const cite: Cite = (ev, { path: p, start, end, sha256 }, claimText) => {
+  const cite: CiteChip = (ev, { path: p, start, end, sha256 }, claimText) => {
     const k = evidencePayload(ev, p, start, end, claimText);
     if (sha256) ev[k].sha = sha256;
     return chip(k, ev[k].gh, p, start, end);
@@ -166,7 +160,7 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script>${body.includes("<
 
   const embed = (kind: string, arg: string, caption: string, rel: string, ev: CitedMap) => {
     const up = upOf(rel);
-    if (kind === "view" && diagrams.has(arg)) return diagramFigure(diagrams.get(arg)!.spec, caption, ev);
+    if (kind === "view" && diagrams.has(arg)) return diagramFigure(diagrams.get(arg)!, caption, ev);
     if (kind === "view") return `<iframe class="view" src="${up}views/${esc(arg)}.html" title="${esc(caption || arg)}" loading="lazy"></iframe>${caption ? `<p class="ui-caption">${esc(caption)}</p>` : ""}`;
     if (kind === "walkthrough") return walkthroughFigure(arg, caption, up, ev);
     if (kind === "model") return modelFigure(arg, caption, up);
@@ -185,10 +179,10 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script>${body.includes("<
     const nodes = [...new Set(edges.flatMap((e) => [e.from, e.to]))].map((id) => ({ id, label: id }));
     return diagramFigure({ title: w.spec.title, kind: "sequence", nodes, edges }, caption || w.spec.label || id, ev, ` <a href="${up}walkthroughs/${esc(id)}.html">Step through the code</a>`);
   };
-  const diagramFigure = (d: RefDiagram, caption: string, ev: CitedMap, more = "") => {
-    const k = (ref: Ref | undefined, label: string) => (ref ? evidencePayload(ev, ref.path, ref.start, ref.end, label) : undefined);
-    const data = { title: d.title, kind: d.kind, nodes: d.nodes.map((n) => ({ id: n.id, label: n.label, sub: n.sub, highlight: !!n.highlight, k: k(n.ref, n.label) })), edges: d.edges.map((e) => ({ from: e.from, to: e.to, label: e.label, highlight: !!e.highlight, dashed: !!e.dashed, k: k(e.ref, e.label) })) };
-    return figure(data, `${esc(String(caption || d.caption || "").replace(/([^.])$/, "$1."))}${caption || d.caption ? " " : ""}Select an arrow or box for the code behind it.${more}`);
+  const diagramFigure = (d: ParsedDiagram, caption: string, ev: CitedMap, more = "") => {
+    const k = (ref: EvidenceRange | undefined, label: string) => (ref ? evidencePayload(ev, ref.path, ref.start, ref.end, label) : undefined);
+    const data = { title: d.title, kind: d.kind, nodes: d.nodes.map((n) => ({ id: n.id, label: n.label, sub: n.sub, highlight: n.highlight, k: k(n.ref, n.label) })), edges: d.edges.map((e) => ({ from: e.from, to: e.to, label: e.label, highlight: e.highlight, dashed: e.dashed, k: k(e.ref, e.label) })) };
+    return figure(data, `${esc((caption || d.caption || "").replace(/([^.])$/, "$1."))}${caption || d.caption ? " " : ""}Select an arrow or box for the code behind it.${more}`);
   };
   const agentDiff = (rel: string) => {
     const draft = drafts.get(rel);
@@ -359,15 +353,15 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
 
 function chart(kind: string, f: ChartFacts, caption?: string) {
   const cap = (t: string) => `<p class="ui-caption">${esc(caption || t)}</p>`;
-  if (kind === "hotspots") return bars(f.hot.slice(0, 15).map((h) => ({ label: h.entity, value: h.revisions, ctx: h.with_test > h.revisions / 2 })), { fmt: (v) => `${v} revisions` }) + cap(`Revisions per file over ${f.gs?.months ?? "?"} months (${f.gs?.commits ?? "?"} commits). Gray: more than half of those changes came with the file's tests.`);
-  if (kind === "coupling") return bars(f.coup.slice(0, 15).map((c) => ({ label: `${c.entity.split("/").slice(-2).join("/")} ↔ ${c.coupled.split("/").slice(-2).join("/")}`, value: c.degree, ctx: c.imports })), { fmt: (v) => `${v}%` }) + cap(`Share of commits that change both files. Blue: no import between them (hidden coupling); gray: they import each other.`);
+  if (kind === "hotspots") return bars(f.hot.slice(0, 15).map((h) => ({ label: h.entity, value: h.revisions, ctx: h.with_test > h.revisions / 2 })), (v) => `${v} revisions`) + cap(`Revisions per file over ${f.gs?.months ?? "?"} months (${f.gs?.commits ?? "?"} commits). Gray: more than half of those changes came with the file's tests.`);
+  if (kind === "coupling") return bars(f.coup.slice(0, 15).map((c) => ({ label: `${c.entity.split("/").slice(-2).join("/")} ↔ ${c.coupled.split("/").slice(-2).join("/")}`, value: c.degree, ctx: c.imports })), (v) => `${v}%`) + cap(`Share of commits that change both files. Blue: no import between them (hidden coupling); gray: they import each other.`);
   if (kind === "clusters") {
     const c = f.clusters;
     if (!c?.imports || c.imports.skipped) return `<p class="ui-muted">No clusters (install uv to run the clustering step).</p>`;
     const split = c.imports.split_modules.slice(0, 12);
-    return `<p>Leiden clusters on the import graph agree with the module layout at ARI <b>${c.imports.ari_vs_modules}</b> (1 = identical). With co-change added: ARI ${c.combined?.ari_vs_modules ?? "n/a"}.</p>` + bars(split.map((s: { module: string; clusters: number }) => ({ label: s.module, value: s.clusters })), { fmt: (v) => `${v} clusters` }) + cap("Modules whose files fall into more than one import cluster: the layout and the dependencies disagree here.");
+    return `<p>Leiden clusters on the import graph agree with the module layout at ARI <b>${c.imports.ari_vs_modules}</b> (1 = identical). With co-change added: ARI ${c.combined?.ari_vs_modules ?? "n/a"}.</p>` + bars(split.map((s: { module: string; clusters: number }) => ({ label: s.module, value: s.clusters })), (v) => `${v} clusters`) + cap("Modules whose files fall into more than one import cluster: the layout and the dependencies disagree here.");
   }
-  if (kind === "modules") return bars(Object.entries(f.modules).filter(([, m]) => m.files).sort((a, b) => b[1].loc - a[1].loc).slice(0, 20).map(([k, m]) => ({ label: k, value: m.loc })), { fmt: (v) => `${v} lines` }) + cap("Non-test lines per module.");
+  if (kind === "modules") return bars(Object.entries(f.modules).filter(([, m]) => m.files).sort((a, b) => b[1].loc - a[1].loc).slice(0, 20).map(([k, m]) => ({ label: k, value: m.loc })), (v) => `${v} lines`) + cap("Non-test lines per module.");
   return `<p class="marker">unknown chart ${esc(kind)}</p>`;
 }
 

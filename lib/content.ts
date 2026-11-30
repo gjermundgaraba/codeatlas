@@ -81,14 +81,20 @@ function defaultGroup(kind: string): string | undefined {
   return ({ overview: "Start", guide: "Guide", wiki: "Wiki", flow: "Flows", decision: "Decisions", eval: "Evaluation", agents: "For agents", note: "Notes" } as Record<string, string>)[kind];
 }
 
-export interface DiagramRef { where: string; path: string; start: number; end: number; text: string }
+export interface EvidenceRange { path: string; start: number; end: number }
+export interface DiagramRef extends EvidenceRange { where: string; text: string }
+export interface ParsedDiagram {
+  title: string; kind: "flow" | "sequence"; caption?: string;
+  nodes: { id: string; label: string; sub?: string; highlight?: boolean; ref?: EvidenceRange }[];
+  edges: { from: string; to: string; label: string; highlight?: boolean; dashed?: boolean; ref?: EvidenceRange }[];
+}
 /** A checked diagram, content/views/<name>.json:
  *    { "title": "<the one-sentence point>", "kind": "flow" | "sequence", "caption": "...",
  *      "nodes": [{ "id", "label", "sub"?, "evidence"?: "path#La-Lb", "highlight"? }],
  *      "edges": [{ "from", "to", "label", "evidence": "path#La-Lb", "highlight"?, "dashed"? }] }
  *  Every edge needs a label and evidence; `atlas check` verifies each evidence range like a citation.
  *  Sequence edges are messages in order; flow nodes are laid out in layers along the edges. */
-export function parseDiagram(name: string, raw: string): { name: string; spec?: any; errors: string[]; refs: DiagramRef[] } {
+export function parseDiagram(name: string, raw: string): { name: string; spec?: ParsedDiagram; errors: string[]; refs: DiagramRef[] } {
   const errors: string[] = [];
   let d;
   try { d = JSON.parse(raw); } catch (e) { return { name, errors: [`invalid JSON ${(e as Error).message}`], refs: [] }; }

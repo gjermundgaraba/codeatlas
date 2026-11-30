@@ -1,12 +1,12 @@
 import { esc, type CitedMap } from "./util.ts";
-import { island, type Cite } from "./html.ts";
+import { island, type CiteChip } from "./html.ts";
 import type { Reflexion, ReflexionRow } from "./reflexion.ts";
 import { REFLEXION_CLASSES, type ReflexionLevel } from "./facts.ts";
 
 const EVIDENCE_SHOWN = 40;
 const KIND_LABEL: Record<string, string> = { import: "import", "type-import": "type import", ref: "reference", "type-ref": "type reference", service: "Effect service", "external-import": "package import", "external-service": "external service" };
 
-export function reflexionPage(r: Reflexion, cite: Cite) {
+export function reflexionPage(r: Reflexion, cite: CiteChip) {
   const ev: CitedMap = {};
   const short = (id: string) => id.replace(/^system\./, "");
   const evidenceItem = (i: ReflexionRow["items"][number]) => `<li>${cite(ev, { path: i.file, start: i.line, end: i.line }, i.detail)} <span class="rx-kind">${esc(KIND_LABEL[i.kind] ?? i.kind)}</span> ${esc(i.detail)}${i.target ? ` <span class="ui-muted">→ ${esc(i.target)}${i.targetLine ? `:${i.targetLine}` : ""}</span>` : ""}</li>`;

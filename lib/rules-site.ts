@@ -1,10 +1,10 @@
 import { esc, type CitedMap } from "./util.ts";
-import type { Cite } from "./html.ts";
+import type { CiteChip } from "./html.ts";
 import type { EvidenceRow, RuleResult, RulesResult, Violation } from "./rules.ts";
 
 const STATUS_BADGE: Record<string, string> = { holds: "confirmed", "holds with exceptions": "partial", violated: "wrong", invalid: "unsupported" };
 
-export function invariantsPage(result: RulesResult, { render, cite }: { render: (md: string) => { html: string; ev: CitedMap }; cite: Cite }) {
+export function invariantsPage(result: RulesResult, { render, cite }: { render: (md: string) => { html: string; ev: CitedMap }; cite: CiteChip }) {
   const byId = new Map(result.rules.map((r) => [r.id, r]));
   const badge = (r: RuleResult) => `<span class="badge ${STATUS_BADGE[r.status!]}">${esc(r.status)}</span>`;
   let fence: string | null = null, pending: string | null = null;
