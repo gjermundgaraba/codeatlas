@@ -15,6 +15,7 @@ import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
 import { changePage } from "./diff-site.ts";
 import { siteScript } from "./site-script.ts";
+import { READABLE_VIEW_SCALE } from "./view-scale.ts";
 import { bars, chip, commitChip, figure, island, type CiteChip } from "./html.ts";
 
 const MAX_LINES = 160;
@@ -75,7 +76,7 @@ const loadSite = (atlas: Atlas, out: string, model: boolean, audits: Audit[]) =>
       agentFiles: new Map((yield* texts(atlas.content("agent-files"))).map((a) => [a.rel, a.text])),
       facts: { hot: yield* readJSON(atlas.facts("hotspots.json"), []), coup: yield* readJSON(atlas.facts("coupling.json"), []), clusters: yield* readJSON(atlas.facts("clusters.json"), null), modules: yield* readJSON(atlas.facts("modules.json"), {}), gs: yield* readJSON(atlas.facts("git-summary.json"), null) } as ChartFacts,
       likec4Model,
-      viewerOk: yield* build(["build", src, "-o", path.join(out, "model"), "--base", "./", "--use-hash-history", "--title", `${atlas.config.name} architecture`], "likec4 build failed; the model page will list views without the viewer"),
+      viewerOk: yield* build(["build", src, "-o", path.join(out, "model"), "--base", "./", "--use-hash-history", "--customization", path.join(ROOT, "site/src/ModelViewer.ts"), "--title", `${atlas.config.name} architecture`], "likec4 build failed; the model page will list views without the viewer"),
       inlineOk: yield* build(["gen", "webcomponent", src, "-o", path.join(out, "assets", "likec4-views.js")], "likec4 gen webcomponent failed; model views render as links"),
       rules: (yield* readJSON(atlas.build("rules.json"), null)) as RulesResult | null,
       changes: yield* Effect.forEach(changes, (c) => Effect.map(changePage(atlas, c), (page) => ({ ...c, page }))),
@@ -101,7 +102,7 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, audits, r
     const v = modelViews.find((v) => v.id === id);
     const open = viewerOk ? ` <a href="${up}${viewerHref(id)}">Open in the viewer</a>` : "";
     if (!inlineOk) return `<div class="cards"><a class="card" href="${up}${viewerHref(id)}"><span class="t">${esc(caption || v?.title || id)}</span><span class="s">${esc(v?.description || "Open in the interactive model viewer")}</span></a></div>`;
-    return `<figure class="model-view"${v?.width ? ` style="--w:${Math.ceil(v.width)}px"` : ""}><likec4-view view-id="${esc(id)}" browser="true"></likec4-view><figcaption class="ui-caption">${esc(caption || v?.title || id)}.${open}</figcaption></figure>`;
+    return `<figure class="model-view"${v?.width ? ` style="--w:${Math.ceil(v.width)}px;--min-w:${Math.ceil(v.width * READABLE_VIEW_SCALE)}px"` : ""}><likec4-view view-id="${esc(id)}" browser="true"></likec4-view><figcaption class="ui-caption">${esc(caption || v?.title || id)}.${open}</figcaption></figure>`;
   };
 
   const nav: NavItem[] = [];

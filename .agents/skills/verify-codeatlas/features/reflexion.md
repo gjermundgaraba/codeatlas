@@ -10,7 +10,7 @@
 - `reflexion-bound` checks a relation into an element bound by `reflexion.bind` or `model.externals`, and lists one from it as not checkable, since code never depends out of a bound element.
 - `reflexion-unit` attributes each dependency to the unit that owns its declaration (`facts/unit-map.json`), so a relation declared on a unit is met only by that unit's own code; the unit level lists only those relations, and undeclared dependencies show one level up.
 - `reflexion-converge` turns a divergence into a convergence once the model declares the relation, and the component arrows under it with it.
-- `site-reflexion` shows the Declared vs actual page with a diagram per level and a filterable table whose rows open from their arrows.
+- `site-reflexion` shows the Declared vs actual page with a diagram per level and a filterable table whose rows open from their arrows; arrows into one element arrive at least 60° apart, so their heads never overlap.
 
 ## How to get to it (user POV)
 

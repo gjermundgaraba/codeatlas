@@ -107,6 +107,15 @@ test("a model view with more relations than twice its elements fails check", () 
   fs.rmSync(path.join(f.dir, "content/model/crowd.c4"));
 });
 
+test("a scoped model view that resolves a top-level element's name to a nested element fails check", () => {
+  const model = (view) => `model {\n  store = external 'App store' {\n    metadata {\n      evidence '⟦README.md#L1⟧'\n    }\n  }\n}\nviews {\n${view}\n}\n`;
+  f.write("content/model/scoped.c4", model("  view shop of system {\n    include store\n  }"));
+  assert.match(f.atlas("check").out, /model view shop: system\.store shares its name with the top-level store, and a view of system resolves a bare `store` to system\.store/);
+  f.write("content/model/scoped.c4", model("  view shop {\n    include system.store, store\n  }"));
+  assert.doesNotMatch(f.atlas("check").out, /model view shop/);
+  fs.rmSync(path.join(f.dir, "content/model/scoped.c4"));
+});
+
 test("model evidence that cites no lines, or lines that do not reach its target, fails check", () => {
   const item = (head, evidence) => `  ${head} {\n    metadata {\n      evidence '${evidence}'\n    }\n  }`;
   f.write("content/model/made-up.c4", `model {
