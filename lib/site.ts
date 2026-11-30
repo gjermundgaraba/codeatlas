@@ -335,7 +335,7 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
     const body = `<article class="prose" style="max-width:none">${home ? "" : `<h1>${esc(atlas.config.name)} atlas</h1>`}${intro ? `<div style="max-width:76ch">${intro}</div>` : ""}${pictures}<h2>Explore</h2><div class="cards">${sections.join("")}</div>${trust}</article>`;
     write("index.html", shell("index.html", "index.html", "Home", body, ev));
   }
-  return { files, shell, counts: { pages: pages.length, walkthroughs: walkthroughs.length, views: views.length, viewer: viewerOk, claims: claims.length } };
+  return { files, shell, counts: { pages: pages.length, walkthroughs: walkthroughs.length, views: views.length + diagrams.size, viewer: viewerOk, claims: claims.length } };
 }
 
 interface Bar { label: string; value: number; ctx?: boolean }
