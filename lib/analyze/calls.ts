@@ -73,12 +73,27 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
   const madeBy = new Map<ts.Node, string>();
   for (const [f, sf] of sources) {
     if (isTest(f)) continue;
+    const factories = (n: ts.Node): ts.Identifier[] => {
+      if (ts.isIdentifier(n)) return [n];
+      const out: ts.Identifier[] = [];
+      const walk = (x: ts.Node) => {
+        if (ts.isReturnStatement(x) && x.expression && ts.isYieldExpression(x.expression) && x.expression.asteriskToken && x.expression.expression) {
+          const y = unwrap(x.expression.expression);
+          const callee = ts.isCallExpression(y) ? unwrap(y.expression) : y;
+          if (ts.isIdentifier(callee)) out.push(callee);
+        }
+        ts.forEachChild(x, walk);
+      };
+      walk(n);
+      return out;
+    };
     const find = (n: ts.Node) => {
-      if (ts.isCallExpression(n) && /^Layer\.(effect|scoped|sync)$/.test(calleeText(n)) && n.arguments[1] && ts.isIdentifier(n.arguments[1])) {
-        const s = aliased(sym(n.arguments[1]));
-        const d = s?.valueDeclaration;
+      if (ts.isCallExpression(n) && /^Layer\.(effect|scoped|sync)$/.test(calleeText(n)) && n.arguments[1]) {
         const svc = serviceOf(n.arguments[0]);
-        if (svc && d && ts.isVariableDeclaration(d) && d.initializer) madeBy.set(unwrap(d.initializer), svc);
+        for (const id of svc ? factories(n.arguments[1]) : []) {
+          const d = aliased(sym(id))?.valueDeclaration;
+          if (d && ts.isVariableDeclaration(d) && d.initializer) madeBy.set(unwrap(d.initializer), svc!);
+        }
       }
       ts.forEachChild(n, find);
     };
