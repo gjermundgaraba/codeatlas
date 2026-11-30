@@ -285,7 +285,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
       } else if (ts.isShorthandPropertyAssignment(n) && parent && implOf(n.parent)?.kind === "service") {
         const t = checker.getShorthandAssignmentValueSymbol(n)?.valueDeclaration;
         if (t) { valueScope(t, parent); byMember(memberImpls, implOf(n.parent)!.id, n.name.text).push({ node: t }); }
-      } else if ((ts.isShorthandPropertyAssignment(n) || (ts.isPropertyAssignment(n) && (ts.isIdentifier(unwrap(n.initializer)) || ts.isPropertyAccessExpression(unwrap(n.initializer))))) && ts.isObjectLiteralExpression(n.parent) && nameOf(n.name) && parent && !implOf(n.parent)) {
+      } else if ((ts.isShorthandPropertyAssignment(n) || ts.isPropertyAssignment(n)) && ts.isObjectLiteralExpression(n.parent) && nameOf(n.name) && parent) {
         objectMembers.push({ obj: n.parent, prop: n });
       } else if (parent && isFn(n) && (ts.isCallExpression(outer(n)) || ts.isNewExpression(outer(n)))) {
         const call: ts.CallExpression | ts.NewExpression = outer(n), callee = unwrap(call.expression);
@@ -462,7 +462,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
   };
 
   for (const { obj, prop } of objectMembers) {
-    const scope = memberValue(prop), i = typeof scope === "string" && ifaceOfObject(obj);
+    const scope = memberValue(prop), i = typeof scope === "string" && (implOf(obj)?.id ?? ifaceOfObject(obj));
     if (i) byMember(ifaceImpls, i, nameOf(prop.name)!).push(scope);
   }
   const routeOf = (verb: string, url: ts.Node | undefined) => {
