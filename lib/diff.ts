@@ -4,7 +4,7 @@ import { loadFacts, exec, exists, gitIn, makeDirectory, makeTempDirectory, readJ
 import type { Claim } from "./content.ts";
 import { analyzeGraph } from "./analyze/graph.ts";
 import { gitSignals } from "./analyze/git-signals.ts";
-import { componentKey, containerId, fileOwners } from "./analyze/model.ts";
+import { writeOwners } from "./analyze/model.ts";
 import { cycles, layerOrder, lift } from "./digraph.ts";
 import { EDGES, depEdges, follows, importGraph } from "./edges.ts";
 import { parseRules, ruleFacts, runRules, type EvidenceRow } from "./rules.ts";
@@ -36,9 +36,7 @@ const snapshot = (atlas: Atlas, rev: string, dir: string) => Effect.gen(function
   yield* makeDirectory(factsDir);
   const a: Atlas = { ...atlas, target: repo, git: gitIn(repo), facts: (...p: string[]) => path.join(factsDir, ...p), build: (...p: string[]) => path.join(dir, "build", ...p) };
   const { files } = yield* analyzeGraph(a);
-  const owner = fileOwners(atlas.config.model ?? {}, files).owner;
-  for (const [f, r] of Object.entries(files)) owner[f] ??= componentKey(containerId(r.package), r.module);
-  yield* writeJSON(a.facts("model-map.json"), owner);
+  yield* writeOwners(a, files);
   const facts = yield* loadFacts(a);
   return { a, rev, ...facts, rules: ruleFacts(facts) };
 });
@@ -85,7 +83,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
     for (const e of S.fileEdges) {
       if (S.files[e.from]?.test) continue;
       const a = S.owner[e.from], b = S.owner[e.to];
-      if (a === b) continue;
+      if (!a || !b || a === b) continue;
       const k = `${a} -> ${b}`;
       (m.get(k) ?? m.set(k, { from: a, to: b, edges: [] }).get(k)!).edges.push(e);
     }
@@ -97,7 +95,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const edgesAdded = [...eH].filter(([k]) => !eB.has(k)).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(e.edges) }));
   const edgesRemoved = [...eB].filter(([k]) => !eH.has(k)).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(e.edges) }));
   const compOfFile = new Map<ChangedFile, string>();
-  for (const f of files) if (H.files[f.path] || B.files[oldPath(f)]) compOfFile.set(f, H.files[f.path] ? H.owner[f.path] : B.owner[oldPath(f)]);
+  for (const f of files) { const c = H.files[f.path] ? H.owner[f.path] : B.owner[oldPath(f)]; if (c) compOfFile.set(f, c); }
   const comps = new Map<string, CompChange>();
   for (const [f, c] of compOfFile) {
     const x = comps.get(c) ?? { id: c, files: 0, added: 0, removed: 0, change: "edited" };
@@ -121,7 +119,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
     ? H.entries.filter((e) => reachedFiles.includes(e.file) || seen.has(e.unit)).map((e) => ({ kind: e.kind, label: e.label, file: e.file, line: e.line }))
     : reachedFiles.filter((f) => !H.files[f].inbound).map((f) => ({ kind: "file", label: f, file: f, line: 1 }));
   const blastComps: Record<string, number> = {};
-  for (const f of reachedFiles) if (!byPath.has(f)) blastComps[H.owner[f]] = (blastComps[H.owner[f]] ?? 0) + 1;
+  for (const f of reachedFiles) { const c = H.owner[f]; if (c && !byPath.has(f)) blastComps[c] = (blastComps[c] ?? 0) + 1; }
 
   const compCycles = (S: Snapshot) => cycles(lift(importGraph(S.files, S.fileEdges, { types: false }), (f) => S.owner[f]));
   const baseCycles = new Set(compCycles(B).map((c) => c.join(",")));
@@ -162,7 +160,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const order = layerOrder([...comps.keys()], lift(importGraph(H.files, H.fileEdges, { types: true }), (f) => H.owner[f]), (c) => [comps.get(c)!.files ? 0 : 1, c]);
   const filesByComp = order.map((c) => ({ component: c, files: files.filter((f) => compOfFile.get(f) === c).map((f) => f.path) }));
   const other = files.filter((f) => !compOfFile.has(f)).map((f) => f.path);
-  if (other.length) filesByComp.push({ component: "(not code)", files: other });
+  if (other.length) filesByComp.push({ component: "(no component)", files: other });
 
   const result = {
     id, base, head, subject: (yield* atlas.git("log", "-1", "--format=%s", head)).trim(), date: (yield* atlas.git("log", "-1", "--format=%cI", head)).trim(), commits: +(yield* atlas.git("rev-list", "--count", `${base}..${head}`)).trim(),

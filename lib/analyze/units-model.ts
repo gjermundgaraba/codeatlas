@@ -43,7 +43,7 @@ export function generatedSpec(handC4: string[]) {
   ];
 }
 
-export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, comp, files }: { units: Units | null; entries: Entry[]; graph: Graph; owner: Record<string, string>; comp: Record<string, { id: string; container: string }>; files: Files }) {
+export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, files }: { units: Units | null; entries: Entry[]; graph: Graph; owner: Record<string, string>; files: Files }) {
   if (!units) return { note: "no framework units in facts/units.json (no adapter for this code); components come from folders" };
   const cfgExt = config.model?.externals ?? {};
   const declOf = (id: string) => id.replace(/(#[^.#]+)\..*$/, "$1");
@@ -128,7 +128,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
     if (shared) names = [`${shared.split("#")[1].replace(/(Live|Sql|Layer|Impl)$/, "")} (${c.services.length} services)`];
     if (c.entries.some((e) => e.wiring)) names = [`${path.posix.basename(c.file!)} composition`];
     const base = ident(names[0].replace(/ \(.*$/, ""));
-    const sib = (taken[c.area] ??= new Set(c.area.includes(".") ? [] : Object.values(comp).filter((x) => x.container === c.area).map((x) => x.id)));
+    const sib = (taken[c.area] ??= new Set());
     let id = base, i = 2;
     while (sib.has(id)) id = `${base}${i++}`;
     sib.add(id);
