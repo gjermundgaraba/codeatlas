@@ -9,7 +9,7 @@ import { REFLEXION_CLASSES, REFLEXION_LEVELS, declOf, type ReflexionLevelId } fr
 import { EDGES, EDGE_RANK, declName, finestEdges, packageEdges, typeOnly, type Edge, type EdgeKind } from "./edges.ts";
 
 interface Item { kind: EdgeKind; file: string; line: number; target?: string; targetLine?: number; detail: string }
-interface Declared { id: string; from: string; to: string; title: string; evidence: string; declaredAs?: string; runtime?: boolean }
+interface Declared { id: string; from: string; to: string; title: string; evidence: string; declaredAs?: string }
 export interface ReflexionRow {
   level: ReflexionLevelId; from: string; to: string; declared: Declared[]; via: Declared[]; total: number; byKind: Partial<Record<EdgeKind, number>>; files: number; filePairs: number;
   typeOnly: boolean; weak: boolean; items: Item[]; class: ReflexionClass; fromTitle: string; toTitle: string;
@@ -101,18 +101,19 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   }
 
   const declared: Declared[] = [], unchecked: (Declared & { reason: string })[] = [];
-  const parentOf = (e: string) => e.slice(0, Math.max(e.lastIndexOf("."), 0)) || e;
+  const parentOf = (e: string) => (e.includes(".") ? e.slice(0, e.lastIndexOf(".")) : e);
   for (const [id, r] of Object.entries<any>(model?.relations ?? {})) {
     if (r.tags?.includes("generated")) continue;
     const from = r.tags?.includes("fromParent") ? parentOf(r.target.model) : r.source.model, to = r.tags?.includes("toParent") ? parentOf(r.source.model) : r.target.model;
     const asCode = (e: string) => (checkable(e) ? e : [...components].filter((k) => e.startsWith(k + ".")).sort((x, y) => y.length - x.length)[0] ?? e);
-    const d: Declared = { id, from: asCode(from), to: asCode(to), title: r.title ?? "", evidence: r.metadata?.evidence ?? "", ...(r.tags?.includes("runtime") && { runtime: true }) };
+    const d: Declared = { id, from: asCode(from), to: asCode(to), title: r.title ?? "", evidence: r.metadata?.evidence ?? "" };
     if (d.from !== r.source.model || d.to !== r.target.model) d.declaredAs = `${r.source.model} -> ${r.target.model}`;
     if (d.from === d.to) { unchecked.push({ ...d, from, to, reason: `both ends are inside ${d.from}` }); continue; }
     const bad = [
       !mapped(d.from) && `${d.from} is outside the code, and the code only shows dependencies that start in it`,
       !checkable(d.to) && `${d.to} is neither mapped to code nor bound in reflexion.bind or model.externals`,
     ].filter(Boolean);
+    if (!bad.length && r.tags?.includes("runtime") && ![...deps.values()].some((p) => covers(d.from, p.from) && covers(d.to, p.to))) bad.push("no import or service connects its ends, and it is tagged #runtime: it runs outside imports, such as over HTTP or a queue, so it is no absence");
     if (bad.length) unchecked.push({ ...d, from, to, reason: bad.join("; ") });
     else declared.push(d);
   }
@@ -147,11 +148,10 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     for (const rel of declared) {
       if (Math.max(rank(rel.from), rank(rel.to)) < at) continue;
       const from = lift(rel.from), to = lift(rel.to);
-      if (from === to) continue;
+      if (covers(from, to) || covers(to, from)) continue;
       const k = `${from}\t${to}`;
       if (!found.has(k)) {
         const items = [...pairs.values()].filter((p) => covers(from, p.from) && covers(to, p.to)).flatMap((p) => p.items);
-        if (!items.length && rel.runtime) continue;
         found.set(k, { from, to, declared: [], items });
       }
       found.get(k)!.declared.push(rel);
@@ -175,9 +175,7 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     if (strict.includes(row.class)) problems.push(msg); else warnings.push({ class: row.class, level: row.level, text: msg });
   }
   const counts = Object.fromEntries(REFLEXION_LEVELS.map((l) => [l, { ...Object.fromEntries(REFLEXION_CLASSES.map((c) => [c, levels[l].filter((r) => r.class === c).length])), weakDivergence: levels[l].filter((r) => r.class === "divergence" && r.weak).length }])) as Record<ReflexionLevelId, Record<ReflexionClass | "weakDivergence", number>>;
-  const rowless = declared.filter((d) => d.runtime && !REFLEXION_LEVELS.some((l) => levels[l].some((row) => row.declared.includes(d))));
-  unchecked.push(...rowless.map((d) => ({ ...d, reason: "no import or service connects its ends, and it is tagged #runtime: it runs outside imports, such as over HTTP or a queue, so it is no absence" })));
-  return { head, weakRule, strict, counts, declared: declared.length - rowless.length, unchecked, levels, warnings, problems, bound: [...bound] };
+  return { head, weakRule, strict, counts, declared: declared.length, unchecked, levels, warnings, problems, bound: [...bound] };
 }
 
 export const describeReflexion = (r: Reflexion) => REFLEXION_LEVELS.flatMap((l) => {
