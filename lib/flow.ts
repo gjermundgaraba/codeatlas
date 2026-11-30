@@ -387,7 +387,9 @@ function findScopes(calls: Calls, q: string) {
   let xs = all.filter((s) => s.name === q);
   if (!xs.length) xs = all.filter((s) => s.name.split(".").pop() === q);
   if (!xs.length) xs = all.filter((s) => !s.parent && (s.file === q || s.file.endsWith("/" + q)));
-  return xs.map((s) => s.id);
+  if (xs.length) return xs.map((s) => s.id);
+  const [service, ...member] = q.split(".");
+  return Object.entries(calls.impls).filter(([id]) => id.split("#")[1] === service).flatMap(([, members]) => members[member.join(".")] ?? []);
 }
 function resolveTarget(calls: Calls, units: Units, q: string) {
   const ext = units.externals?.find((x) => x.name === q || x.name.split(".").pop() === q);

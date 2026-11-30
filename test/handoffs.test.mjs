@@ -323,6 +323,9 @@ export function main() {
   const inline = f.atlas("flow", "note", "--to", "chat.postMessage", "--json");
   assert.equal(inline.code, 0, inline.out);
   assert.deepEqual(JSON.parse(inline.out).steps.map((s) => s.flow.scope.split("#")[1]), ["note", "Notes.layer.add"]);
+  const member = f.atlas("flow", "note", "--to", "Notes.add", "--json");
+  assert.equal(member.code, 0, member.out);
+  assert.deepEqual(JSON.parse(member.out).steps.map((s) => s.flow.scope.split("#")[1]), ["note", "Notes.layer.add"]);
 });
 
 test("the component views analyze writes stay within the view budget for a densely coupled container", () => {
