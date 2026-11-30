@@ -90,11 +90,11 @@ export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) =>
   };
 
   const layerArgument = (x: ts.Expression) => {
-    const holder = ts.isIdentifier(x) ? x : ts.isPropertyAccessExpression(x) && ts.isIdentifier(x.expression) ? x.expression : null;
+    const [holder, member] = ts.isIdentifier(x) ? [x, ""] : ts.isPropertyAccessExpression(x) && ts.isIdentifier(x.expression) ? [x.expression, `.${x.name.text}`] : [null, ""];
     const d = holder && aliased(sym(holder))?.valueDeclaration;
     if (!d || !ts.isVariableDeclaration(d) || !ts.isSourceFile(d.parent.parent.parent)) return;
     const top = symbolTarget(sym(holder));
-    if (top) layer(x === holder ? top : `${top}.${(x as ts.PropertyAccessExpression).name.text}`, d);
+    if (top) layer(top + member, d);
   };
   const serviceIn = (expr: ts.Expression) => { const r = lookup(unwrap(expr)); return r?.kind === "service" ? r.id : null; };
   const makers = new Map<ts.Node, string>();

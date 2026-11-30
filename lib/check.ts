@@ -169,24 +169,20 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       if (names) problems.push(`${r.where}: its evidence calls or names ${names}, not code in ${r.target}; cite the line that calls into ${r.target}`);
     }
     let modelViews = 0;
-    const merged = new Map<string, { source: string; target: string; relations: Set<string>; views: string[] }>();
+    const merged: { where: string; e: any }[] = [];
     for (const v of Object.values<any>(model.views ?? {})) {
       if (!v.sourcePath) continue;
       modelViews++;
       const where = `${at[`view ${v.id}`]}: model view ${v.id}`;
       const over = overBudget(v._type, (v.nodes ?? []).filter((n: any) => !n.children?.length).length, (v.edges ?? []).length);
       if (over) problems.push(`${where}: ${over}, not counting the parent boxes LikeC4 draws around included elements (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
-      for (const e of v.edges ?? []) {
-        if (e.label !== "[...]") continue;
-        const k = `${e.source}\t${e.target}`;
-        const m = merged.get(k) ?? merged.set(k, { source: e.source, target: e.target, relations: new Set(), views: [] }).get(k)!;
-        for (const id of e.relations) m.relations.add(id);
-        m.views.push(where);
-      }
+      for (const e of v.edges ?? []) if (e.label === "[...]") merged.push({ where: `${at[`view ${v.id}`]} ${v.id}`, e });
     }
-    for (const { source, target, relations, views } of merged.values()) {
+    for (const group of Map.groupBy(merged, ({ e }) => `${e.source} -> ${e.target}`).values()) {
+      const { source, target } = group[0]!.e;
+      const relations = new Set<string>(group.flatMap(({ e }) => e.relations));
       const titles = [...new Set<string>([...relations].map((id) => model.relations[id].title).filter(Boolean))];
-      problems.push(`${views.join(", ")}: edge ${source} -> ${target} merges ${relations.size} relations (${titles.slice(0, 3).map((t) => `'${t}'`).join(", ")}${titles.length > 3 ? ", …" : ""}) and reads [...]; say what they carry in one title: declare the relation ${source} -> ${target} with that title and its evidence, which titles the edge in every view that draws both, or title it in ${views.length > 1 ? "each" : "the"} view: include ${source} -> ${target} with { title '…' }`);
+      problems.push(`model ${group.length > 1 ? "views" : "view"} ${group.map((g) => g.where).join(", ")}: edge ${source} -> ${target} merges ${relations.size} relations (${titles.slice(0, 3).map((t) => `'${t}'`).join(", ")}${titles.length > 3 ? ", …" : ""}) and reads [...]; say what they carry in one title: declare the relation ${source} -> ${target} with that title and its evidence, which titles the edge in every view that draws both, or title it in ${group.length > 1 ? "each" : "the"} view: include ${source} -> ${target} with { title '…' }`);
     }
     const refs = (x: unknown): string[] => Array.isArray(x) ? x.flatMap(refs) : x && typeof x === "object" ? Object.entries(x).flatMap(([k, v]) => (k === "model" && typeof v === "string" ? [v] : refs(v))) : [];
     for (const v of parsedViews) if (v.viewOf) for (const id of new Set(refs(v.rules))) {

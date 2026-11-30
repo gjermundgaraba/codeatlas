@@ -34,17 +34,7 @@ const GROUPS: Record<string, readonly EdgeKind[]> = {
 const TYPES = ["forbid", "only", "independent", "acyclic"];
 const SELECTORS = ["path", "module", "component", "unit", "external", "package"];
 const LEVELS = ["file", "module", "component", "package"];
-const NOUNS: Record<string, string> = { path: "files", module: "modules", component: "components", unit: "declarations", external: "Effect services", package: "imported packages" };
 
-function distance(a: string, b: string) {
-  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
-    row = next;
-  }
-  return row[b.length]!;
-}
 const reEsc = (s: string) => s.replace(/[.+^${}()|[\]\\]/g, "\\$&");
 function globBody(g: string, star = "[^/]*") {
   let s = "";
@@ -214,23 +204,13 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
     const to = short(e.to.node) ?? e.to.external ?? (e.to.package ? e.to.package + (e.to.export ? `#${e.to.export}` : "") : e.to.file);
     return `${short(e.from.node) ?? path.posix.basename(e.from.file!)} ${EDGES[e.kind]} ${to}`;
   };
-  const valuesOf: Record<string, (ep: Endpoint) => (string | null | undefined)[]> = {
-    path: (ep) => [ep.file], module: (ep) => [ep.file && facts.files[ep.file]?.module], component: (ep) => [ep.file && facts.compOf(ep.file)],
-    unit: (ep) => [ep.node && declName(ep.node)], external: (ep) => [ep.external], package: (ep) => [ep.package, ep.package && ep.export && `${ep.package}#${ep.export}`],
-  };
-  const words = (v: string) => new Set(v.split(/[^\w@-]+/).filter((w) => w.length > 1));
   const unmatched = (s: Selector, kinds: Set<EdgeKind>) => {
     const elsewhere = [...new Set(facts.edges.filter((e) => !kinds.has(e.kind) && (one(s, e.from) || one(s, e.to))).map((e) => e.kind))];
     if (elsewhere.length) return `${s.raw} is only on ${elsewhere.join(", ")} edges, which the rule's edges: leaves out`;
-    const all = [...files, ...facts.edges.flatMap((e) => [e.from, e.to])];
     const [spec, name] = s.value.split("#");
-    const exported = s.kind === "package" && name ? [...new Set(all.filter((ep) => ep.package && s.re.test(ep.package) && ep.export).map((ep) => ep.export))] : [];
-    if (exported.length) return `${s.raw} matches nothing in the facts: files import ${spec}, but never its ${name}; they import ${exported.slice(0, 6).join(", ")}${exported.length > 6 ? ", …" : ""}`;
-    const wanted = words(s.value);
-    const near = [...new Set(all.flatMap((ep) => valuesOf[s.kind]!(ep)).filter((v): v is string => !!v))]
-      .map((v) => ({ v, d: distance(s.value, v) })).filter(({ v, d }) => d <= s.value.length / 2 || [...words(v)].some((w) => wanted.has(w)))
-      .sort((a, b) => a.d - b.d).slice(0, 3).map((x) => `${s.kind}:${x.v}`);
-    return near.length ? `${s.raw} matches nothing in the facts; did you mean ${near.join(", ")}?` : `${s.raw} matches nothing in the facts, and none of their ${NOUNS[s.kind]} look like it: the code has nothing by that name`;
+    const exported = s.kind === "package" && name ? [...new Set(facts.edges.filter((e) => e.to.package && s.re.test(e.to.package) && e.to.export).map((e) => e.to.export))] : [];
+    if (exported.length) return `${s.raw} matches nothing: files import ${spec}, but never its ${name}; they import ${exported.slice(0, 6).join(", ")}${exported.length > 6 ? ", …" : ""}`;
+    return `${s.raw} matches nothing in the files or on any edge: either it is misspelt or the code has none; look its name up with \`atlas query\` or in facts/`;
   };
   const evidence = (es: Edge[]): EvidenceRow[] => [...es].sort((a, b) => EDGE_RANK[a.kind] - EDGE_RANK[b.kind]).slice(0, 4).map((e) => ({ file: e.file, line: e.line, kind: e.kind, what: describe(e) }));
 

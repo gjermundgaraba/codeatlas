@@ -734,7 +734,7 @@ export class ${name} extends Context.Service<${name}, { readonly run: () => numb
   assert.equal(f.atlas("analyze").code, 0);
   f.write("content/model/views.c4", "views {\n  view containers {\n    include system, system.*\n  }\n  view apiStore {\n    include system.api, system.store\n  }\n}\n");
   const r = f.atlas("check");
-  assert.match(r.out, /model view containers, views\.c4:\d+: model view apiStore: edge system\.api -> system\.store merges 2 relations/);
+  assert.match(r.out, /model views views\.c4:\d+ containers, views\.c4:\d+ apiStore: edge system\.api -> system\.store merges 2 relations/);
   f.write("content/model/declared.c4", "model {\n  system.api -> system.store 'orders and stock' {\n    metadata {\n      evidence '⟦packages/api/src/checkout-flow.ts#L6-L7⟧'\n    }\n  }\n}\n");
   const declared = f.atlas("check");
   assert.equal(declared.code, 0, declared.out);
@@ -1170,9 +1170,7 @@ test("rule sides: package globs select imports, not Effect services, a rule must
   const testsOnly = f.atlas("rules", "--try", "forbid: path:**/*.test.ts -> path:packages/store/**");
   assert.match(testsOnly.out, /error: [^\n]*examines no edge once its ! exclusions, tests: and edges: apply/);
   assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> external:HttpClient; edges: imports").out, /INVALID[\s\S]*external:HttpClient is only on needs edges, which the rule's edges: leaves out/);
-  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:effect/Schema#Strukt").out, /files import effect\/Schema, but never its Strukt; they import [^\n]*Struct/);
-  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:effect/Schemas").out, /package:effect\/Schemas matches nothing in the facts; did you mean package:effect\/Schema/);
-  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:pgx").out, /package:pgx matches nothing in the facts, and none of their imported packages look like it/);
+  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:effect/Schema#Strukt").out, /matches nothing: files import effect\/Schema, but never its Strukt; they import [^\n]*Struct/);
   assert.equal(f.atlas("rules", "--try", "acyclic: packages").out, f.atlas("rules", "--try", "acyclic: path:packages").out, "a bare directory is a path");
   assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> path:packages/store/**; except: component:api -> component:store: the API owns orders").out, /HOLDS WITH EXCEPTIONS/);
   assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> path:packages/store/**; except: bogus:api -> component:store: typo").out, /INVALID[\s\S]*--try option 2: "bogus:api" is not a selector/);

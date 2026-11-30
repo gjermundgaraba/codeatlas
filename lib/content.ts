@@ -163,13 +163,14 @@ export function citationGroups(line: string) {
 
 const FACTS_RE = /\(facts:[^)]*\)/g;
 
-const embedOnly = (t: Token | undefined) => t?.type === "paragraph" && /\S/.test(t.raw) && !t.raw.replace(EMBED_RE, "").trim();
+const embedOnly = (t: Token | undefined) => t?.type === "paragraph" && !t.raw.replace(EMBED_RE, "").trim();
+const EMBED_AT_END_RE = new RegExp(`:\\s*${EMBED_RE.source}\\s*$`);
 
 function uncitedEnding(text: string, beforeEmbed: boolean) {
   if (/\bUNVERIFIED:/.test(text)) return null;
   const citedThrough = Math.max(0, ...[...text.matchAll(CITE_RE), ...text.matchAll(FACTS_RE)].map((m) => m.index + m[0].length));
   const rest = text.slice(citedThrough);
-  const introducesEmbed = beforeEmbed || new RegExp(`:\\s*${EMBED_RE.source}\\s*$`).test(rest);
+  const introducesEmbed = beforeEmbed || EMBED_AT_END_RE.test(rest);
   const tail = rest.replace(EMBED_RE, "").replace(/\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)|<[^>]*>/g, "").replace(/^[\s.,;:)]+/, "").trim();
   return /[\p{L}\p{N}]/u.test(tail) && !tail.endsWith("?") && !(introducesEmbed && tail.endsWith(":")) ? tail : null;
 }
