@@ -80,7 +80,7 @@ test("a misplaced key in atlas.json fails with its path", () => {
   setConfig((c) => { c.model.units = { externals: {} }; });
   const c = f.atlas("check");
   assert.notEqual(c.code, 0);
-  assert.match(c.out, /atlas\.json:[\s\S]*\["model"\]\["units"\]/);
+  assert.match(c.out, /atlas\.json: .*\(model\.units\)/);
   f.write("atlas.json", original);
 });
 
@@ -138,14 +138,20 @@ test("a claim audited wrong or partial, then rewritten and marked fixed, passes 
   fs.rmSync(path.join(f.dir, "content/audits/v1.jsonl"));
 });
 
-test("walkthrough size counts main steps, not branches", () => {
-  const node = (id) => ({ id, label: id, text: "Handles the request.", path: "packages/api/src/server.ts", lines: [[3, 6]], expect: ["saveOrder(order)"], from: "Client", to: "API" });
+test("walkthrough size counts main steps, not branches, and a field of the wrong type or a misspelt key fails check by its path", () => {
+  const node = (id) => ({ id, label: id, text: "Handles the request.", path: "packages/api/src/server.ts", lines: [[3, 6]], expect: ["saveOrder(order)"] });
+  const step = (id) => ({ ...node(id), from: "Client", to: "API" });
   const wt = (steps) => JSON.stringify({ label: "Order", title: "t", steps });
-  f.write("content/walkthroughs/order.json", wt([1, 2, 3, 4, 5].map((i) => ({ ...node(`s${i}`), branches: [node(`s${i}a`), node(`s${i}b`)] }))));
+  f.write("content/walkthroughs/order.json", wt([1, 2, 3, 4, 5].map((i) => ({ ...step(`s${i}`), branches: [node(`s${i}a`), node(`s${i}b`)] }))));
   const ok = f.atlas("check");
   assert.equal(ok.code, 0, ok.out);
-  f.write("content/walkthroughs/order.json", wt(Array.from({ length: 13 }, (_, i) => node(`s${i}`))));
+  f.write("content/walkthroughs/order.json", wt(Array.from({ length: 13 }, (_, i) => step(`s${i}`))));
   assert.match(f.atlas("check").out, /walkthrough\/order: 13 main steps/);
+  const { expect, ...misspelt } = step("s2");
+  f.write("content/walkthroughs/order.json", wt([step("s0"), { ...step("s1"), lines: "3-6" }, { ...misspelt, expects: expect }]));
+  const bad = f.atlas("check").out;
+  assert.match(bad, /walkthrough\/order: Expected array.*\(steps\.1\.lines\)/);
+  assert.match(bad, /walkthrough\/order: .*\(steps\.2\.expects\)/);
   fs.rmSync(path.join(f.dir, "content/walkthroughs/order.json"));
 });
 
@@ -163,10 +169,16 @@ test("a failing git command prints an atlas error, not a stack trace, and exits 
   assert.doesNotMatch(bad.out, /\n\s+at /);
 });
 
-test("atlas flow starts from a file:line inside a declaration, as the walkthrough brief promises", () => {
+test("atlas flow starts from a file:line inside a declaration, as the walkthrough brief promises, and check guides the writer through its skeleton", () => {
   const r = f.atlas("flow", "packages/api/src/server.ts:5", "--json");
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.path), ["packages/api/src/server.ts", "packages/store/src/orders.ts"]);
+  f.write("content/walkthroughs/server.json", r.out);
+  const c = f.atlas("check", "--no-model").out;
+  assert.match(c, /walkthrough\/server\/\S+: write its label and text/);
+  assert.match(c, /walkthrough\/server: delete the flow fields/);
+  assert.doesNotMatch(c, /walkthrough\/server: .*\(steps\./);
+  fs.rmSync(path.join(f.dir, "content/walkthroughs/server.json"));
 });
 
 test("a repository without Effect gets its package bins and entryCalls as entries, atlas flow starts from them through a bin that loads its built code lazily, and members named like Object.prototype keys analyze", () => {

@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { writeText, type Atlas } from "./io.ts";
 import { esc } from "./util.ts";
-import { askQuestion, buildIndex, cliLine, exploreHref, levels, packFacts, parseQueryEmbed, type Answer, type IndexFacts } from "./query-core.ts";
+import { askQuestion, buildIndex, cliLine, exploreHref, levels, packFacts, parseQueryEmbed, type Answer, type ExploreData, type IndexFacts } from "./query-core.ts";
 import { AnswerView, citeSpan, type Cite } from "./answer-view.ts";
 
 type Register = (file: string, start: number, end: number) => [string, { gh: string; hl?: number }];
@@ -38,7 +38,7 @@ export function exploreSite(atlas: Atlas, facts: IndexFacts, head: string) {
 
   const write = (shell: (rel: string, current: string, title: string, body: string) => string, lines: (p: string) => string[] | null, out: string) => Effect.gen(function* () {
     const writeFile = (rel: string, text: string) => writeText(path.join(out, rel), text);
-    const data = { name: atlas.config.name, head, repoUrl: atlas.config.repoUrl ?? "", levels: levels(ix), ...packFacts(facts) };
+    const data: ExploreData = { name: atlas.config.name, head, repoUrl: atlas.config.repoUrl ?? "", levels: levels(ix), ...packFacts(facts) };
     yield* writeFile("data/explore.json", JSON.stringify(data));
     yield* Effect.forEach(Object.keys(facts.files), (f) => { const L = lines(f); return L ? writeFile(`data/src/${f}.txt`, L.join("\n")) : Effect.void; }, { concurrency: 16, discard: true });
     const intro = `<p class="ui-muted qx-lede">Answers come from <code>facts/</code> at <code>${esc(head.slice(0, 8))}</code>, computed in this page by the same code as <code>atlas query</code>. Hover a <span class="cite-like">file:line</span> chip for the code.</p>`;

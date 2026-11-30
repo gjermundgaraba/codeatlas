@@ -1,9 +1,7 @@
 import * as Effect from "effect/Effect";
 import { citeSpan, type Cite } from "../../lib/answer-view.ts";
 import { linker } from "../../lib/facts.ts";
-import { buildIndex, unpackFacts, type Index, type Level, type Packed } from "../../lib/query-core.ts";
-
-export type ExploreData = Packed & { name: string; head: string; repoUrl: string; levels: Level[] };
+import { buildIndex, unpackFacts, type ExploreData, type Index } from "../../lib/query-core.ts";
 export interface ExploreFacts { data: ExploreData; ix: Index; cite: Cite }
 
 export const loadExploreFacts = Effect.tryPromise({

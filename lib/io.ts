@@ -4,7 +4,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Schema from "effect/Schema";
-import { AtlasConfig, AtlasError, ROOT } from "./util.ts";
+import { AtlasConfig, AtlasError, ROOT, decodeJSON } from "./util.ts";
 import type { Calls, FileEdge, Files, Graph, Units } from "./facts.ts";
 
 export type Io<A> = Effect.Effect<A, AtlasError, FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner>;
@@ -97,8 +97,8 @@ export const loadAtlas = (dir = ".") =>
       d = up;
     }
     const file = path.join(d, "atlas.json");
-    const config = yield* Schema.decodeUnknownEffect(AtlasConfig, { onExcessProperty: "error" })(yield* readJSON(file)).pipe(
-      Effect.mapError((e) => new AtlasError({ message: `${file}: ${e.message}` })));
+    const { value: config, problems } = decodeJSON(AtlasConfig, yield* readText(file));
+    if (!config) return yield* new AtlasError({ message: `${file}: ${problems.join("; ")}` });
     const target = path.resolve(d, config.target);
     if (!(yield* exists(path.join(target, ".git")))) return yield* new AtlasError({ message: `target ${target} is not a git checkout` });
     const p = (...a: string[]) => path.join(d, ...a);

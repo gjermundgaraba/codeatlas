@@ -42,11 +42,13 @@ test("a diagram edge must call the declaration it points at", () => {
 });
 
 test("a diagram edge without evidence, or to a missing node, fails check", () => {
-  f.write("content/views/order.json", diagram([{ from: "api", to: "store", label: "calls" }, { from: "api", to: "db", label: "writes", evidence: "packages/store/src/db.ts#L1" }]));
+  f.write("content/views/order.json", diagram([{ from: "api", to: "store", label: "calls" }, { from: "api", to: "db", label: "writes", evidence: "packages/store/src/db.ts" }]));
   const r = f.atlas("check", "--no-model");
   assert.equal(r.code, 1);
-  assert.match(r.out, /edge 1 api -> store: evidence must be path#La-Lb/);
-  assert.match(r.out, /edge 2 api -> db: db is not a node/);
+  assert.match(r.out, /view\/order: Missing key \(edges\.0\.evidence\)/);
+  assert.match(r.out, /view\/order: evidence must be path#La-Lb \(edges\.1\.evidence\)/);
+  f.write("content/views/order.json", diagram([{ from: "api", to: "db", label: "writes", evidence: "packages/store/src/db.ts#L1" }]));
+  assert.match(f.atlas("check", "--no-model").out, /edge 1 api -> db: db is not a node/);
   fs.rmSync(path.join(f.dir, "content/views/order.json"));
 });
 
