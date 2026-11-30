@@ -32,6 +32,11 @@ test("a fresh atlas builds before any agent stage and analyze preserves hand edi
   const cli = f.atlas("query", "path", "handleRequest", "saveOrder", "--json");
   assert.equal(cli.code, 0, cli.out);
   assert.deepEqual(answer.json, JSON.parse(cli.out));
+  const files = JSON.parse(f.read("facts/files.json"));
+  const owners = Object.entries(JSON.parse(f.read("facts/model-map.json"))).filter(([p]) => !files[p].test).map(([, c]) => c);
+  const m = f.atlas("query", "matrix", "--level", "component", "--json");
+  assert.equal(m.code, 0, m.out);
+  assert.deepEqual(JSON.parse(m.out).rows.map((r) => r.key).sort(), [...new Set(owners)].sort());
 
   const edited = starter.replace(/^    description '.*'$/m, "    description 'Accepts and stores orders'");
   assert.notEqual(edited, starter);

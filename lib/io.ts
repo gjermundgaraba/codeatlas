@@ -119,8 +119,6 @@ export const readEntries = (atlas: Atlas) => Effect.map(readJSON(atlas.facts("ca
 export type Facts = Effect.Success<ReturnType<typeof loadFacts>>;
 export const loadFacts = (atlas: Atlas) =>
   Effect.gen(function* () {
-    const owner: Record<string, string> = yield* readJSON(atlas.facts("model-map.json"));
-    const custom = (atlas.config.model?.components ?? []).some((r) => r.id) ? Object.fromEntries(Object.entries(owner).filter(([, k]) => k.includes("."))) : {};
     return {
       head: (yield* readText(atlas.facts("head.txt"))).trim(),
       files: (yield* readJSON(atlas.facts("files.json"))) as Files,
@@ -128,8 +126,7 @@ export const loadFacts = (atlas: Atlas) =>
       units: (yield* readJSON(atlas.facts("units.json"), null)) as Units | null,
       entries: yield* readEntries(atlas),
       fileEdges: (yield* readJSON(atlas.facts("edges.json"))) as FileEdge[],
-      owner,
-      components: Object.keys(custom).length ? custom : null,
+      owner: (yield* readJSON(atlas.facts("model-map.json"))) as Record<string, string>,
       moduleOrder: (yield* readText(atlas.facts("module-order.txt"))).split("\n").filter(Boolean),
     };
   });

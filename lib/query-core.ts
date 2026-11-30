@@ -9,7 +9,7 @@ export interface IndexFacts {
   entries: Entry[];
   files: Record<string, IndexFile>;
   fileEdges: FileEdge[];
-  components: Record<string, string> | null;
+  owner: Record<string, string>;
   moduleOrder: string[];
 }
 export interface Node {
@@ -40,7 +40,7 @@ export const QUESTION = Object.fromEntries(QUESTIONS.map((x) => [x.q, x]));
 
 const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
-export function buildIndex({ graph, units, entries, files, fileEdges, components, moduleOrder }: IndexFacts) {
+export function buildIndex({ graph, units, entries, files, fileEdges, owner, moduleOrder }: IndexFacts) {
   const nodes = new Map<string, Node>();
   const out = new Map<string, Edge[]>(), inn = new Map<string, Edge[]>();
   const node = (id: string, n: Omit<Node, "id"> | Record<string, never>): Node => { if (!nodes.has(id)) nodes.set(id, { id, ...n } as Node); return nodes.get(id)!; };
@@ -70,7 +70,7 @@ export function buildIndex({ graph, units, entries, files, fileEdges, components
     const parent = n.id.replace(/\.[^.#/]+$/, "");
     if (parent !== n.id && unitOwners.has(parent) && !unitOwners.has(n.id)) unitOwners.set(n.id, unitOwners.get(parent)!);
   }
-  return { graph, units, entries, files, fileEdges, components, moduleOrder, modIndex, nodes, out, inn, covered, unitOwners };
+  return { graph, units, entries, files, fileEdges, owner, moduleOrder, modIndex, nodes, out, inn, covered, unitOwners };
 }
 
 export function resolveThing(ix: Index, raw: unknown): Resolved {
@@ -84,7 +84,7 @@ export function resolveThing(ix: Index, raw: unknown): Resolved {
       const ids = unitMembers(ix, v);
       return ids.length ? { ids, label: ix.nodes.get(v)?.label ?? v, group: "unit", key: v } : { ids: [] };
     }
-    const fs = Object.keys(ix.files).filter((f) => (kind === "file" ? f === v : kind === "module" ? ix.files[f].module === v : ix.components?.[f] === v));
+    const fs = Object.keys(ix.files).filter((f) => (kind === "file" ? f === v : kind === "module" ? ix.files[f].module === v : ix.owner[f] === v));
     if (!fs.length) return { ids: [] };
     const set = new Set(fs);
     return { ids: inFiles(set), label: v, group: kind, key: v, filesIn: set, ...(kind === "file" ? { file: v } : {}), ...(kind === "module" ? { module: v } : {}) };
@@ -129,7 +129,7 @@ const STRUCTURAL = new Set<EdgeKind>(["ref", "ref-type", "import", "import-type"
 type LevelSpec = { label: string; available: (ix: Index) => boolean; owner: (ix: Index) => (n: Node) => string | undefined; edge: (e: Edge, ix: Index) => boolean };
 export const LEVELS = {
   module: { label: "Modules", available: () => true, owner: (ix) => (n) => (n.file ? ix.files[n.file]?.module : undefined), edge: (e) => STRUCTURAL.has(e.kind) },
-  component: { label: "Components", available: (ix) => Object.keys(ix.components ?? {}).length > 0, owner: (ix) => (n) => (n.file ? ix.components?.[n.file] : undefined), edge: (e) => STRUCTURAL.has(e.kind) },
+  component: { label: "Components", available: (ix) => Object.keys(ix.owner).length > 0, owner: (ix) => (n) => (n.file ? ix.owner[n.file] : undefined), edge: (e) => STRUCTURAL.has(e.kind) },
   unit: { label: "Effect services", available: (ix) => !!ix.units?.services.length, owner: (ix) => (n) => ix.unitOwners.get(n.id), edge: (e, ix) => STRUCTURAL.has(e.kind) || (e.kind === "needs" && ix.nodes.get(e.to)?.kind === "External") },
 } satisfies Record<string, LevelSpec>;
 export type Level = keyof typeof LEVELS;
@@ -431,7 +431,9 @@ export function catalog(ix: Index) {
   const mods: Record<string, { files: number; test: boolean }> = {};
   for (const r of Object.values(ix.files)) { (mods[r.module] ??= { files: 0, test: true }).files++; if (!r.test) mods[r.module].test = false; }
   for (const [m, x] of Object.entries(mods)) out.push({ q: `module:${m}`, label: m, kind: "module", sub: `${x.files} files`, test: x.test, files: x.files });
-  if (ix.components) { const cs: Record<string, number> = {}; for (const c of Object.values(ix.components)) cs[c] = (cs[c] ?? 0) + 1; for (const [c, n] of Object.entries(cs)) out.push({ q: `component:${c}`, label: c, kind: "component", sub: `${n} files` }); }
+  const comps: Record<string, number> = {};
+  for (const c of Object.values(ix.owner)) comps[c] = (comps[c] ?? 0) + 1;
+  for (const [c, n] of Object.entries(comps)) out.push({ q: `component:${c}`, label: c, kind: "component", sub: `${n} files` });
   for (const [f, r] of Object.entries(ix.files)) out.push({ q: `file:${f}`, label: f, kind: "file", sub: r.module, test: !!r.test });
   for (const n of ix.nodes.values()) {
     if (n.kind === "Entry" || n.kind === "File") continue;
@@ -442,7 +444,7 @@ export function catalog(ix: Index) {
 }
 
 export type Packed = ReturnType<typeof packFacts>;
-export function packFacts({ graph, units, entries, files, fileEdges, components, moduleOrder }: IndexFacts) {
+export function packFacts({ graph, units, entries, files, fileEdges, owner, moduleOrder }: IndexFacts) {
   const fl = Object.keys(files), fi = new Map(fl.map((f, i) => [f, i]));
   const ids = Object.keys(graph.decls), di = new Map(ids.map((d, i) => [d, i]));
   return {
@@ -451,7 +453,7 @@ export function packFacts({ graph, units, entries, files, fileEdges, components,
     decls: ids.map((id): [number, string, string, number, number] => { const d = graph.decls[id]; return [fi.get(d.file)!, d.name, d.kind, d.start, d.end]; }),
     refs: graph.refs.map((r): [number, number, number, number, number] => [di.get(r.from)!, di.get(r.to)!, r.kind === "type" ? 1 : 0, r.count ?? 1, r.line]),
     edges: fileEdges.map((e): [number, number, number, number, string[], number] => [fi.get(e.from)!, fi.get(e.to)!, e.typeOnly ? 1 : 0, e.weight, e.names, e.line]),
-    components: components ? fl.map((f) => components[f] ?? null) : null,
+    owner: fl.map((f) => owner[f] ?? null),
   };
 }
 export function unpackFacts(p: Packed): IndexFacts {
@@ -461,8 +463,8 @@ export function unpackFacts(p: Packed): IndexFacts {
   for (const [fi, name, kind, start, end] of p.decls) { const id = `${fl[fi]}#${name}`; ids.push(id); decls[id] = { file: fl[fi], name, kind, start, end }; }
   const refs = p.refs.map(([a, b, t, count, line]) => ({ from: ids[a], to: ids[b], kind: t ? "type" as const : "value" as const, count, line }));
   const fileEdges = p.edges.map(([a, b, t, weight, names, line]) => ({ from: fl[a], to: fl[b], typeOnly: !!t || undefined, weight, names, line }));
-  const components = p.components ? Object.fromEntries(fl.map((f, i) => [f, p.components![i]]).filter((x): x is [string, string] => !!x[1])) : null;
-  return { graph: { decls, refs }, units: p.units, entries: p.entries, files, fileEdges, components, moduleOrder: p.moduleOrder };
+  const owner = Object.fromEntries(fl.map((f, i) => [f, p.owner[i]]).filter((x): x is [string, string] => !!x[1]));
+  return { graph: { decls, refs }, units: p.units, entries: p.entries, files, fileEdges, owner, moduleOrder: p.moduleOrder };
 }
 
 export function parseQueryEmbed(arg: string) {
