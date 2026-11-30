@@ -953,6 +953,44 @@ export function order(x: number) { price(x); return checkout(x); }
   assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]), ["order", "price", "total", "checkout"], r.out);
 });
 
+test("atlas flow resolves a service member whose value is an Effect, not a function, and names the early return the path passes before the target", () => {
+  f.writeRepo("packages/accounts/src/accounts.ts", `import { Context, Effect, Layer } from "effect";
+import { sql } from "some-db";
+
+export const lookupPlan = (id: string) => sql\`SELECT plan FROM plans WHERE id = \${id}\`;
+
+export class Account extends Context.Service<Account, {
+  readonly owner: Effect.Effect<void>;
+  readonly plan: Effect.Effect<unknown>;
+}>()("Account") {
+  static readonly layer = Layer.effect(Account, Effect.gen(function* () {
+    const plan = lookupPlan("pro");
+    return Account.of({ owner: Effect.void, plan });
+  }));
+}
+
+export const renew = (id: string | undefined) => Effect.gen(function* () {
+  const account = yield* Account;
+  yield* account.owner;
+  if (id === undefined) {
+    return "no account yet: call open_account first";
+  }
+  return yield* account.plan;
+});
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "accounts");
+  assert.equal(f.atlas("analyze").code, 0);
+  const r = f.atlas("flow", "renew", "--to", "lookupPlan", "--json");
+  assert.equal(r.code, 0, r.out);
+  const wt = JSON.parse(r.out);
+  const all = wt.steps.flatMap((s) => [s, ...(s.branches ?? [])]);
+  assert.deepEqual(all.flatMap((s) => s.flow.stops).filter((s) => s.startsWith("unresolved")), [], r.out);
+  assert.deepEqual(wt.steps.map((s) => s.flow.scope.split("#")[1]), ["renew", "Account.layer.plan", "lookupPlan"], r.out);
+  assert.ok(wt.flow.choices.includes("renew, when not id === undefined, which returns early (line 19) of packages/accounts/src/accounts.ts"), JSON.stringify(wt.flow.choices));
+  assert.ok(wt.steps[0].lines.some(([a, b]) => a <= 20 && 20 <= b), JSON.stringify(wt.steps[0].lines));
+});
+
 test("atlas flow traces a Python route's body and crosses the queue table it writes to the console script that reads it, but not to a program whose route reads it", () => {
   f.writeRepo("packages/jobs-py/pyproject.toml", `[project]\nname = "jobq"\n\n[project.scripts]\njobq-worker = "jobq.worker:main"\n`);
   f.writeRepo("packages/jobs-py/src/jobq/__init__.py", "");

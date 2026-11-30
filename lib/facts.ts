@@ -45,7 +45,8 @@ export interface Units { framework: string; services: Service[]; layers: Layer[]
 export interface Cond { kind: "if" | "else" | "guard" | "case" | "catch" | "handler" | "dynamic" | "callback" | "&&" | "||" | "??"; test?: string; line: number }
 export interface Scope { id: string; file: string; name: string; start: number; end: number; parent?: string; fn?: true; inline?: boolean }
 export const FUNCTION_PARAMETER_MEMBER = "()";
-export interface At { scope: string; file: string; line: number; end: number; text: string; cond?: Cond }
+export interface EarlyExit { test: string; line: number; end: number }
+export interface At { scope: string; file: string; line: number; end: number; text: string; cond?: Cond; unless?: EarlyExit[] }
 export type Dispatch = { kind: "param"; param: Param } | { kind: "iface"; key: string };
 type SiteOf = {
   call: { to: string; ref?: true; input?: Record<string, string> };
