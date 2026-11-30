@@ -13,7 +13,7 @@ interface Via {
 }
 interface TraceNode {
   scope: string; file: string; start: number; end: number; via: Via | undefined; depth: number; kids: TraceNode[]; stops: Stop[]; keys: Site[]; hit: boolean;
-  seen?: string[]; deeper?: boolean; parent?: TraceNode; from?: Site; entry?: CallEntry; crossed?: boolean; through?: string[];
+  seen?: string[]; reentries?: { site: Site; to: string; crosses: boolean }[]; deeper?: boolean; parent?: TraceNode; from?: Site; entry?: CallEntry; crossed?: boolean; through?: string[];
 }
 interface Start { scope: string; entry?: CallEntry; range?: Span; named?: string }
 type Span = [number, number];
@@ -104,6 +104,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const throughVia = (n: TraceNode) => { for (let p: TraceNode | undefined = n; p; p = p.parent) if (viaScopes.has(p.scope)) return true; return false; };
 
   let visited = new Set<string>();
+  const firstNode = new Map<string, TraceNode>();
   let budget = 0;
   const nearness = (file: string) => { let n = 0; for (const v of visited) if (path.posix.dirname(scopeOf(v)?.file ?? "") === path.posix.dirname(file)) n++; return n; };
   const nearest = (ids: string[], from: TraceNode) => {
@@ -115,9 +116,10 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     const sc = scopeOf(scopeId);
     const node: TraceNode = { scope: scopeId, file: sc?.file!, start: sc?.start!, end: sc?.end!, via, depth, kids: [], stops: [], keys: [], hit: isHit(scopeId), parent };
     visited.add(scopeId);
+    if (!firstNode.has(scopeId)) firstNode.set(scopeId, node);
     if (node.hit || !sc || budget-- <= 0) return node;
     const follow = (to: string, s: Site, how: Via) => {
-      if (visited.has(to)) { node.seen = [...new Set([...(node.seen ?? []), to])]; return; }
+      if (visited.has(to)) { node.seen = [...new Set([...(node.seen ?? []), to])]; (node.reentries ??= []).push({ site: s, to, crosses: how.kind !== "call" }); return; }
       if (depth >= maxDepth) { node.deeper = true; return; }
       const k = visit(to, { ...how, site: s }, depth + 1, undefined, node);
       node.kids.push(k);
@@ -128,7 +130,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     for (const s of [...own].sort((a, b) => pref(b) - pref(a))) {
       if (range && (s.line < range[0] || s.line > range[1])) continue;
       if (target?.sites?.(s)) { node.stops.push({ kind: "target", site: s }); node.hit = true; continue; }
-      if (s.via === "call") { if (!enclosing(scopeId).includes(s.to!)) follow(s.to!, s, { kind: "call" }); }
+      if (s.via === "call") { if (!enclosing(scopeId).includes(s.to!)) follow(s.to!, s, { kind: "call" }); else (node.reentries ??= []).push({ site: s, to: s.to!, crosses: true }); }
       else if (s.via === "service") {
         if (s.service!.startsWith("external:")) { if (STOP_SERVICE.test(s.service!)) node.stops.push({ kind: /sql|db|database/i.test(s.service!) ? "store" : "external", system: s.service!.slice(9), site: s }); continue; }
         const im = (impls[s.service!]?.[s.member!] ?? []).filter((x) => scopes[x]);
@@ -222,10 +224,19 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
 
   const matters = (st: Stop) => st.kind !== "external" || !opts.to;
   const leafWorthShowing = (n: TraceNode) => n.depth === 1 && !n.kids.length && n.via?.kind === "call" && !n.via.site!.ref && /^[a-z]/.test(shortId(n.scope).split(".").pop()!);
+  const writesMemo = new Map<string, boolean>();
+  const writes = (n: TraceNode): boolean => {
+    if (writesMemo.has(n.scope)) return writesMemo.get(n.scope)!;
+    writesMemo.set(n.scope, false);
+    const w = n.stops.some((s) => s.kind === "store" && !!s.tables?.writes.length) || n.kids.some(writes) || (n.seen ?? []).some((x) => writes(firstNode.get(x)!));
+    writesMemo.set(n.scope, w);
+    return w;
+  };
+  segments.forEach((s) => walkNodes(s, writes));
   const keep = (n: TraceNode, segRoot: TraceNode): boolean => {
     n.kids = n.kids.filter((k) => keep(k, segRoot));
     if (n === segRoot || viaScopes.has(n.scope)) return true;
-    if (target && lastHop.includes(segRoot)) return n.hit || n.crossed || n.kids.length > 0;
+    if (target && lastHop.includes(segRoot)) return n.hit || n.crossed || n.kids.length > 0 || writes(n);
     return n.hit || n.crossed || n.kids.length > 0 || n.stops.some(matters) || leafWorthShowing(n);
   };
   const traced = new Set<string>();
@@ -235,7 +246,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   segments.forEach((s) => keep(s, s));
   if (target && !lastHop.some(reached)) fail(`no traced path from ${entryArg} reaches ${opts.to} (calls, services, callbacks${opts.noCross ? "" : " and queues"}; try a larger --depth, or \`atlas query path\`)`);
   if (target) { const last = segments.indexOf(lastHop.find(reached)!); segments.splice(last + 1); }
-  walkNodes({ kids: segments } as TraceNode, (n) => { if (n.scope) n.keys = [...n.kids.map((k) => k.from), ...n.stops.map((s) => s.site)].filter((s): s is Site => !!s).sort((a, b) => a.line - b.line).filter((s, i, a) => a.findIndex((x) => x.line === s.line && x.text === s.text) === i); });
+  walkNodes({ kids: segments } as TraceNode, (n) => { if (n.scope) n.keys = [...n.kids.map((k) => k.from), ...n.stops.map((s) => s.site), ...n.stops.flatMap((st) => st.site.via === "define" ? st.site.handlers!.map((h) => ({ ...st.site, line: scopes[h].start, end: scopes[h].start, text: scopes[h].name.split(".").pop()! })) : []), ...(n.reentries ?? []).filter((r) => r.crosses || writes(firstNode.get(r.to)!)).map((r) => r.site)].filter((s): s is Site => !!s).sort((a, b) => a.line - b.line).filter((s, i, a) => a.findIndex((x) => x.line === s.line && x.text === s.text) === i); });
 
   const BOUND = new Set(["queue", "callback", "dynamic", "unresolved", "handoff"]);
   const cands: TraceNode[] = [];
@@ -267,7 +278,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     n.through = through;
     if (branchRec) { branchRec.hops.push(n); n.kids.forEach((k) => emit(k, parentStep, branchRec, [])); return; }
     const c = n.via?.site?.cond?.kind;
-    const branch = !!parentStep && !!c && !spine.has(n) && (ERROR_BRANCH.has(c) || !below(n));
+    const branch = !!parentStep && !spine.has(n) && (c ? ERROR_BRANCH.has(c) || !below(n) : !!target);
     const rec: StepRec = { n, branch, parentStep, hops: [] };
     all.push(rec);
     n.kids.forEach((k) => emit(k, branch ? parentStep : rec, branch ? rec : null, []));
@@ -291,7 +302,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     const ent = n.entry;
     const entrySpan: Span[] = ent ? [[ent.line, Math.min(ent.end, ent.line + 2)]] : [];
     const whole = !ent && n.end - n.start <= 24 && n.keys.length < 3;
-    const spans: Span[] = [...entrySpan, ...(entrySpan.length ? [] : whole ? [[n.start, n.end] as Span] : [[n.start, n.start] as Span]), ...n.keys.filter((s) => s.file === n.file).slice(0, 5).map((s): Span => [s.line, Math.min(s.end ?? s.line, s.line + 6)])];
+    const spans: Span[] = [...entrySpan, ...(entrySpan.length ? [] : whole ? [[n.start, n.end] as Span] : [[n.start, n.keys.some((s) => s.file === n.file) ? n.start : Math.min(n.end, n.start + 6)] as Span]), ...n.keys.filter((s) => s.file === n.file).slice(0, 5).map((s): Span => [s.line, Math.min(s.end ?? s.line, s.line + 6)])];
     const lines = merge(spans, 3);
     const expect: string[] = [];
     for (const s of [...(ent ? [{ line: ent.line, text: ent.label.split("(")[0].split(" ")[0] }] : []), ...n.keys]) {
@@ -418,7 +429,7 @@ function merge(spans: Span[], gap: number) {
   const s = spans.filter(([a]) => a > 0).sort((x, y) => x[0] - y[0]);
   const out: Span[] = [];
   for (const [a, b] of s) { const last = out.at(-1); if (last && a <= last[1] + gap) last[1] = Math.max(last[1], b); else out.push([a, b]); }
-  return out.slice(0, 4);
+  return out;
 }
 function expectFor(s: { line: number; text?: string; keyword?: string }, L: string[], ranges: Span[]) {
   if (!ranges.some(([a, b]) => s.line >= a && s.line <= b)) return null;
