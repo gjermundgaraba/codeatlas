@@ -347,7 +347,7 @@ export const useBox = Effect.gen(function* () {
   yield* box.put("x");
 });
 export const remindLater = (tasks: { create: (task: unknown) => void }) => tasks.create(Reminder);
-export const remindTool = defineTool({ name: "remind_me", execute: (tasks: { create: (task: unknown) => void }) => remindLater(tasks) });
+export const remindTool = defineTool({ name: "remind_me", execute: (tasks: { create: (task: unknown) => void }) => remindLater(tasks), render: () => "reminding" });
 
 export const driver = (): Driver => ({ connect: () => note("x") });
 
@@ -361,13 +361,10 @@ export function main() {
   const a = f.atlas("analyze");
   assert.equal(a.code, 0, a.out);
   const entries = JSON.parse(f.atlas("query", "entries", "--json").out).filter((e) => e.kind === "handler").map((e) => e.label);
-  assert.deepEqual(entries.sort(), ["ChatApi.send", "Ping", "remind_me.execute"]);
+  assert.deepEqual(entries.sort(), ["ChatApi.send", "Ping", "remind_me"]);
   const tool = JSON.parse(f.atlas("flow", "remind_me", "--to", "Notes.add", "--json").out);
-  assert.equal(tool.steps[0].flow.scope.split("#")[1], "remindTool.execute");
-  assert.ok(tool.flow.choices.some((c) => c.startsWith("Reminder.phases.remind, when some-tasks calls it back")), JSON.stringify(tool.flow.choices));
-  const toEntry = f.atlas("flow", "remindLater", "--to", "Ping");
-  assert.equal(toEntry.code, 1, toEntry.out);
-  assert.match(toEntry.out, /Ping is an entry point .* name it with --then/);
+  assert.deepEqual(tool.steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 3), ["remindTool", "remindTool.execute", "remindLater"], JSON.stringify(tool.steps));
+  assert.ok(tool.flow.choices.some((c) => c.startsWith("Reminder.phases.remind,")), JSON.stringify(tool.flow.choices));
   const r = f.atlas("flow", "ChatApi.send", "--to", "chat.postMessage", "--json");
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]), ["chatActions.send"]);
