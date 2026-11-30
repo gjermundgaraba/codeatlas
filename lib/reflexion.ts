@@ -47,7 +47,8 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   const bound = new Set([...binds.map((b) => b.element), ...serviceElement.values()]);
   const lift = (k: string) => (code.has(k) ? k.split(".").slice(0, 2).join(".") : k);
   const covers = (anc: string, k: string) => k === anc || k.startsWith(anc + ".");
-  const checkable = (e: string) => bound.has(e) || [...code].some((k) => covers(e, k));
+  const mapped = (e: string) => [...code].some((k) => covers(e, k));
+  const checkable = (e: string) => bound.has(e) || mapped(e);
 
   const deps = new Map<string, { from: string; to: string; items: Item[] }>();
   const add = (a: string | null, b: string | null, item: Item) => {
@@ -78,6 +79,7 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     const from = r.source.model, to = r.target.model;
     if (r.tags?.includes("generated")) continue;
     const asCode = (e: string) => (checkable(e) ? e : [...components].filter((k) => e.startsWith(k + ".")).sort((x, y) => y.length - x.length)[0] ?? e);
+    if (bound.has(from) && !mapped(from)) { unchecked.push({ id, from, to, title: r.title ?? "", evidence: r.metadata?.evidence ?? "", reason: `${from} is bound, and the code shows dependencies into a bound element, never out of it` }); continue; }
     const d: Declared = { id, from: asCode(from), to: asCode(to), title: r.title ?? "", evidence: r.metadata?.evidence ?? "" };
     if (d.from !== from || d.to !== to) d.declaredAs = `${from} -> ${to}`;
     if (d.from === d.to) { unchecked.push({ ...d, from, to, reason: `both ends are inside ${d.from}` }); continue; }
@@ -161,8 +163,8 @@ export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { leve
     }
   }
   if (r.unchecked.length && !cls) {
-    L.push(`\nnot checkable (an end is outside the code; bind it in atlas.json reflexion.bind to check it):`);
-    for (const u of r.unchecked) L.push(`  ${u.from} -> ${u.to} '${u.title}'`);
+    L.push(`\nnot checkable (bind an end outside the code in atlas.json reflexion.bind to check it):`);
+    for (const u of r.unchecked) L.push(`  ${u.from} -> ${u.to} '${u.title}': ${u.reason}`);
   }
   return L.join("\n");
 }

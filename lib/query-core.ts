@@ -452,7 +452,7 @@ export function packFacts({ graph, units, entries, files, fileEdges, owner, modu
     moduleOrder, units, entries,
     files: fl.map((f): [string, string, number, number, [string, number][]] => { const r = files[f]; return [f, r.module, r.test ? 1 : 0, r.loc, (r.defs ?? []).map((d): [string, number] => [d.name, d.start])]; }),
     decls: ids.map((id): [number, string, string, number, number] => { const d = graph.decls[id]; return [fi.get(d.file)!, d.name, d.kind, d.start, d.end]; }),
-    refs: graph.refs.map((r): [number, number, number, number, number] => [di.get(r.from)!, di.get(r.to)!, r.kind === "type" ? 1 : 0, r.count ?? 1, r.line]),
+    refs: graph.refs.map((r): [number, number, number, number, number] => [di.get(r.from)!, di.get(r.to)!, r.kind === "type" ? 1 : 0, r.count ?? 1, r.lines[0]!]),
     edges: fileEdges.map((e): [number, number, number, number, string[], number] => [fi.get(e.from)!, fi.get(e.to)!, e.typeOnly ? 1 : 0, e.weight, e.names, e.line]),
     owner: fl.map((f) => owner[f] ?? null),
   };
@@ -462,7 +462,7 @@ export function unpackFacts(p: Packed): IndexFacts {
   const files = Object.fromEntries(p.files.map(([f, module, test, loc, defs]) => [f, { module, test: !!test, loc, defs: defs.map(([name, start]) => ({ name, start })) }]));
   const decls: Record<string, { file: string; name: string; kind: string; start: number; end: number }> = {}, ids: string[] = [];
   for (const [fi, name, kind, start, end] of p.decls) { const id = `${fl[fi]}#${name}`; ids.push(id); decls[id] = { file: fl[fi], name, kind, start, end }; }
-  const refs = p.refs.map(([a, b, t, count, line]) => ({ from: ids[a], to: ids[b], kind: t ? "type" as const : "value" as const, count, line }));
+  const refs = p.refs.map(([a, b, t, count, line]) => ({ from: ids[a], to: ids[b], kind: t ? "type" as const : "value" as const, count, lines: [line] }));
   const fileEdges = p.edges.map(([a, b, t, weight, names, line]) => ({ from: fl[a], to: fl[b], typeOnly: !!t || undefined, weight, names, line }));
   const owner = Object.fromEntries(fl.map((f, i) => [f, p.owner[i]]).filter((x): x is [string, string] => !!x[1]));
   return { graph: { decls, refs }, units: p.units, entries: p.entries, files, fileEdges, owner, moduleOrder: p.moduleOrder };

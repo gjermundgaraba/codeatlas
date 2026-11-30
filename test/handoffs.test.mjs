@@ -84,8 +84,20 @@ test("a misplaced key in atlas.json fails with its path", () => {
   f.write("atlas.json", original);
 });
 
-test("a declared relation from an element nested in a component is checked as that component", () => {
+test("a declared relation from an element nested in a component is checked as that component, and one from a bound external is not checkable", () => {
+  const original = f.read("atlas.json");
+  setConfig((c) => { c.reflexion = { bind: [{ element: "payments", imports: ["^stripe$"] }] }; });
   f.write("content/model/intent.c4", `model {
+  payments = external 'Payments' {
+    metadata {
+      evidence '⟦packages/api/src/server.ts#L5⟧'
+    }
+  }
+  payments -> system.api 'confirms payments' {
+    metadata {
+      evidence '⟦packages/api/src/server.ts#L3⟧'
+    }
+  }
   extend system.api.src {
     handler = component 'Request handler' {
       metadata {
@@ -113,10 +125,12 @@ test("a declared relation from an element nested in a component is checked as th
 }
 `);
   const r = JSON.parse(f.atlas("reflexion", "--json").out);
-  assert.deepEqual(r.unchecked.map((u) => u.to), ["system.api.cache"], "a store nested in a container is not the container");
+  assert.deepEqual(r.unchecked.map((u) => `${u.from} -> ${u.to}`).sort(), ["payments -> system.api", "system.api.src.handler -> system.api.cache"], "a store nested in a container is not the container, and code never depends out of a bound element");
   const row = r.levels.container.find((x) => x.from === "system.api" && x.to === "system.store");
   assert.equal(row.class, "convergence");
+  assert.equal(r.counts.container.absence, 0);
   fs.rmSync(path.join(f.dir, "content/model/intent.c4"));
+  f.write("atlas.json", original);
 });
 
 test("a claim audited wrong or partial, then rewritten and marked fixed, passes check", () => {
@@ -671,7 +685,7 @@ export class ${name} extends Context.Service<${name}, { readonly run: () => numb
   assert.equal(f.atlas("analyze").code, 0);
 });
 
-test("a service a function re-provides inline stays a component with its layer", () => {
+test("a service a function re-provides inline stays a component with its layer, a service lives where its provider is, and a relation's evidence counts the services each range names", () => {
   f.writeRepo("packages/store/src/clock.ts", `import { Context, Layer } from "effect";
 export class Clock extends Context.Service<Clock, { readonly now: () => number }>()("Clock") {
   static readonly layer = Layer.succeed(Clock, { now: () => 0 });
@@ -679,10 +693,23 @@ export class Clock extends Context.Service<Clock, { readonly now: () => number }
 `);
   f.writeRepo("packages/api/src/jobs.ts", `import { Effect } from "effect";
 import { Clock } from "../../store/src/clock.js";
+const stamp = () => 1;
 export const runJobs = Effect.gen(function* () {
   const clock = yield* Clock;
-  return yield* Effect.succeed(clock.now()).pipe(Effect.provideService(Clock, clock));
+  const n = stamp();
+  return yield* Effect.succeed(clock.now() + n).pipe(Effect.provideService(Clock, clock));
 });
+`);
+  f.writeRepo("packages/store/src/ledger.ts", `import { Context } from "effect";
+export class Ledger extends Context.Service<Ledger, { readonly at: () => number }>()("Ledger") {}
+`);
+  f.writeRepo("packages/api/src/ledger-live.ts", `import { Effect, Layer } from "effect";
+import { Clock } from "../../store/src/clock.js";
+import { Ledger } from "../../store/src/ledger.js";
+export const LedgerLive = Layer.effect(Ledger, Effect.gen(function* () {
+  const clock = yield* Clock;
+  return { at: () => clock.now() };
+}));
 `);
   f.git("add", ".");
   f.git("commit", "-qm", "clock");
@@ -690,7 +717,19 @@ export const runJobs = Effect.gen(function* () {
   setConfig((c) => { c.model.componentsFrom = "units"; });
   const a = f.atlas("analyze");
   assert.equal(a.code, 0, a.out);
-  assert.match(f.read("content/model/components.generated.c4"), /component 'Clock' \{[\s\S]*?description 'Provided by Clock\.layer\. 1 file/);
+  const generated = f.read("content/model/components.generated.c4");
+  assert.match(generated, /component 'Clock' \{[\s\S]*?description 'Provided by Clock\.layer\. 1 file/);
+  assert.match(generated, /system\.api\.src\.ledger -> system\.store\.src\.clock 'needs Clock'/);
+  f.write("content/model/clock.c4", `model {
+  system.api.src -> system.store.src 'reads the clock' {
+    metadata {
+      evidence '⟦packages/api/src/jobs.ts#L5⟧ ⟦packages/api/src/jobs.ts#L6⟧'
+    }
+  }
+}
+`);
+  assert.doesNotMatch(f.atlas("check").out, /reads the clock|system\.api\.src -> system\.store\.src:/);
+  fs.rmSync(path.join(f.dir, "content/model/clock.c4"));
   f.write("atlas.json", original);
   assert.equal(f.atlas("analyze").code, 0);
 });

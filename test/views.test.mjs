@@ -87,18 +87,21 @@ test("a model view with more relations than twice its elements fails check", () 
 test("model evidence that cites no lines, or lines that do not reach its target, fails check", () => {
   const item = (head, evidence) => `  ${head} {\n    metadata {\n      evidence '${evidence}'\n    }\n  }`;
   f.write("content/model/made-up.c4", `model {
-  extend system.store {
-${item("orders = store 'Order array'", "⟦packages/store/src/db.ts#L1⟧")}
+  extend system.store.src {
+${item("orders = component 'Order array'", "⟦packages/store/src/db.ts#L1⟧")}
   }
 ${item("payments = external 'Payments'", "the payments service, see packages/pay/src/client.ts")}
-${item("system.api.src -> system.store.orders 'keeps orders'", "⟦packages/api/src/server.ts#L5⟧")}
+${item("ledger = external 'Ledger'", "⟦packages/store/src/db.ts#L1⟧")}
+${item("system.api.src -> ledger 'records orders'", "⟦packages/api/src/server.ts#L5⟧")}
+${item("system.api.src -> system.store.src.orders 'keeps orders'", "⟦packages/api/src/server.ts#L5⟧")}
 ${item("system.api.src -> system.store.src 'saves orders'", "⟦packages/api/src/server.ts#L5⟧")}
 }
 `);
   const out = f.atlas("check").out;
   assert.match(out, /model element payments: cites no lines/);
-  assert.match(out, /model relation system\.api\.src -> system\.store\.orders: its evidence calls saveOrder, not code in system\.store\.orders/);
+  assert.match(out, /model relation system\.api\.src -> system\.store\.src\.orders: its evidence calls saveOrder, not code in system\.store\.src\.orders/);
   assert.doesNotMatch(out, /system\.api\.src -> system\.store\.src:/);
+  assert.doesNotMatch(out, /system\.api\.src -> ledger:/, "an external's citation is where the code reaches it, not its own code");
   fs.rmSync(path.join(f.dir, "content/model/made-up.c4"));
 });
 
