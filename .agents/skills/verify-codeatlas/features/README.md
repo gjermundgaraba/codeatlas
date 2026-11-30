@@ -1,16 +1,12 @@
 # codeatlas verification map
 
-The maintained source for verifying what an atlas author meets: the `atlas` CLI and the static site `atlas build` writes. Read this index, then drive the feature file for the surface a change touches. `../SKILL.md` has Launch, Doctor, the tests and the evidence rules; this map assumes them.
+The maintained source for verifying what an atlas author meets: the `atlas` CLI and the static site `atlas build` writes. Read this index, then drive the feature file for the surface a change touches. `../SKILL.md` owns Launch, Doctor, the disposable atlas, how to drive the site and where evidence goes; this map assumes them.
 
 ## Baseline
 
-Every recipe starts from a disposable atlas that has been analyzed and given the baseline content below, unless its preconditions say otherwise. Run from the repository root:
+Every recipe starts from a disposable atlas made as `../SKILL.md` says, with `$ATLAS` and `$A` set and `analyze` run, plus `REPO="$(dirname "$ATLAS")/shop"` and the content below, unless its preconditions say otherwise. From `$ATLAS`:
 
 ```sh
-ATLAS=$(node --input-type=module -e 'const { makeFixture } = await import("./test/fixture.mjs"); console.log(makeFixture().dir)')
-A="node $PWD/bin/atlas.ts"
-REPO="$(dirname "$ATLAS")/shop"
-cd "$ATLAS" && $A analyze
 cat > content/model/views.c4 <<'EOF'
 views {
   view containers {
@@ -35,18 +31,13 @@ EOF
 $A check
 ```
 
-`check` prints `no problems`. The fixture's target is `$REPO`, a git repository with one commit, `init`; its files are `packages/api/src/{server,health}.ts` and `packages/store/src/{orders,db}.ts`. Analyze ends with `clusters: skipped (uv not found)` when `uv` is missing; nothing else needs it.
+`check` prints `no problems`. The fixture's target `$REPO` is a git repository with one commit; its files are `packages/api/src/{server,health}.ts` and `packages/store/src/{orders,db}.ts`.
 
 ## Driving conventions
 
-- Run every CLI command from `$ATLAS` as `$A <command>`, and record its exit code: `check`, `rules` and `build` signal problems through it.
-- Drive the site with agent-browser against the server Launch starts, at `agent-browser set viewport 1280 720 2`. Prefer the handles the feature files name (ARIA roles and labels, `data-mount` hosts, link text) over CSS position.
-- Undo what a recipe adds to `content/` or commits to `$REPO` before the next recipe, or start a new disposable atlas; the baseline assumes one commit.
-
-## Proof
-
-- CLI proof is the command, its decisive stdout or stderr, and its exit code, plus the file it says it wrote.
-- Site proof is a screenshot of the state, inspected before it is cited, and the DOM or accessibility fact that shows it works.
+- Run every CLI command from `$ATLAS` as `$A <command>` and record its exit code: `check`, `rules` and `build` signal problems through it, not only through their last line.
+- Prefer the handles the feature files name (ARIA roles and labels, `data-mount` hosts, link text) over CSS position.
+- Undo what a recipe adds to `content/` before the next one; leftover files change the claim counts. A recipe that commits to `$REPO` gets a new disposable atlas, since the baseline assumes one commit.
 - A content change is proven by a second view of it: `check` output and the built page, not one of them.
 - Report an entry point you could not drive with the command you ran and what was missing; never report it verified through another entry point.
 

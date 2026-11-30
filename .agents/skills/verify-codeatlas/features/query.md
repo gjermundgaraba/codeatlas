@@ -32,8 +32,8 @@ Preconditions:
 - **Path both ways.** Run `$A query path handleRequest saveOrder --json` and `$A query path handleRequest --to saveOrder --json`. Both exit 0 and `diff` finds no difference.
 - **Why.** Run `$A query why handleRequest saveOrder`. It prints `handleRequest → saveOrder: 1 declaration-level edges` and `handleRequest uses saveOrder  (packages/api/src/server.ts:5)`.
 - **Entries, cycles, map.** `$A query entries` prints `No entry points found; …`; `$A query cycles` prints `0 module cycles, 0 file cycles …`; `$A query map orders` ranks `packages/store/src/orders.ts` first.
-- **Who provides.** `$A query who-provides saveOrder` exits 1 with `atlas: saveOrder is not an Effect service or external; who-provides answers for services`.
-- **Matrix.** Run `$A query matrix`. It prints `1 packages/store/src`, `2 packages/api/src` and `0 upward dependencies …`. `$A query matrix --level component --json` has row keys `store.src` and `api.src`, the values of `facts/model-map.json`. `--level unit` exits 1 with `no unit level in this atlas; available: module, component`.
+- **Who provides.** `$A query who-provides saveOrder` exits 1, saying `saveOrder` is not an Effect service or external.
+- **Matrix.** Run `$A query matrix`. It prints `1 packages/store/src`, `2 packages/api/src` and `0 upward dependencies …`. `$A query matrix --level component --json` has row keys `store.src` and `api.src`, the values of `facts/model-map.json`. `--level unit` exits 1 and names the available levels, `module, component`.
 - **Explore.** Open `explore.html`. Fill the `About` combobox (`#qx-thing`) with `saveOrder` and click the option `saveOrder function packages/store/src/orders.ts:3`. The URL becomes `?q=uses&thing=packages%2Fstore%2Fsrc%2Forders.ts%23saveOrder`, `#qx-answer h2` reads `Who uses saveOrder?`, the answer lists `handleRequest` with chips `server.ts:3` and `server.ts:5`, and the CLI line reads `atlas query uses packages/store/src/orders.ts#saveOrder`. The `Who provides saveOrder?` radio is disabled. Reload; the answer stays.
 - **Matrix page.** Open `matrix.html`. The rows are labeled `store` and `api`. Click `td[data-i="1"][data-j="0"]`; an `aside.dsm-sheet` titled `packages/api/src → packages/store/src` lists `handleRequest uses saveOrder` with its chip, and `Close` removes it. Click the `Components` radio in the `Level` radiogroup; the URL becomes `?level=component`.
 - **Embed.** On `orders.html`, the `Who calls saveOrder` figure lists `handleRequest` and reads `atlas query uses saveOrder`. `Open in Explore` opens `explore.html?q=uses&thing=saveOrder` with the same answer.
@@ -41,6 +41,5 @@ Preconditions:
 ## Gotchas
 
 - The fixture has no Effect, so `who-provides` can only be driven to its refusal; its answer needs a repository with Effect services.
-- `query map` with no words prints `No file or definition matches [].` and exits 0; give it `--focus` or a word.
 - Explore keeps its state in the query string, not the hash. Picking a suggestion puts the declaration's full id in the URL and the CLI line; arriving by link keeps the bare name.
 - The browser answers come from `data/explore.json` built at `atlas build`, so rebuild after `analyze` before comparing them with the CLI.

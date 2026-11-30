@@ -22,10 +22,10 @@ Preconditions:
 
 - A new baseline atlas, plus a second commit in `$REPO`: add `packages/store/src/audit/log.ts` exporting `function record(event: string)`, put `import { record } from "./audit/log.js";` on line 2 of `packages/store/src/orders.ts` and call `record("saved " + order.id);` after `db.push(order);`, then `git -C "$REPO" add -A && git -C "$REPO" commit -qm "Audit every saved order"`. Do not rerun `analyze`.
 
-- **Text.** Run `$A diff HEAD~1..HEAD --id audit`. It prints `diff …: 1 commit, 2 files (+5 −0), 2 declarations changed, 2 components touched`, `added   store.audit`, `edited  store.src`, `new dependency store.src -> store.audit  (packages/store/src/orders.ts:2)`, a `blast:` line, `risk: new divergence (component) system.store.src -> system.store.audit`, and `page: build/changes/audit.html (one file; …)`.
+- **Text.** Run `$A diff HEAD~1..HEAD --id audit`. It reports component `store.audit` added and `store.src` edited, the new dependency `store.src -> store.audit` at `packages/store/src/orders.ts:2`, the blast radius, a new-divergence risk, and the page `build/changes/audit.html`.
 - **JSON.** Run `$A diff HEAD~1..HEAD --id audit --json`. `edgesAdded` is `store.src → store.audit` at `packages/store/src/orders.ts` line 2, `decls` marks `record` `added` and `saveOrder` `edited`, and `risks.staleClaims` is `[]`. `facts/changes/audit.json` exists.
-- **Stale claims.** Append `saveOrder stores the order. ⟦packages/store/src/orders.ts#L3-L6⟧` to the page and run `$A check`, then `$A diff HEAD~1..HEAD --id audit`. It prints `atlas: 1 claim cite lines this change edits`, and the JSON's `risks.staleClaims` holds `orders#2`.
-- **Bad range.** Run `$A diff nope..HEAD; echo $?`. It prints `atlas: Command failed: git -C … rev-parse --verify nope^{commit}`, git's `fatal:` line and `1`, with no stack trace.
+- **Stale claims.** Append `saveOrder stores the order. ⟦packages/store/src/orders.ts#L3-L6⟧` to the page and run `$A check`, then `$A diff HEAD~1..HEAD --id audit`. It counts 1 claim whose lines the change edits, and the JSON's `risks.staleClaims` holds `orders#2`.
+- **Bad range.** Run `$A diff nope..HEAD; echo $?`. It prints an `atlas: Command failed: git …` error and exits `1`, with no stack trace.
 - **Standalone page.** Open `file://$ATLAS/build/changes/audit.html`. The heading reads `Audit every saved order`, a `figure.diagram` draws `store.src` → `audit`, and the page loads no stylesheet or script by URL. Each file is a collapsed `details.file`; opening one shows its `pre.hunk`.
 - **Site page.** `$A build`, then open `changes/audit.html` on the site. The navigation's Changes group links it as `Audit every saved order`, and Home's `Recent changes` card reads `2 files, 1 new and 0 removed dependencies`.
 
@@ -33,4 +33,3 @@ Preconditions:
 
 - `diff` analyzes both commits in temporary clones, so it needs no `analyze`; running `analyze` after the commit moves `facts/head.txt` and turns `risks.staleClaims` into `null`.
 - Without `model.containers` in `atlas.json`, every package gets its own components, so a new package is an added component. Only with declared containers does a file outside them land under `(no component)`.
-- Use a new fixture for each recipe that commits to `$REPO`; the baseline assumes one commit.

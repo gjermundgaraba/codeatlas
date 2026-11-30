@@ -37,7 +37,7 @@ A="node $PWD/bin/atlas.ts"
 (cd "$ATLAS" && $A analyze && $A check && $A build)
 ```
 
-`check` must print `no problems`. Add the content the change affects, such as a page under `content/pages/`, a view under `content/views/` or `content/rules.md`, citing the fixture's files (`packages/api/src/server.ts`, `packages/store/src/orders.ts`), then rerun `check` and `build`. For a change to what `check` rejects, also write content it must reject and show the problem it prints.
+`check` must print `no problems`. Add the content the change affects, starting from the feature map's baseline, then rerun `check` and `build`. For a change to what `check` rejects, also write content it must reject and show the problem it prints.
 
 Delete the fixture when done: `rm -rf "$(dirname "$ATLAS")"`.
 

@@ -44,4 +44,3 @@ Preconditions:
 - Reflexion reads `facts/model-map.json` from `analyze`; `check` runs it only when `content/model/` has `.c4` files.
 - Weak edges count as present: a type-only divergence from one file pair does not warn while `reflexion.weak` is `allow`, the default.
 - A curved arrow's bounding-box center is off its stroke, so a selector click misses it; click a point from `getPointAtLength` mapped through `getScreenCTM`.
-- The page shows component ids without the `system.` prefix.

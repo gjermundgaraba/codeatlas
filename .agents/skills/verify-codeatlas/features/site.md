@@ -27,7 +27,7 @@ Preconditions:
 - Doctor passes and `curl -sf http://127.0.0.1:<port>/index.html` succeeds.
 
 - **Build.** Run `$A build; echo $?`. It ends `site: …/build/site (1 pages, 0 walkthroughs, 1 views, viewer ok, 4 claims)` and `0`. `build/site/orders.html` and `build/site/model/index.html` exist.
-- **Gate.** Change the citation in `content/pages/orders.md` to `⟦packages/api/src/server.ts#L50⟧` and run `$A build; echo $?`. It prints the problem, then `atlas: 1 problems; fix them or pass --force to build anyway` and `1`. `$A build --force` builds. Restore the page and rebuild.
+- **Gate.** Change the citation in `content/pages/orders.md` to `⟦packages/api/src/server.ts#L50⟧` and run `$A build; echo $?`. It prints the problem, refuses to build unless `--force`, and exits `1`. `$A build --force` builds. Restore the page and rebuild.
 - **Home.** Open `index.html`. The heading reads `shop atlas`, `The system` shows the `containers` model view, and the cards are `Architecture model`, `Structure and history`, `Declared vs actual`, `Explore`, `Dependency matrix` and `Claims and verdicts`. The caption reads `4 claims checked against commit <8 hex>.`
 - **Content page.** Open `Orders` from the navigation. Its meta reads `1 claims` (the page's own; the diagram's claims belong to `view/order`). It has a link `server.ts:3-6`, a `figure.diagram` whose SVG has buttons `handleRequest` and `calls`, a `likec4-view` with `view-id="containers"`, and the `Who calls saveOrder` answer listing `handleRequest`.
 - **Popover.** Click `server.ts:3-6`. A dialog named `Cited lines` shows `packages/api/src/server.ts:3-6` with `return saveOrder(order);`. Press Escape; it closes. Click the diagram's `calls` button; the dialog shows `packages/api/src/server.ts:5`.
@@ -39,7 +39,7 @@ Preconditions:
 ## Gotchas
 
 - Open the site over HTTP, not `file://`: Explore and the matrix fetch `data/explore.json` and show `Could not load the facts` otherwise. `query:` answers are rendered at build time and need no server.
-- `--no-model`, or no `.c4` file, renders `model:` embeds as card links; the Architecture model page stays as long as `build/likec4-model.json` from an earlier `check` exists.
+- `--no-model`, or no `.c4` file, renders `model:` embeds as card links.
 - `atlas build --force` leaves out a walkthrough, diagram, change or eval file that fails to decode; the summary's counts drop by it.
-- `atlas build` deletes `build/site` first; keep evidence under `.amp/in/artifacts/verify-codeatlas/`, never in the site.
+- `atlas build` deletes `build/site` first, so evidence saved inside it is lost.
 - A page named `index.md` or `overview.md` becomes Home's intro and replaces the `shop atlas` heading.

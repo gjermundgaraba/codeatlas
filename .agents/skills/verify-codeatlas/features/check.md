@@ -25,19 +25,17 @@ Preconditions:
 
 - The README's baseline atlas; its `check` printed `no problems`.
 
-- **Pass.** Run `$A check; echo $?`. The first line is `check @ <8 hex>: 4 claims across 2 pages/walkthroughs; model 6 items`: `orders#1`, the diagram's node `api` and edge 1, and the starter model's `system` element, from the page and the diagram. Then `reflexion: 1 divergence (container), 1 divergence (component); …`, `no problems` and `0`. `build/claims.jsonl` holds the row `"id":"orders#1"`.
-- **Reflexion warnings.** Run `$A check --warnings`. It prints `warning: reflexion divergence (container): system.api -> system.store is not declared; 2 dependencies, e.g. packages/api/src/server.ts:5 handleRequest uses saveOrder` and the component one, and no `reflexion:` count line.
-- **Bad citation.** Append `It returns the id. ⟦packages/api/src/server.ts#L50⟧` to `content/pages/orders.md` and run `$A check; echo $?`. It prints `orders:10: packages/api/src/server.ts#L50-L50 range outside 1-7` and `1`. Remove the line.
-- **Bad embed.** Append `![Chart](chart:hotspotz)` to the page and run `$A check`. It prints `orders:10: chart:hotspotz is not a chart; use hotspots, coupling, clusters, modules`. Remove the line.
-- **Unknown key.** In `content/views/order.json`, rename the edge's `label` key to `lable` and run `$A check --no-model`. It prints `view/order: Expected no excess property (edges.0.lable)`. Restore the file.
-- **Diagram edge.** In `content/views/order.json`, change node `store`'s label to `db` and run `$A check --no-model`. It prints `view/order edge 1 api -> store: packages/api/src/server.ts#L5-L5 calls saveOrder, not db; …`. Restore the label.
-- **Audit wrong, then fixed.** Read the `orders#1` row's `id`, `key` and `claim` from `build/claims.jsonl` and write `content/audits/v1.jsonl` with one row `{"id","key","text","verdict":"wrong","note":"it is an array"}`. `$A check` prints `orders#1: audited wrong and not marked fixed: it is an array` and exits 1. Add `"fixed":true`; `$A check` prints `audits: 1 wrong` and `no problems`. Delete the file.
+- **Pass.** Run `$A check; echo $?`. It counts 4 claims (`orders#1`, the diagram's node `api` and edge 1, and the starter model's `system` element), folds the divergences into one `reflexion:` line, and ends `no problems` and `0`. `build/claims.jsonl` holds `orders#1`.
+- **Reflexion warnings.** Run `$A check --warnings`. It prints one `warning: reflexion divergence` line each for `system.api -> system.store` and `system.api.src -> system.store.src`, and no `reflexion:` count line.
+- **Bad citation.** Append `It returns the id. ⟦packages/api/src/server.ts#L50⟧` to `content/pages/orders.md` and run `$A check; echo $?`. The problem names `orders:10`, the citation and `range outside`, and the exit code is `1`. Remove the line.
+- **Bad embed.** Append `![Chart](chart:hotspotz)` to the page and run `$A check`. The problem names `orders:10` and says `chart:hotspotz is not a chart`. Remove the line.
+- **Unknown key.** In `content/views/order.json`, rename the edge's `label` key to `lable` and run `$A check --no-model`. The problem names `view/order` and the field `(edges.0.lable)`. Restore the file.
+- **Diagram edge.** In `content/views/order.json`, change node `store`'s label to `db` and run `$A check --no-model`. The problem names `view/order edge 1 api -> store` and says the line calls `saveOrder`, not `db`. Restore the label.
+- **Audit wrong, then fixed.** Read the `orders#1` row's `id`, `key` and `claim` from `build/claims.jsonl` and write `content/audits/v1.jsonl` with one row `{"id","key","text","verdict":"wrong","note":"it is an array"}`. `$A check` exits 1 with `orders#1: audited wrong and not marked fixed: …`. Add `"fixed":true`; `$A check` counts `audits: 1 wrong` and prints `no problems`. Delete the file.
 - **UNVERIFIED.** Append `UNVERIFIED: orders are never deleted.` to the page. `$A check` prints `UNVERIFIED markers: 1` and still `no problems`. Remove the line.
 
 ## Gotchas
 
 - `check` reads the target at the commit in `facts/head.txt`, the one `analyze` last saw, not the target's current `HEAD`.
-- `check` signals problems through its exit code; read it, not only the last line.
 - `--no-model` also skips model evidence, `model:` embeds and reflexion, so run without it for a change to those.
-- Claim ids are `<slug>#<n>` in the order `citationGroups` finds them; audit rows match by `key`, then text, then id.
-- Leftover views, walkthroughs or pages from an earlier recipe change the claim and source counts.
+- An audit row matches its claim by `key`, else by its text when it has one; only a row without text falls back to the id.
