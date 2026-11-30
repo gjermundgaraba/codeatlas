@@ -185,13 +185,13 @@ export const draftRule = (rule: string): ParsedRules => ({ rules: [{ id: "try", 
 
 export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
   const { one, side } = matcher(facts);
-  const endpoints: Endpoint[] = [...Object.keys(facts.files).map((file) => ({ id: file, file })), ...facts.edges.flatMap((e) => [e.from, e.to])];
+  const files: Endpoint[] = Object.keys(facts.files).map((file) => ({ id: file, file }));
   const problems = [...parsed.problems];
 
   const short = (id: string | undefined) => (id ? declName(id) : null);
   const target = (ep: Endpoint) => ep.file ?? (ep.external ? `external:${ep.external}` : `package:${ep.package}`);
   const describe = (e: Edge) => {
-    const to = short(e.to.node) ?? e.to.external ?? (e.to.package && !e.to.external ? e.to.package + (e.to.export ? `#${e.to.export}` : "") : e.to.file);
+    const to = short(e.to.node) ?? e.to.external ?? (e.to.package ? e.to.package + (e.to.export ? `#${e.to.export}` : "") : e.to.file);
     return `${short(e.from.node) ?? path.posix.basename(e.from.file!)} ${EDGES[e.kind]} ${to}`;
   };
   const evidence = (es: Edge[]): EvidenceRow[] => [...es].sort((a, b) => EDGE_RANK[a.kind] - EDGE_RANK[b.kind]).slice(0, 4).map((e) => ({ file: e.file, line: e.line, kind: e.kind, what: describe(e) }));
@@ -199,18 +199,15 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
   const results = parsed.rules.map((rule): RuleResult => {
     const c = compileRule(rule.block);
     const res: RuleResult = { id: rule.id, line: rule.line, statement: rule.statement ?? "", reason: rule.reason ?? "", block: (rule.block?.lines ?? []).map((l) => l.text).join("\n"), type: c.type, checked: 0, violations: [], exceptions: [], unusedExceptions: [], errors: [...c.errors] };
-    const sides = [c.from, c.to, c.scope, ...(c.sets ?? [])].filter((s): s is Side => !!s);
-    const sels = sides.flatMap((s) => s.all);
-    for (const s of sels) if (!endpoints.some((ep) => one(s, ep))) res.errors.push(`${s.raw} matches nothing in the facts`);
     if (res.errors.length) return finish(res);
     const kinds = c.edges ?? new Set(c.type === "acyclic" ? GROUPS.runtime : GROUPS.all);
     res.edgesLabel = c.edgesText ?? (c.type === "acyclic" ? "runtime" : "all");
+    const sels = [c.from, c.to, c.scope, ...(c.sets ?? [])].flatMap((s) => s?.all ?? []);
+    const endpoints = [...files, ...facts.edges.filter((e) => kinds.has(e.kind)).flatMap((e) => [e.from, e.to])];
+    for (const s of sels) if (!endpoints.some((ep) => one(s, ep))) res.errors.push(`${s.raw} matches nothing in the files or the ${res.edgesLabel} edges`);
+    if (res.errors.length) return finish(res);
     const unitRule = sels.some((s) => s.kind === "unit");
     const pool = facts.edges.filter((e) => kinds.has(e.kind) && e.from.file && (c.tests || !facts.files[e.from.file]?.test) && !(e.from.file === e.to.file && !(unitRule && e.from.node && e.to.node)));
-    const examined = pool.flatMap((e) => [e.from, e.to]);
-    for (const sd of sides) if (!examined.some((ep) => side(sd, ep))) res.errors.push(`${sd.all.map((s) => s.raw).join(", ")} matches no edge this rule examines, once its ! exclusions, tests: and edges: apply`);
-    if (res.errors.length) return finish(res);
-
     if (c.type === "acyclic") return finish(acyclic(res, c, pool));
     let considered: Edge[], hits: Edge[];
     if (c.type === "forbid") {
@@ -270,6 +267,7 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
   }
 
   function finish(res: RuleResult) {
+    if (!res.errors.length && !res.checked) res.errors.push("examines no edge once its ! exclusions, tests: and edges: apply");
     res.status = res.errors.length ? "invalid" : res.violations.length ? "violated" : res.exceptions.length ? "holds with exceptions" : "holds";
     const at = `rules.md:${res.line}: ${res.id}`;
     for (const e of res.errors) problems.push(`${at}: ${e}`);

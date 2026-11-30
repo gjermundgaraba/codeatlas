@@ -24,8 +24,7 @@ interface EdgeFacts {
 export function depEdges({ graph, units, entries, fileEdges }: EdgeFacts): Edge[] {
   const edges: Edge[] = [];
   const file = (f: string): Endpoint => ({ id: f, file: f });
-  const mod = Object.fromEntries((units?.externals ?? []).map((x) => [x.name, x.module]));
-  const unit = (id: string): Endpoint => (id.startsWith("external:") ? { id, external: id.slice(9), package: mod[id.slice(9)] } : { id, file: id.split("#")[0], node: id });
+  const unit = (id: string): Endpoint => (id.startsWith("external:") ? { id, external: id.slice(9) } : { id, file: id.split("#")[0], node: id });
   for (const e of fileEdges) edges.push({ from: file(e.from), to: file(e.to), kind: e.typeOnly ? "import-type" : "import", file: e.from, line: e.line, names: e.names });
   for (const r of graph.refs) {
     const a = graph.decls[r.from], b = graph.decls[r.to];
