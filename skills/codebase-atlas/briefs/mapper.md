@@ -38,7 +38,7 @@ Keep each page between 900 and 2,000 words.
 
 ## Citations
 
-Every factual sentence, bullet and table cell about the code ends with one or more citations in exactly this form: `⟦apps/server/src/run.ts#L120-L180⟧`.
+Every factual sentence, bullet and table cell about the code ends with one or more citations in exactly this form: `⟦apps/server/src/run.ts#L120-L180⟧`. `atlas check` fails any paragraph, bullet or table row on a page that is not `kind: note` and ends without a citation, a `(facts: …)` note or an `UNVERIFIED:` mark.
 
 - The path is relative to the target's root. Open the lines before citing them (`sed -n '120,180p' file` or `nl -ba file | sed -n '120,180p'`). Never cite from memory.
 - Cite the code, not its doc comment. Comments go stale; when a comment and the code disagree, the code is the claim and the disagreement is a gotcha.

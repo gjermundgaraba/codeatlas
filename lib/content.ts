@@ -159,6 +159,19 @@ export function citationGroups(line: string) {
   return groups.map((g) => ({ ...g, claim: line.slice(g.textStart, g.index).replace(CITE_RE, "").replace(/^[\s|*\->#\d.]+/, "").replace(/\s+/g, " ").trim() }));
 }
 
+const FACTS_RE = /\(facts:[^)]*\)/g;
+const TABLE_RULE_RE = /^\s*\|?\s*:?-{3,}/;
+const CONTINUES_RE = /^(?!\s*(?:[-*+>|#]|\d+[.)]\s|```|!\[|<))\s*\S/;
+/** The words a prose line of a cited page leaves after its last citation (or `(facts: …)`), which
+ *  `citationGroups` gives to no claim; null for a heading, a table's header or rule, an UNVERIFIED: line, or a
+ *  line the next line continues, since a wrapped sentence ends on its last line. */
+export function uncitedText(line: string, next = "") {
+  if (/^\s*#{1,6}\s/.test(line) || /\bUNVERIFIED:/.test(line) || TABLE_RULE_RE.test(line) || TABLE_RULE_RE.test(next) || CONTINUES_RE.test(next)) return null;
+  const end = Math.max(0, ...[...line.matchAll(CITE_RE), ...line.matchAll(FACTS_RE)].map((m) => m.index + m[0].length));
+  const tail = line.slice(end).replace(EMBED_RE, "").replace(/\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)|<[^>]*>/g, "").replace(/^\s*(?:[-*+>]|\d+[.)])\s+|^[\s.,;:)]+/, "").trim();
+  return /[\p{L}\p{N}]/u.test(tail) ? tail : null;
+}
+
 export interface EvidenceRange { path: string; start: number; end: number }
 export interface DiagramRef extends EvidenceRange { where: string; text: string }
 type DiagramFile = typeof DiagramFile.Type;

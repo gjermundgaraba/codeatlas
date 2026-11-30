@@ -38,6 +38,13 @@ test("a diagram edge must call the declaration it points at", () => {
   f.write("content/views/order.json", edge("saveOrder"));
   const ok = f.atlas("check", "--no-model");
   assert.equal(ok.code, 0, ok.out);
+  f.writeRepo("packages/api/src/audit.ts", 'import { saveOrder } from "../../store/src/orders.js";\nimport { db } from "../../store/src/db.js";\n\nexport const size = () => db.length;\nexport const keep = (o: { id: string }) => saveOrder(o);\n');
+  f.git("add", ".");
+  f.git("commit", "-qm", "audit");
+  assert.equal(f.atlas("analyze").code, 0);
+  f.write("content/views/order.json", edge("saveOrder").replace("server.ts#L5", "audit.ts#L1-L4"));
+  const imported = f.atlas("check", "--no-model");
+  assert.equal(imported.code, 0, imported.out);
   fs.rmSync(path.join(f.dir, "content/views/order.json"));
 });
 
@@ -53,8 +60,11 @@ test("a diagram edge without evidence, or to a missing node, fails check", () =>
 });
 
 test("an embed must name an existing view, chart, eval or agent file", () => {
-  f.write("content/pages/orders.md", "# Orders\n\nThe API hands each order to the store. ⟦packages/api/src/server.ts#L3-L6⟧\n\n![Flow](view:nope)\n![Chart](chart:hotspotz)\n![Eval](eval:nope)\n![Draft](agentfile:NOPE.md)\n");
+  f.write("content/pages/orders.md", "# Orders\n\nThe API hands each order to the store. ⟦packages/api/src/server.ts#L3-L6⟧\n\n![Flow](view:nope)\n![Chart](chart:hotspotz)\n![Eval](eval:nope)\n![Draft](agentfile:NOPE.md)\n![Containers](model:containers)\n\nIt has 91 revisions and no tests.\n\nEach order is saved once (facts: hotspots).\n");
   const out = f.atlas("check", "--no-model").out;
+  assert.match(out, /^model: not checked \(--no-model\): model evidence, reflexion and 1 model: embeds \(orders:9 model:containers\)$/m);
+  assert.match(out, /orders:11: ends without a citation: "It has 91 revisions and no tests\."/);
+  assert.doesNotMatch(out, /orders:(3|13):/);
   assert.match(out, /orders:5: view:nope has no content\/views\/nope\.json or \.html/);
   assert.match(out, /orders:6: chart:hotspotz is not a chart/);
   assert.match(out, /orders:7: eval:nope has no content\/evals\/nope\.json/);
@@ -99,7 +109,7 @@ ${item("system.api.src -> system.store.src 'saves orders'", "⟦packages/api/src
 `);
   const out = f.atlas("check").out;
   assert.match(out, /model element payments: cites no lines/);
-  assert.match(out, /model relation system\.api\.src -> system\.store\.src\.orders: its evidence calls or names saveOrder, not code in system\.store\.src\.orders/);
+  assert.match(out, /made-up\.c4:24: model relation system\.api\.src -> system\.store\.src\.orders: its evidence calls or names saveOrder, not code in system\.store\.src\.orders/);
   assert.doesNotMatch(out, /system\.api\.src -> system\.store\.src:/);
   assert.doesNotMatch(out, /system\.api\.src -> ledger:/, "an external's citation is where the code reaches it, not its own code");
   fs.rmSync(path.join(f.dir, "content/model/made-up.c4"));
@@ -125,7 +135,7 @@ test("the guide needs at least three diagrams, a walkthrough is drawn as one wit
   const r = f.atlas("check");
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /guide: 2 diagrams; embed at least 3/);
-  assert.match(r.out, /guide: model:nosuch is not a view in content\/model/);
+  assert.match(r.out, /guide:7: model:nosuch is not a view in content\/model/);
   assert.match(r.out, /walkthrough:nosuch has no content\/walkthroughs\/nosuch\.json/);
   assert.match(r.out, /walkthrough\/order\/reply: name its from and to/);
   fs.rmSync(path.join(f.dir, guide));

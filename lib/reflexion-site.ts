@@ -21,12 +21,11 @@ export function reflexionPage(r: Reflexion, cite: CiteChip) {
     return `<tr id="rx-${row.level}-${n}" data-level="${row.level}" data-class="${row.class}" data-weak="${row.weak ? 1 : 0}"><td><span class="rx-class ${row.class}">${row.class}</span></td><td><code>${esc(short(row.from))}</code> → <code>${esc(short(row.to))}</code><div class="ui-caption">${esc(row.fromTitle)} → ${esc(row.toTitle)}</div></td><td>${decl}</td><td>${evid}</td></tr>`;
   };
   const data: Record<string, ReflexionLevel> = {};
-  const sections = ["container", "component"].map((level) => {
-    const rows = r.levels[level];
+  const sections = Object.entries(r.levels).map(([level, rows]) => {
     const nodes = [...new Set(rows.flatMap((x) => [x.from, x.to]))].map((id) => ({ id, label: short(id), title: rows.find((x) => x.from === id)?.fromTitle ?? rows.find((x) => x.to === id)?.toTitle ?? id }));
     data[level] = { nodes, arrows: rows.map((x, n) => ({ from: x.from, to: x.to, cls: x.class, total: x.total, weak: x.weak, row: `rx-${level}-${n}` })) };
-    const c = r.counts[level];
-    return `<h2>${level === "container" ? "Containers" : "Components"}</h2><p class="ui-muted">${c.convergence} convergences, ${c.divergence} divergences, ${c.absence} absences${c.weak ? `; ${c.weak} weak (only type-only evidence from one file pair)` : ""}.</p>
+    const c = r.counts[level as keyof typeof r.counts]!;
+    return `<h2>${{ container: "Containers", component: "Components", unit: "Units" }[level]}</h2><p class="ui-muted">${c.convergence} convergences, ${c.divergence} divergences, ${c.absence} absences${c.weak ? `; ${c.weak} weak (only type-only evidence from one file pair)` : ""}.</p>
 <div class="rx-view" data-level="${level}"></div>
 <table class="rx-table" id="rx-table-${level}"><thead><tr><th>Class</th><th>Arrow</th><th>Declared</th><th>Evidence</th></tr></thead><tbody>${rows.map(rowHtml).join("")}</tbody></table>`;
   });

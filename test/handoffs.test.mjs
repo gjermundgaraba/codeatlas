@@ -25,6 +25,7 @@ test("a fresh atlas builds before any agent stage and analyze preserves hand edi
   const b = f.atlas("build");
   assert.equal(b.code, 0, b.out);
   assert.match(b.out, /no problems/);
+  assert.match(b.out, /^TODO markers: 1 \(system\.c4:\d+: model element system\)$/m);
   const model = "content/model/system.c4";
   const starter = f.read(model);
   assert.match(starter, /system = softwareSystem[\s\S]*?evidence '⟦README\.md#L1-L4⟧'/);
@@ -724,6 +725,11 @@ export const LedgerLive = Layer.effect(Ledger, Effect.gen(function* () {
   return { at: () => clock.now() };
 }));
 `);
+  f.writeRepo("packages/api/src/greeter.ts", `import { Context, Layer } from "effect";
+export class Greeter extends Context.Service<Greeter, { readonly hi: () => string }>()("Greeter") {
+  static readonly layer = Layer.succeed(Greeter, { hi: () => "hi" });
+}
+`);
   f.git("add", ".");
   f.git("commit", "-qm", "clock");
   const original = f.read("atlas.json");
@@ -742,6 +748,22 @@ export const LedgerLive = Layer.effect(Ledger, Effect.gen(function* () {
 }
 `);
   assert.doesNotMatch(f.atlas("check").out, /reads the clock|system\.api\.src -> system\.store\.src:/);
+  f.write("content/model/clock.c4", `model {
+  system.api.src.ledger -> system.store.src.clock 'stamps entries' {
+    metadata {
+      evidence '⟦packages/api/src/ledger-live.ts#L5⟧'
+    }
+  }
+  system.api.src.greeter -> system.store.src.clock 'greets on time' {
+    metadata {
+      evidence '⟦packages/api/src/greeter.ts#L3⟧'
+    }
+  }
+}
+`);
+  const rx = f.atlas("reflexion", "--level", "unit");
+  assert.match(rx.out, /convergence system\.api\.src\.ledger -> system\.store\.src\.clock  \[declared 'stamps entries'\]/);
+  assert.match(rx.out, /absence     system\.api\.src\.greeter -> system\.store\.src\.clock  \[declared 'greets on time'\]/, "a unit's declaration is not met by its folder siblings' code");
   fs.rmSync(path.join(f.dir, "content/model/clock.c4"));
   f.write("atlas.json", original);
   assert.equal(f.atlas("analyze").code, 0);

@@ -1,6 +1,6 @@
 import { entryId, entryNamed, type Decl, type Def, type Entry, type FileEdge, type FileRecord, type Graph, type Layer, type Service, type Units } from "./facts.ts";
 import { cycles, layerOrder, lift, pageRank } from "./digraph.ts";
-import { EDGES, EDGE_RANK, depEdges, follows, importGraph, typeOnly, type EdgeKind } from "./edges.ts";
+import { EDGES, EDGE_RANK, finestEdges, follows, importGraph, typeOnly, type EdgeKind } from "./edges.ts";
 
 type IndexFile = Pick<FileRecord, "module" | "test" | "loc"> & { defs: Pick<Def, "name" | "start">[] };
 export interface IndexFacts {
@@ -53,8 +53,8 @@ export function buildIndex({ graph, units, entries, files, fileEdges, owner, mod
     for (const s of units.services) node(s.id, {}).service = s;
   }
   for (const e of entries) node(entryId(e), { label: `${e.kind} ${e.label}`, file: e.file, line: e.line, kind: "Entry" });
-  for (const d of depEdges({ graph, units, entries, fileEdges })) {
-    if (d.from.id === d.to.id || ((d.kind === "import" || d.kind === "import-type") && (covered.has(d.from.id) || covered.has(d.to.id)))) continue;
+  for (const d of finestEdges({ graph, units, entries, fileEdges })) {
+    if (d.from.id === d.to.id) continue;
     const e: Edge = { from: d.from.id, to: d.to.id, kind: d.kind, file: d.file, line: d.line, count: d.count, ...(d.names && { names: d.names }) };
     (out.get(e.from) ?? out.set(e.from, []).get(e.from)!).push(e);
     (inn.get(e.to) ?? inn.set(e.to, []).get(e.to)!).push(e);
