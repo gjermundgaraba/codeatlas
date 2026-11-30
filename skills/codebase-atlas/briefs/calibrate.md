@@ -13,7 +13,7 @@ Work read-only on the target. Write only `{{ATLAS}}/work/plan.md` and the `model
 ## Write work/plan.md with these sections
 
 1. **Reader and questions.** 8–12 questions the reader must be able to answer after using the atlas, such as "where does a webhook become a database row?" or "what must I run before handing off a change?". Take them from what the code makes hard: hidden coupling, hotspots, non-obvious entry points, rules in AGENTS.md.
-2. **Containers and components.** The deployable units (from Dockerfiles, deploy configs, package manifests) and, inside each, 5–15 components that a person would name. Name each with a lowerCamel id, a title, a technology and one sentence. Base boundaries on folders first; use `facts/clusters.json` only to notice where co-change disagrees with folders, and say how you resolved each disagreement.
+2. **Containers and components.** The deployable units (from Dockerfiles, deploy configs, package manifests) and, inside each, 5–15 components that a person would name. Name each with a lowerCamel id, a title, a technology and one sentence about what its code does (deployment belongs in the model's deployment view). Base boundaries on folders first; use `facts/clusters.json` only to notice where co-change disagrees with folders, and say how you resolved each disagreement.
 3. **Wiki page plan**, only when a wiki was asked for. One slug per page (8–20 pages for a mid-size repository), each with the files or folders it covers and the pages it depends on. Order them in waves: a page comes after every page it depends on. Every module in SUMMARY.md must belong to a page; list any you exclude on purpose and why.
 4. **Flows.** The 2–3 end-to-end flows worth a walkthrough: each crosses at least three components and is something the reader will debug or change. For each, give an id, the trigger, where it ends, and the entry file.
 5. **Views.** The diagrams the guide needs, usually a context view, a containers view and one sequence view per flow.
@@ -25,7 +25,7 @@ Write the containers and components as rules, then run `node <codeatlas>/bin/atl
 
 ```json
 "model": {
-  "containers": [{ "id": "server", "title": "Server", "technology": "Node", "paths": ["apps/server/"] }],
+  "containers": [{ "id": "server", "title": "Server", "technology": "Node", "description": "One sentence.", "paths": ["apps/server/"] }],
   "components": [{ "container": "server", "id": "intake", "title": "Durable intake", "technology": "SQLite", "description": "One sentence.", "paths": ["apps/server/src/inbox/", "apps/server/src/webhook-signature\\.ts$"] }]
 }
 ```

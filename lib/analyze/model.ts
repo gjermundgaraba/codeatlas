@@ -22,7 +22,6 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
     containers = pkgs.map((p) => ({
       id: containerId(p),
       title: p === "." ? atlas.config.name : p,
-      technology: "",
       paths: [p === "." ? "" : p + "/"],
     })).sort((a, b) => b.paths[0].length - a.paths[0].length);
     yield* writeJSON(path.join(atlas.dir, "atlas.json"), { ...atlas.config, model: { ...model, containers } });
@@ -31,12 +30,9 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
 
   const dir = atlas.content("model");
   const sys = path.join(dir, "system.c4");
-  if (!(yield* exists(sys))) yield* writeText(sys, starterSystem(atlas, cfg.containers, inv));
+  if (!(yield* exists(sys))) yield* writeText(sys, starterSystem(atlas, inv));
   const handFiles = (yield* listFiles(dir, ".c4")).filter((f) => path.basename(f) !== "components.generated.c4");
   const handC4 = yield* Effect.forEach(handFiles, readText);
-  const declared = declaredContainers(handC4);
-  const missing = cfg.containers.filter((c) => !declared.has(c.id));
-  const stale = [...declared].filter((id) => !cfg.containers.some((c) => c.id === id));
 
   const { owner, unmatched, ruleOf } = fileOwners(cfg, files);
   const comp: Record<string, Comp> = {};
@@ -71,7 +67,7 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
     ...((spec) => (spec.length ? ["specification {", ...spec, "}", ""] : []))(generatedSpec(handC4)),
     "model {",
   ];
-  if (missing.length) L.push("  extend system {", ...missing.map((c) => containerBlock(c, inv, "    ")), "  }");
+  L.push("  extend system {", ...cfg.containers.map((c) => containerBlock(c, inv)), "  }");
   const byContainer: Record<string, Comp[]> = {};
   for (const c of Object.values(comp)) (byContainer[c.container] ??= []).push(c);
   for (const k of Object.keys(unitsOn?.children ?? {})) if (!k.includes(".")) byContainer[k] ??= [];
@@ -79,7 +75,7 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
     L.push(`  extend system.${cid} {`);
     for (const c of list.sort((a, b) => a.id.localeCompare(b.id))) {
       c.members.sort();
-      const title = c.rule?.title ?? c.module!.split("/").slice(-1)[0];
+      const title = c.rule ? c.rule.title ?? c.id : c.module!.split("/").slice(-1)[0];
       L.push(`    ${c.id} = component '${q(title)}' {`);
       if (c.rule?.technology) L.push(`      technology '${q(c.rule.technology)}'`);
       L.push(`      description '${q(c.rule?.description ?? `${c.members.length} files, ${c.loc} lines in ${c.module}`)}'`);
@@ -121,7 +117,7 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   }
   L.push("}", "", "views {", ...componentViews(cfg.containers, comp, drawn, titles), "}", "");
   yield* writeText(path.join(dir, "components.generated.c4"), L.join("\n"));
-  return { components: Object.keys(comp).length, relations, unmatched, units: units && ("stats" in units ? units.stats : { note: units.note }), generatedContainers: missing.map((c) => c.id), staleContainers: stale };
+  return { components: Object.keys(comp).length, relations, unmatched, units: units && ("stats" in units ? units.stats : { note: units.note }) };
 });
 
 export function fileOwners(cfg: ModelConfig, files: Record<string, { module: string; test: boolean }>) {
@@ -143,32 +139,26 @@ export const containerId = (pkg: string) => ident(pkg === "." ? "root" : pkg.spl
 export const componentKey = (container: string, module: string) => `${container}.${ident(module.split("/").pop()!) || "root"}`;
 
 
-function declaredContainers(handC4: string[]) {
-  const ids = new Set<string>();
-  for (const text of handC4) {
-    for (const m of text.matchAll(/^\s*([A-Za-z_][\w-]*)\s*=\s*container\b/gm)) ids.add(m[1]);
-  }
-  return ids;
-}
-
 type Inventory = { manifests: string[]; deploy: string[]; docs: string[] };
-function containerBlock(c: Container, inv: Inventory, pad: string) {
+function containerBlock(c: Container, inv: Inventory) {
   const dirOf = (c.paths[0] || ".").replace(/\/$/, "");
   const evidence = inv.manifests.find((m) => path.posix.dirname(m) === dirOf) ?? (c.paths[0] ? dirOf : "TODO");
   return [
-    `${pad}${c.id} = container '${q(c.title)}' {`,
-    `${pad}  technology '${q(c.technology)}'`,
-    `${pad}  metadata {`,
-    `${pad}    source 'static'`,
-    `${pad}    evidence '${q(evidence)}'`,
-    `${pad}  }`,
-    `${pad}}`,
+    `    ${c.id} = container '${q(c.title)}' {`,
+    ...(c.technology ? [`      technology '${q(c.technology)}'`] : []),
+    ...(c.description ? [`      description '${q(c.description)}'`] : []),
+    "      metadata {",
+    "        source 'static'",
+    `        evidence '${q(evidence)}'`,
+    "      }",
+    "    }",
   ].join("\n");
 }
 
-function starterSystem(atlas: Atlas, containers: readonly Container[], inv: Inventory) {
+function starterSystem(atlas: Atlas, inv: Inventory) {
   return `// Hand-owned part of the architecture model. Written once by \`atlas analyze\` as a starter;
-// edit it freely. Components and their import edges are generated into components.generated.c4.
+// edit it freely. Containers come from atlas.json model.containers and, with the components
+// and their edges, are generated into components.generated.c4; extend system.<container> to add to one.
 //
 // RULES (checked by \`atlas check\`):
 // - Every element and relationship carries metadata { source '...'; evidence '...' }.
@@ -221,7 +211,6 @@ ${"  system = softwareSystem '" + q(atlas.config.name) + "' {"}
       source 'docs'
       evidence '${inv.docs.includes("README.md") ? "README.md" : "TODO"}'
     }
-${containers.map((c) => containerBlock(c, inv, "    ")).join("\n")}
   }
 }
 `;
