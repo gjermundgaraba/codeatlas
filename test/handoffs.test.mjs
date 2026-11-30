@@ -266,7 +266,7 @@ export const idleWorker = pollTable(ignoreJob);
   assert.deepEqual(JSON.parse(callback.out).steps.map((s) => s.flow.scope.split("#")[1]), ["startWorker", "notify"]);
 });
 
-test("handlers a library serves for a contract are entries, and atlas flow --to reaches a library call made in a callback or through an inline yield*", () => {
+test("handlers a library serves for a contract are entries, and atlas flow --to reaches a library call made in a callback or through an inline yield*, and analyze survives an object literal passed to an in-repo value", () => {
   f.writeRepo("packages/chat/src/chat.ts", `import { Context, Data, Effect, Layer } from "effect";
 import * as Action from "some-actions";
 import { WebClient } from "some-chat";

@@ -268,11 +268,11 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
   }
 
 
+  const keyAt = (n: ts.Node) => `${rel(n.getSourceFile().fileName)}:${lineOf(n.getSourceFile(), n.getStart())}`;
   const yieldedBinding = (y: ts.Node | undefined, at: ts.Node): Binding | null => {
     const svc = y && ts.isYieldExpression(y) && y.asteriskToken && y.expression ? serviceOf(y.expression) : null;
     if (!svc) return null;
-    const sf = at.getSourceFile();
-    return svc.startsWith("external:") ? { kind: "client", client: svc.slice(9), key: `${rel(sf.fileName)}:${lineOf(sf, at.getStart())}`, store: isStoreName(svc) } : { kind: "service", service: svc };
+    return svc.startsWith("external:") ? { kind: "client", client: svc.slice(9), key: keyAt(at), store: isStoreName(svc) } : { kind: "service", service: svc };
   };
   const bindCache = new Map<ts.Node, Binding | null>();
   const bindingOf = (id: ts.Identifier): Binding | null => {
@@ -302,8 +302,8 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
         const callee = text(init.expression);
         const contract = b ? null : contractOf(init)?.id;
         if (b) {}
-        else if (contract && ifaceImpls[contract] && rb?.kind === "imported") b = { kind: "contract", contract, client: rb.imported, key: `${rel(d.getSourceFile().fileName)}:${lineOf(d.getSourceFile(), d.getStart())}` };
-        else if (rb?.kind === "imported" && !FRAMEWORK.test(rb.imported) && (ts.isNewExpression(init) || /create|connect|client|init|open|adapter/i.test(callee))) b = { kind: "client", client: rb.imported, key: `${rel(d.getSourceFile().fileName)}:${lineOf(d.getSourceFile(), d.getStart())}` };
+        else if (contract && ifaceImpls[contract] && rb?.kind === "imported") b = { kind: "contract", contract, client: rb.imported, key: keyAt(d) };
+        else if (rb?.kind === "imported" && !FRAMEWORK.test(rb.imported) && (ts.isNewExpression(init) || /create|connect|client|init|open|adapter/i.test(callee))) b = { kind: "client", client: rb.imported, key: keyAt(d) };
         else if (rb?.kind === "client") b = rb;
       } else if (ts.isPropertyAccessExpression(init) || ts.isIdentifier(init)) {
         const r = rootOf(init);
@@ -355,7 +355,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     if (!up) return null;
     const fnScope = scopeOfNode.get(up)!;
     const i = (d.parent as ts.SignatureDeclaration).parameters.indexOf(d);
-    return { iface: `${root.text} (parameter ${i + 1} of ${fnScope.split("#")[1]})`, ifaceKey: `param:${fnScope}#${i}`, member, decl: `${rel(d.getSourceFile().fileName)}:${lineOf(d.getSourceFile(), d.getStart())}` };
+    return { iface: `${root.text} (parameter ${i + 1} of ${fnScope.split("#")[1]})`, ifaceKey: `param:${fnScope}#${i}`, member, decl: keyAt(d) };
   };
   const interfaceOf = (nameNode: ts.Node) => {
     const s = sym(nameNode);
