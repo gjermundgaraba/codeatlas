@@ -16,7 +16,7 @@ for f in src:
 MAX_CHANGESET, MIN_REVS, MIN_SHARED, MIN_COUPLING = 30, 3, 3, 30
 
 
-def source_path_for_change(path):
+def source_entity(path):
     if path in src:
         return path
     if path not in files:
@@ -46,12 +46,12 @@ for block in log.split("@@")[1:]:
             continue
         added, deleted, path = parts
         touched.append(path)
-        e = source_path_for_change(path)
-        if e is None or added == "-":
+        entity = source_entity(path)
+        if entity is None or added == "-":
             continue
-        ents[e] = ents.get(e, 0) + int(added) + int(deleted)
-        if path != e:
-            tests.add(e)
+        ents[entity] = ents.get(entity, 0) + int(added) + int(deleted)
+        if path != entity:
+            tests.add(entity)
     commits.append({"sha": sha, "author": author, "date": date, "subject": subject, "files": touched,
                      "_ents": ents, "_tests": tests})
 

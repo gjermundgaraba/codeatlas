@@ -72,7 +72,6 @@ def file_facts(f, tree):
                          "start": n.lineno, "end": n.end_lineno, "exported": not n.name.startswith("_")})
         elif isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) and n.targets[0].id.isupper():
             defs.append({"name": n.targets[0].id, "kind": "Constant", "start": n.lineno, "end": n.end_lineno, "exported": True})
-    # Python's typing.TYPE_CHECKING is false at runtime and true for static type checkers.
     type_only = {id(m) for g in ast.walk(tree) if isinstance(g, ast.If) and ast.unparse(g.test).split(".")[-1] == "TYPE_CHECKING"
                  for b in g.body for m in ast.walk(b) if isinstance(m, (ast.Import, ast.ImportFrom))}
     for n in ast.walk(tree):
@@ -117,7 +116,7 @@ for f, tree in trees.items():
         for c in ast.iter_child_nodes(n):
             if isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 if any(ast.unparse(d).split(".")[-1] == "overload" for d in c.decorator_list):
-                    continue  # typing.overload declares signatures, not the runtime implementation
+                    continue
                 sid = add_scope(f, c, c.name, parent)
                 if cls:
                     classes[cls]["methods"][c.name] = sid
