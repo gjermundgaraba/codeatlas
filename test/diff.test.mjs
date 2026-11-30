@@ -7,6 +7,10 @@ import { makeFixture } from "./fixture.mjs";
 let f, r, out;
 before(() => {
   f = makeFixture();
+  assert.equal(f.atlas("analyze").code, 0);
+  f.write("content/pages/orders.md", "# Orders\n\nsaveOrder pushes the order. ⟦packages/store/src/orders.ts#L3-L4⟧\n\nIt closes here. ⟦packages/store/src/orders.ts#L6⟧\n\nhealth says ok. ⟦packages/api/src/health.ts#L1-L3⟧\n");
+  const c = f.atlas("check", "--no-model");
+  assert.equal(c.code, 0, c.out);
   f.writeRepo("packages/audit/package.json", JSON.stringify({ name: "@shop/audit" }));
   f.writeRepo("packages/audit/src/log.ts", "export function record(event: string) {\n  console.log(event);\n}\n");
   f.writeRepo("packages/store/src/orders.ts", 'import { db } from "./db.js";\nimport { record } from "../../audit/src/log.js";\n\nexport function saveOrder(order: { id: string }) {\n  db.push(order);\n  record("saved " + order.id);\n  return order.id;\n}\n\nexport function countOrders() {\n  return db.length;\n}\n');
@@ -29,6 +33,16 @@ test("names the new dependency between components, with the import line behind i
 test("sorts declarations into added, edited and removed", () => {
   const by = Object.fromEntries(r.decls.map((d) => [d.name, d.change]));
   assert.deepEqual(by, { record: "added", countOrders: "added", saveOrder: "edited", health: "removed" });
+});
+
+test("claims citing a deleted file are stale, and refresh relinks only a block it finds once", () => {
+  assert.ok(r.risks.staleClaims.some((c) => c.id === "orders#3"), JSON.stringify(r.risks.staleClaims));
+  const rf = f.atlas("refresh", "--relink");
+  assert.equal(rf.code, 0, rf.out);
+  const page = f.read("content/pages/orders.md");
+  assert.match(page, /orders\.ts#L4-L5⟧/);
+  assert.match(page, /orders\.ts#L6⟧/, "a lone } appears twice at HEAD, so it is not moved");
+  fs.rmSync(path.join(f.dir, "content/pages/orders.md"));
 });
 
 test("orders review from the component others depend on", () => {

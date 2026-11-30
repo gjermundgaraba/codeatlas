@@ -29,7 +29,7 @@ summary: <one line for the home page card>
 6. `## Glossary`: the domain words a newcomer will meet, one line each.
 7. `## Check yourself`: 4–6 questions with answers in a collapsed `<details>` block.
 
-Every factual sentence ends with ⟦path#La-Lb⟧ citations, as in the mapper brief: open the lines first, cite code rather than comments, count rather than round.
+Every factual sentence ends with ⟦path#La-Lb⟧ citations: open the lines first, cite code rather than comments, count rather than round.
 
 ## Embeds
 

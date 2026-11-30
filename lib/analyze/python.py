@@ -13,10 +13,10 @@ for f in files:
     if "src" in parts[:-1]:
         roots.add("/".join(parts[: parts.index("src") + 1]))
 for dirpath, _, names in os.walk(repo):
-    if "/." in dirpath or "node_modules" in dirpath:
+    rel = os.path.relpath(dirpath, repo)
+    if rel != "." and any(p.startswith(".") or p == "node_modules" for p in rel.split(os.sep)):
         continue
     if {"pyproject.toml", "setup.py", "setup.cfg"} & set(names):
-        rel = os.path.relpath(dirpath, repo)
         roots.add("" if rel == "." else rel)
     if "pyproject.toml" in names:
         pyprojects.append(os.path.join(dirpath, "pyproject.toml"))

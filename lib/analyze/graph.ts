@@ -123,13 +123,13 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
     adapters.go = { files: goFiles.length, modules: mods.map((m) => m.mod) };
   }
 
-  const edges: Record<string, { from: string; to: string; weight: number; names: Set<string>; typeOnly: boolean }> = {};
+  const edges: Record<string, { from: string; to: string; weight: number; names: Set<string>; typeOnly: boolean; line: number }> = {};
   const inbound: Record<string, number> = {};
   for (const [f, r] of Object.entries(files)) {
     for (const i of r.imports) {
       if (!i.file || i.file === f) continue;
       const k = `${f}\t${i.file}`;
-      const e = (edges[k] ??= { from: f, to: i.file, weight: 0, names: new Set(), typeOnly: true });
+      const e = (edges[k] ??= { from: f, to: i.file, weight: 0, names: new Set(), typeOnly: true, line: i.line ?? 1 });
       if (!i.typeOnly) e.typeOnly = false;
       e.weight += i.weight ?? Math.max(1, (i.names ?? []).length);
       for (const n of i.names ?? []) e.names.add(n);

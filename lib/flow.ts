@@ -392,7 +392,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
       ...(target ? { to: opts.to, choices } : {}),
       boundaries,
       omitted,
-      note: "Derived from facts/calls.json. Fill in every empty label, text and out, the title, sub, background, intuition, omits and quiz; explain each step with a boundary. Keep path, lines and expect unless the code says otherwise; drop the flow fields when done if you like.",
+      note: "Derived from facts/calls.json. Fill in every empty label, text and out, the title, sub, background, intuition, omits and quiz; explain each step with a boundary. Keep path, lines and expect unless the code says otherwise; delete the flow fields when done.",
     },
   };
   return { id, walkthrough: wt, boundaries, text: render(segments, start, boundaries, omitted, all, steps, opts.tree, choices) };
