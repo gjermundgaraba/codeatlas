@@ -21,7 +21,7 @@ The layers, from the bottom: file, git and parser access; fact extraction, conte
 
 In docs, skills, this file and issue text, write only what the code can't show, such as a decision, a constraint or its reason: a copy drifts from the code and the next agent trusts the copy.
 
-Code carries as few comments as possible. A reason goes into a name, a data shape, a test or an `atlas check` rule first. A comment stays only for what none of those can hold: a quirk of a dependency, platform or protocol we can't change, a doc comment on a public API, a license header, the version tag after a pinned commit SHA, or a link to the issue or RFC behind a constraint. The `no-comments` skill applies this rule.
+Code carries as few comments as possible. A reason goes into a name, a data shape, a test or an `atlas check` rule first. A comment stays only for what none of those can hold: a quirk of a dependency, platform or protocol we can't change, a `@ts-expect-error` for one line in the form "Enforced rules" sets for an exception, a doc comment on a public API, a license header, the version tag after a pinned commit SHA, or a link to the issue or RFC behind a constraint. The `no-comments` skill applies this rule.
 
 Tests are as few as possible too. A test stays only when it is the one check that fails on a regression a caller or user would notice and that types, the other tests and `atlas check` miss. Test each behavior once, through the most outward interface that still shows what broke (usually the `atlas` CLI on the fixture), and write no test for an unlikely corner case that breaches no hard boundary (see the `architecture` skill), for what a type or a dependency already guarantees, or for call order, mock interactions or incidental wording. The `deslop` skill applies this rule to tests.
 
@@ -29,10 +29,9 @@ The owner's design preferences are in [`.agents/principles.md`](.agents/principl
 
 ## Verification
 
-Needs Node 22.18 or newer. Run `npm install` once.
+Run `npm install` once.
 
-- `npm run check` type-checks `bin/`, `lib/` and `site/`.
-- `npm test` (about a minute) runs `npm run check`, then `test/*.test.mjs` against a small TypeScript fixture repo that `test/fixture.mjs` creates in a temp dir. Add a case there when a change fixes how stages hand off or how `check` judges content. CI runs it on every pull request.
+- `npm test` (about a minute) type-checks, then runs `test/*.test.mjs` against a small TypeScript fixture repo that `test/fixture.mjs` creates in a temp dir. Add a case there when a change fixes how stages hand off or how `check` judges content. CI runs it on every pull request.
 
 Run `npm test` before handing off changes. Check a change by hand with the `verify-codeatlas` skill. codeatlas has no deployed service, so there is no live-check skill and nothing to check after a merge. The `create-verification-skill` skill writes a verification skill when the project has none, and `maintain-verification-skill` keeps `verify-codeatlas` true to the CLI and the site.
 
@@ -52,11 +51,12 @@ These are the project's own hard boundaries: reasons to keep handling for a corn
 
 - **`atlas check` is the one judge of an atlas's content.** A check that lets content pass unverified publishes an atlas whose claims nobody checked, and a second validator beside it drifts from it.
 - **Each stage reads what the stage before it wrote.** A break in a handoff breaks every stage after it, in every atlas built since.
+- **Atlas content is never lost or corrupted.** The text agents wrote under `content/` is hours of their work that no command can recompute. A command writes only what it generates, such as `content/model/components.generated.c4` or the citations `refresh --relink` moves, and never drops or rewrites that text.
 - **Claim ids stay stable.** Audit rows and links point at them, so a change to how `citationGroups` splits claims renumbers what people already reviewed.
 
 ## Enforced rules
 
-Each rule below came from review findings that repeated across PRs. Add a row when a correction repeats, following the `correct` skill, enforce it with a type, a test or an `atlas check` rule where one can, and drop the row once the mistake can't happen.
+Each rule below came from review findings that repeated across PRs. Add a row when a correction repeats, following the `correct` skill, enforce it with a type, a test or an `atlas check` rule where one can, and drop the row once the mistake can't happen. An exception goes on the offending line as a `@ts-expect-error` comment for that line with its reason, and a temporary one also names its expiry date. The PR that adds an exception asks a maintainer to approve it.
 
 | Rule | Enforced by |
 | --- | --- |
