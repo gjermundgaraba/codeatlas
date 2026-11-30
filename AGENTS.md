@@ -29,7 +29,7 @@ The owner's design preferences are in [`.agents/principles.md`](.agents/principl
 
 ## Verification
 
-Run `npm install` once.
+Run `npm ci` once.
 
 - `npm test` (about a minute) type-checks, then runs `test/*.test.mjs` against a small TypeScript fixture repo that `test/fixture.mjs` creates in a temp dir. Add a case there when a change fixes how stages hand off or how `check` judges content. CI runs it on every pull request.
 
