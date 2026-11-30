@@ -327,8 +327,8 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     : n.via?.kind === "callback" ? shortId(n.scope).split(".")[0]
     : unitOf(n.parent);
   const handOff = (s: Stop) => s.kind === "callback" ? s.system
-    : s.site.via === "sql" ? [...s.site.writes!, ...s.site.reads!][0] ?? s.site.system
-    : s.site.via === "external" && !CONTEXT_RE.test(s.site.system!) ? s.site.system : undefined;
+    : s.site.via === "sql" ? s.site.writes![0]
+    : s.site.via === "external" && !s.site.store && !CONTEXT_RE.test(s.site.system!) ? s.site.system : undefined;
   const fromOf = (n: TraceNode) => n.via?.kind === "queue" ? n.via.table!
     : n.via?.kind === "define" || n.via?.kind === "callback" ? n.via.system!
     : n.parent ? unitOf(n.parent) : "";
