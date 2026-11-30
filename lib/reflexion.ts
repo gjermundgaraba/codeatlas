@@ -9,7 +9,7 @@ import { REFLEXION_CLASSES, REFLEXION_LEVELS, declOf, type ReflexionLevelId } fr
 import { EDGES, EDGE_RANK, declName, finestEdges, packageEdges, typeOnly, type Edge, type EdgeKind } from "./edges.ts";
 
 interface Item { kind: EdgeKind; file: string; line: number; target?: string; targetLine?: number; detail: string }
-interface Declared { id: string; from: string; to: string; title: string; evidence: string; declaredAs?: string }
+interface Declared { id: string; from: string; to: string; title: string; evidence: string; declaredAs?: string; runtime?: boolean }
 export interface ReflexionRow {
   level: ReflexionLevelId; from: string; to: string; declared: Declared[]; via: Declared[]; total: number; byKind: Partial<Record<EdgeKind, number>>; files: number; filePairs: number;
   typeOnly: boolean; weak: boolean; items: Item[]; class: ReflexionClass; fromTitle: string; toTitle: string;
@@ -112,8 +112,12 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
       !mapped(d.from) && (bound.has(d.from) ? `${d.from} is bound, and the code shows dependencies into a bound element, never out of it` : `${d.from} is neither mapped to code nor bound`),
       !checkable(d.to) && `${d.to} is neither mapped to code nor bound in reflexion.bind or model.externals`,
     ].filter(Boolean);
-    if (bad.length) unchecked.push({ ...d, from, to, reason: bad.join("; ") });
-    else declared.push(d);
+    if (bad.length) { unchecked.push({ ...d, from, to, reason: bad.join("; ") }); continue; }
+    if (r.tags?.includes("runtime")) {
+      d.runtime = true;
+      unchecked.push({ ...d, from, to, reason: "it is tagged #runtime: it runs outside imports, such as over HTTP or a queue, so it is never an absence, and code between its ends converges with it" });
+    }
+    declared.push(d);
   }
 
   const weakRule = cfg.weak ?? "allow";
@@ -148,7 +152,11 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
       const from = lift(rel.from), to = lift(rel.to);
       if (from === to) continue;
       const k = `${from}\t${to}`;
-      if (!found.has(k)) found.set(k, { from, to, declared: [], items: [...pairs.values()].filter((p) => covers(from, p.from) && covers(to, p.to)).flatMap((p) => p.items) });
+      if (!found.has(k)) {
+        const items = [...pairs.values()].filter((p) => covers(from, p.from) && covers(to, p.to)).flatMap((p) => p.items);
+        if (!items.length && rel.runtime) continue;
+        found.set(k, { from, to, declared: [], items });
+      }
       found.get(k)!.declared.push(rel);
     }
     const rows = [...found.values()].map(({ from, to, items, declared: decl }): ReflexionRow => {
@@ -170,7 +178,7 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     if (strict.includes(row.class)) problems.push(msg); else warnings.push({ class: row.class, level: row.level, text: msg });
   }
   const counts = Object.fromEntries(REFLEXION_LEVELS.map((l) => [l, { ...Object.fromEntries(REFLEXION_CLASSES.map((c) => [c, levels[l].filter((r) => r.class === c).length])), weakDivergence: levels[l].filter((r) => r.class === "divergence" && r.weak).length }])) as Record<ReflexionLevelId, Record<ReflexionClass | "weakDivergence", number>>;
-  return { head, weakRule, strict, counts, declared: declared.length, unchecked, levels, warnings, problems, bound: [...bound] };
+  return { head, weakRule, strict, counts, declared: declared.filter((d) => !d.runtime).length, unchecked, levels, warnings, problems, bound: [...bound] };
 }
 
 export const describeReflexion = (r: Reflexion) => REFLEXION_LEVELS.flatMap((l) => {
@@ -182,11 +190,11 @@ export const describeReflexion = (r: Reflexion) => REFLEXION_LEVELS.flatMap((l) 
 
 export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { level?: ReflexionLevelId; cls?: ReflexionClass; evidence?: number } = {}) {
   const L: string[] = [];
-  L.push(`reflexion @ ${r.head.slice(0, 8)}: ${r.declared} declared relations checked against the code, ${r.unchecked.length} not checkable; weak edges ${r.weakRule === "allow" ? "count as present, weak divergences do not warn" : "warn"}`);
+  L.push(`reflexion @ ${r.head.slice(0, 8)}: ${r.declared} declared relations checked against the code, ${r.unchecked.length} not checkable; weak edges ${r.weakRule === "allow" ? "count as present, weak divergences do not warn" : "warn"}${cls ? "" : "; --class convergence lists the convergences"}`);
   for (const l of level ? [level] : REFLEXION_LEVELS.filter((x) => r.levels[x].length)) {
     const c = r.counts[l];
     L.push(`\n${l} level: ${c.convergence} convergences, ${c.divergence} divergences (${c.weakDivergence} weak), ${c.absence} absences`);
-    for (const row of r.levels[l].filter((x) => !cls || x.class === cls)) {
+    for (const row of r.levels[l].filter((x) => (cls ? x.class === cls : x.class !== "convergence"))) {
       const kinds = Object.entries(row.byKind).map(([k, n]) => `${EDGES[k as EdgeKind]} ×${n}`).join(", ");
       const why = row.declared.length ? `declared '${row.declared[0].title}'` : row.via.length ? `allowed by ${row.via[0].from} -> ${row.via[0].to}` : "not declared";
       L.push(`  ${row.class.padEnd(11)} ${row.from} -> ${row.to}  [${why}]${row.total ? `  ${kinds}${row.weak ? "  WEAK" : ""}` : ""}`);
