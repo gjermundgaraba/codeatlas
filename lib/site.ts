@@ -8,8 +8,8 @@ import { loadFacts, copyFile, exists, listFiles, makeDirectory, readDirectory, r
 import type { Reflexion } from "./reflexion.ts";
 import type { Change } from "./diff.ts";
 import { linker, type Modules, type WalkthroughSpec } from "./facts.ts";
-import type { RulesResult } from "./rules.ts";
-import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, citationGroups, loadDiagrams, loadEvals, loadWalkthroughs, markdownLines, loadPages, pageEmbeds, type Chart, type Claim, type Evidence, type EvidenceRange, type EvalFile, type ParsedDiagram, type WalkthroughNode } from "./content.ts";
+import { describeRules, type RulesResult } from "./rules.ts";
+import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, auditTally, citationGroups, describeAudits, loadDiagrams, loadEvals, loadWalkthroughs, markdownLines, loadPages, pageEmbeds, type Audit, type Chart, type Claim, type Evidence, type EvidenceRange, type EvalFile, type ParsedDiagram, type WalkthroughNode } from "./content.ts";
 import { invariantsPage } from "./rules-site.ts";
 import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
@@ -23,7 +23,7 @@ interface ChartFacts { hot: any[]; coup: any[]; clusters: any; modules: Modules;
 interface ModelView { id: string; title: string; description: string; width: number | undefined }
 interface NavItem { group: string; href: string; title: string; order: number }
 
-export const buildSite = (atlas: Atlas, { model }: { model: boolean }) =>
+export const buildSite = (atlas: Atlas, { model, audits }: { model: boolean; audits: Audit[] }) =>
   Effect.gen(function* () {
     const out = atlas.build("site");
     yield* remove(out);
@@ -31,7 +31,7 @@ export const buildSite = (atlas: Atlas, { model }: { model: boolean }) =>
     for (const f of yield* readDirectory(path.join(ROOT, "site/assets"))) yield* copyFile(path.join(ROOT, "site/assets", f), path.join(out, "assets", f));
     yield* writeText(path.join(out, "assets", "site.js"), siteScript());
 
-    const input = yield* loadSite(atlas, out, model);
+    const input = { ...(yield* loadSite(atlas, out, model)), audits };
     const cited = input.claims.flatMap((c) => c.evidence.flatMap((e) => (e.path ? [e.path] : [])));
     const lines = yield* loadLines(atlas.at(input.head), [...Object.keys(input.graphFacts.files), ...cited, ...input.agentFiles.keys()]);
     const site = renderSite(atlas, input, lines);
@@ -83,13 +83,15 @@ const loadSite = (atlas: Atlas, out: string, model: boolean) =>
     };
   });
 
-function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, refresh, pages, walkthroughs, views, diagrams, evals, agentFiles: drafts, facts, likec4Model: lm, viewerOk, inlineOk, rules, changes, reflexion, summary }: Effect.Success<ReturnType<typeof loadSite>>, lines: (p: string) => string[] | null) {
+function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, audits, refresh, pages, walkthroughs, views, diagrams, evals, agentFiles: drafts, facts, likec4Model: lm, viewerOk, inlineOk, rules, changes, reflexion, summary }: Effect.Success<ReturnType<typeof loadSite>> & { audits: Audit[] }, lines: (p: string) => string[] | null) {
   const short = head.slice(0, 8);
   const link = linker(atlas.config.repoUrl, head);
   const claimById = new Map(claims.map((c) => [c.id, c]));
   const bySlug = new Map(pages.map((p) => [p.slug, p]));
   const agentFiles = [...drafts.keys()];
-  const verdicts = claims.reduce((a: Record<string, number>, c) => (c.audit ? ((a[c.audit.verdict] = (a[c.audit.verdict] ?? 0) + 1), a) : a), {});
+  const auditOf = new Map(audits.flatMap((a) => (a.claim ? [[a.claim, a] as const] : [])));
+  const pageAudits = (page: string) => auditTally(audits.filter((a) => a.page === page));
+  const allAudits = auditTally(audits);
 
   let modelViews: ModelView[] = [];
   if (lm?.views) modelViews = Object.values(lm.views as Record<string, any>).map((v) => ({ id: v.id, title: v.title ?? v.id, description: v.description?.txt ?? v.description ?? "", width: v.bounds?.width }));
@@ -155,7 +157,10 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script>${body.includes("<
     const e = claim?.evidence?.find((x) => x.path === p && "start" in x && x.start === a && x.end === b);
     return cite(ev, { path: p, start: a, end: b, sha256: e && "sha256" in e ? e.sha256 : undefined }, short);
   };
-  const badge = (c: Claim | null | undefined) => (c?.audit ? `<span class="badge ${esc(c.audit.verdict)}" title="${esc(`${c.audit.verdict}${c.audit.fixed ? " (fixed)" : ""} — ${c.audit.note ?? ""} (${c.audit.by})`)}">${esc(c.audit.verdict)}${c.audit.fixed ? " · fixed" : ""}</span>` : "");
+  const badge = (c: Claim | null | undefined) => {
+    const a = c && auditOf.get(c.id);
+    return a ? `<span class="badge ${esc(a.verdict)}" title="${esc(`${a.verdict}${a.fixed ? " (fixed)" : ""} — ${a.note ?? ""} (${a.by})`)}">${esc(a.verdict)}${a.fixed ? " · fixed" : ""}</span>` : "";
+  };
 
   const embed = (kind: string, arg: string, caption: string, rel: string, ev: CitedMap) => {
     const up = upOf(rel);
@@ -230,8 +235,8 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script>${body.includes("<
     const rel = `${p.slug === "index" ? "home-page" : p.slug}.html`;
     const { html, ev } = renderMarkdown(p.body, rel, p.slug);
     const own = claims.filter((c) => c.page === p.slug);
-    const audited = own.filter((c) => c.audit);
-    const meta = `<div class="pagemeta"><span>${own.length} claims</span>${audited.length ? `<span>${audited.length} audited: ${VERDICTS.map((v) => `${audited.filter((c) => c.audit!.verdict === v).length} ${v}`).join(", ")}</span><span data-mount="badges"></span>` : ""}${refresh ? `<span>${refresh.stale.filter((s: Claim) => s.page === p.slug).length} stale at ${refresh.to.slice(0, 8)}</span>` : ""}<span>commit ${short}</span></div>`;
+    const audited = pageAudits(p.slug);
+    const meta = `<div class="pagemeta"><span>${own.length} claims</span>${audited.audited ? `<span>${describeAudits(audited)}</span><span data-mount="badges"></span>` : ""}${refresh ? `<span>${refresh.stale.filter((s: Claim) => s.page === p.slug).length} stale at ${refresh.to.slice(0, 8)}</span>` : ""}<span>commit ${short}</span></div>`;
     write(rel, shell(rel, rel, p.title, `<article class="prose">${own.length ? meta : ""}${html}</article>`, ev));
   }
 
@@ -250,8 +255,8 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script>${body.includes("<
     const steps = s.steps.map((st) => ({ ...node(st), out: st.out, branches: st.branches.map(node) }));
     const count = steps.length + steps.reduce((n, st) => n + st.branches.length, 0);
     const data: WalkthroughSpec = { title: s.title, sub: s.sub, background: s.background, intuition: s.intuition, omits: s.omits, default: s.default ?? steps[0].id, steps, quiz: s.quiz };
-    const audited = claims.filter((c) => c.page === `walkthrough/${w.id}` && c.audit);
-    const footer = `<p class="ui-caption" style="margin-top: 16px">Snippets are read from ${esc(atlas.config.name)} at <code>${short}</code>, and each of the ${count} boxes is checked against its lines by <code>atlas check</code>.${audited.length ? ` A verifier audited ${audited.length}: ${audited.filter((c) => c.audit!.verdict === "confirmed").length} confirmed.` : ""}</p>`;
+    const audited = pageAudits(`walkthrough/${w.id}`);
+    const footer = `<p class="ui-caption" style="margin-top: 16px">Snippets are read from ${esc(atlas.config.name)} at <code>${short}</code>, and each of the ${count} boxes is checked against its lines by <code>atlas check</code>.${audited.audited ? ` A verifier ${describeAudits(audited)}.` : ""}</p>`;
     const rel = `walkthroughs/${w.id}.html`;
     write(rel, shell(rel, rel, s.label ?? s.title, `<link rel="stylesheet" href="../assets/walkthrough.css"><div class="wt"><div data-mount="walkthrough"></div>${footer}</div>${island(data, "wt-data")}`));
   }
@@ -302,12 +307,13 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
     const rows = claims.map((c) => {
       const cites = c.evidence.filter((e): e is Extract<Evidence, { start: number }> => !!e.path).map((e) => cite(ev, e, "")).join(" ");
       const stale = refresh?.stale.some((s: Claim) => s.id === c.id);
+      const note = auditOf.get(c.id)?.note;
       const embedding = c.kind === "view" && pages.find((p) => pageEmbeds(p.body).some((e) => e.kind === "view" && `view/${e.arg}` === c.page));
       const pageHref = c.kind === "page" ? `${c.page}.html` : c.kind === "walkthrough" ? `walkthroughs/${c.page.split("/")[1]}.html` : c.kind === "model" ? "architecture.html" : embedding ? `${embedding.slug}.html` : null;
-      return `<tr><td>${pageHref ? `<a href="${pageHref}">${esc(c.id)}</a>` : esc(c.id)}</td><td>${esc(c.claim.slice(0, 300))}${c.audit?.note ? `<div class="ui-caption">${esc(c.audit.note)}</div>` : ""}</td><td>${cites}</td><td>${badge(c)}${stale ? ' <span class="marker">stale</span>' : ""}</td></tr>`;
+      return `<tr><td>${pageHref ? `<a href="${pageHref}">${esc(c.id)}</a>` : esc(c.id)}</td><td>${esc(c.claim.slice(0, 300))}${note ? `<div class="ui-caption">${esc(note)}</div>` : ""}</td><td>${cites}</td><td>${badge(c)}${stale ? ' <span class="marker">stale</span>' : ""}</td></tr>`;
     }).join("");
     const body = `<article class="prose" style="max-width:none"><h1>All claims and verdicts</h1>
-<div class="stats"><div class="stat"><div class="v">${claims.length}</div><div class="l">grounded claims</div></div>${VERDICTS.map((v) => `<div class="stat"><div class="v">${verdicts[v] ?? 0}</div><div class="l">audited ${v}</div></div>`).join("")}${refresh ? `<div class="stat"><div class="v">${refresh.stale.length}</div><div class="l">stale at ${refresh.to.slice(0, 8)}</div></div>` : ""}</div>
+<div class="stats"><div class="stat"><div class="v">${claims.length}</div><div class="l">grounded claims</div></div>${VERDICTS.map((v) => `<div class="stat"><div class="v">${allAudits.verdicts[v]}</div><div class="l">audited ${v}</div></div>`).join("")}${allAudits.fixed ? `<div class="stat"><div class="v">${allAudits.fixed}</div><div class="l">fixed</div></div>` : ""}${refresh ? `<div class="stat"><div class="v">${refresh.stale.length}</div><div class="l">stale at ${refresh.to.slice(0, 8)}</div></div>` : ""}</div>
 <div class="filter" data-mount="filter" data-table="claims-table" data-placeholder="Filter claims"></div>
 <table class="claims-table" id="claims-table"><thead><tr><th>Claim</th><th>Text</th><th>Evidence</th><th>Verdict</th></tr></thead><tbody>${rows}</tbody></table></article>`;
     write("claims.html", shell("claims.html", "claims.html", "All claims", body, ev));
@@ -318,18 +324,17 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
     let intro = "", ev: CitedMap = {};
     if (home) ({ html: intro, ev } = renderMarkdown(home.body, "index.html", home.slug));
     const card = (href: string, t: string, s: string) => `<a class="card" href="${href}"><span class="t">${esc(t)}</span><span class="s">${esc(s)}</span></a>`;
-    const audited = Object.values(verdicts).reduce((a, b) => a + b, 0);
     const sections = [
       ...pages.filter((p) => p !== home && p.meta.featured).map((p) => card(`${p.slug}.html`, p.meta.navTitle ?? p.title, p.meta.summary ?? p.group)),
       ...walkthroughs.map((w) => card(`walkthroughs/${w.id}.html`, w.spec.label ?? w.id, w.spec.title)),
       ...(modelViews.length ? [card("architecture.html", "Architecture model", `${modelViews.length} views, every item with evidence`)] : []),
       card("facts.html", "Structure and history", "Hotspots, co-change coupling, clusters vs folders"),
-      ...(rules ? [card("invariants.html", "Invariants", `${rules.summary.rules} architecture rules: ${rules.summary.holds + rules.summary.excepted} hold, ${rules.summary.violated} violated`)] : []),
+      ...(rules ? [card("invariants.html", "Invariants", `${rules.summary.rules} architecture rules: ${describeRules(rules.summary)}`)] : []),
       ...(hasReflexion ? [card("reflexion.html", "Declared vs actual", "The architecture model checked against the dependencies in the code")] : []),
       ...explore.cards(card),
       ...(pages.some((p) => p.kind === "wiki") ? [card(`${pages.find((p) => p.kind === "wiki")!.slug}.html`, "Wiki", `${pages.filter((p) => p.kind === "wiki").length} pages, one per subsystem`)] : []),
       ...(agentFiles.length ? [card("agent-files.html", "Agent context files", `${agentFiles.length} drafted files, diffed against the repo`)] : []),
-      card("claims.html", "Claims and verdicts", `${claims.length} claims${audited ? `, ${audited} audited` : ""}`),
+      card("claims.html", "Claims and verdicts", `${claims.length} claims${allAudits.audited ? `, ${allAudits.audited} audited` : ""}`),
     ];
     const shape = modelViews.find((v) => v.id === "containers");
     const flows = [...walkthroughs].sort((a, b) => (a.spec.order ?? 100) - (b.spec.order ?? 100) || (a.spec.label ?? a.id).localeCompare(b.spec.label ?? b.id));
@@ -338,7 +343,7 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
       flows.length ? `<h2>How work moves through it</h2>${flows.map((w) => walkthroughFigure(w.id, "", "", ev)).join("")}` : "",
       changes.length ? `<h2>Recent changes</h2><div class="cards">${changes.slice(-6).reverse().map((c) => card(`changes/${c.id}.html`, c.subject, `${c.files.length} files, ${c.edgesAdded.length} new and ${c.edgesRemoved.length} removed dependencies`)).join("")}</div>` : "",
     ].join("");
-    const trust = `<p class="ui-caption">${claims.length} claims checked against commit <code>${short}</code>${audited ? `; ${audited} audited, ${verdicts.wrong ?? 0} wrong` : ""}${refresh ? `; ${refresh.stale.length} stale at ${refresh.to.slice(0, 8)}` : ""}.</p>`;
+    const trust = `<p class="ui-caption">${claims.length} claims checked against commit <code>${short}</code>${allAudits.audited ? `; ${describeAudits(allAudits)}` : ""}${refresh ? `; ${refresh.stale.length} stale at ${refresh.to.slice(0, 8)}` : ""}.</p>`;
     const body = `<article class="prose" style="max-width:none">${home ? "" : `<h1>${esc(atlas.config.name)} atlas</h1>`}${intro ? `<div style="max-width:76ch">${intro}</div>` : ""}${pictures}<h2>Explore</h2><div class="cards">${sections.join("")}</div>${trust}</article>`;
     write("index.html", shell("index.html", "index.html", "Home", body, ev));
   }

@@ -12,7 +12,7 @@ nav.side a[aria-current="page"] { background: var(--muted); }
 nav.side .theme { margin: 16px 8px 0; font-size: 12px; }
 nav.side .theme button { background: none; border: 0; padding: 0 8px 0 0; color: var(--muted-foreground); cursor: pointer; font: inherit; }
 nav.side .theme button[aria-pressed="true"] { color: var(--foreground); }
-main { padding: 28px 40px 80px; max-width: 980px; min-width: 0; }
+main { padding: 28px 40px 80px; max-width: 980px; min-width: 0; container-type: inline-size; }
 .menu-toggle { display: none; }
 @media (max-width: 860px) {
 	.shell { grid-template-columns: minmax(0, 1fr); }
@@ -22,6 +22,7 @@ main { padding: 28px 40px 80px; max-width: 980px; min-width: 0; }
 	main { padding: 16px 16px 60px; }
 }
 .prose { max-width: 76ch; }
+.prose figure.model-view, .prose figure.diagram { width: 100cqw; }
 .prose h1 { font-size: 22px; line-height: 30px; font-weight: 500; margin: 0 0 12px; text-wrap: balance; }
 .prose h2 { font-size: 17px; line-height: 26px; font-weight: 500; margin: 32px 0 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 .prose h3 { font-size: 14px; font-weight: 500; margin: 22px 0 6px; }

@@ -4,15 +4,25 @@ import * as Schema from "effect/Schema";
 import { exists, listFiles, readText, type Atlas } from "./io.ts";
 import { CITE_RE, decodeJSON, overBudget } from "./util.ts";
 
-export const VERDICTS = ["confirmed", "partial", "wrong", "unsupported"];
+export const VERDICTS = ["confirmed", "partial", "wrong", "unsupported"] as const;
+export type Verdict = (typeof VERDICTS)[number];
 export type Evidence =
   | { path: string; start: number; end: number; ok: boolean; sha256?: string; error?: string }
   | { commit: string; ok: boolean; path?: undefined };
 export interface Claim {
   id: string; key: string; kind: "page" | "walkthrough" | "view" | "model"; page: string; line?: number; claim: string;
   evidence: Evidence[]; head?: string;
-  audit?: { verdict: string; note?: string; by: string; fixed?: boolean };
 }
+export interface Audit { page: string; claim?: string; verdict: Verdict; note?: string; by: string; fixed?: boolean }
+
+export const auditTally = (audits: readonly Audit[]) => ({
+  audited: audits.length,
+  fixed: audits.filter((a) => a.fixed).length,
+  verdicts: Object.fromEntries(VERDICTS.map((v) => [v, audits.filter((a) => a.verdict === v).length])) as Record<Verdict, number>,
+});
+export type AuditTally = ReturnType<typeof auditTally>;
+export const describeAudits = (t: AuditTally) =>
+  `${t.audited} audited (${VERDICTS.filter((v) => t.verdicts[v]).map((v) => `${t.verdicts[v]} ${v}`).join(", ")}${t.fixed ? `; ${t.fixed} fixed` : ""})`;
 
 export const NAV_GROUPS = ["Start", "Changes", "Guide", "Flows", "Architecture", "Wiki", "For agents", "Evaluation", "Notes"];
 const GROUP_OF_KIND = { guide: "Guide", wiki: "Wiki", note: "Notes" };

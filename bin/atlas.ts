@@ -19,7 +19,8 @@ import { refresh } from "../lib/refresh.ts";
 import { buildSite } from "../lib/site.ts";
 import { query } from "../lib/query.ts";
 import { LEVEL_NAMES, QUESTIONS } from "../lib/query-core.ts";
-import { draftRule, parseRules, ruleFacts, runRules, violationLabel, type Violation } from "../lib/rules.ts";
+import { describeRules, draftRule, parseRules, ruleFacts, runRules, violationLabel, type Violation } from "../lib/rules.ts";
+import { auditTally, describeAudits } from "../lib/content.ts";
 import { exportModel, reflexionText, writeReflexion } from "../lib/reflexion.ts";
 import { flow, writeFlow } from "../lib/flow.ts";
 import { diff, diffText } from "../lib/diff.ts";
@@ -88,7 +89,7 @@ const build = Command.make("build", { model, warnings: bool("warnings"), force: 
     const r = yield* check(atlas, { model: c.model });
     report(r, c.warnings);
     if (r.problems.length && !c.force) return yield* new AtlasError({ message: `${r.problems.length} problems; fix them or pass --force to build anyway` });
-    const s = yield* buildSite(atlas, { model: r.model !== null });
+    const s = yield* buildSite(atlas, { model: r.model !== null, audits: r.audits });
     console.log(`site: ${s.out} (${s.pages} pages, ${s.walkthroughs} walkthroughs, ${s.views} views, viewer ${s.viewer ? "ok" : "absent"}, ${s.claims} claims)`);
 }))).pipe(described("build/site (static); runs check first"));
 
@@ -155,8 +156,7 @@ const rules = Command.make("rules", { try: opt(Flag.String("try")), json: bool("
       }
       for (const e of x.staleExceptions) console.log(`  stale exception at ${e.at}: ${e.from} -> ${e.to} (matches nothing; remove it)`);
     }
-    const s = r.summary;
-    console.log(`\n${s.rules} rules: ${s.holds} hold, ${s.excepted} hold with ${s.exceptions} known exceptions, ${s.violated} violated${s.invalid ? `, ${s.invalid} invalid` : ""}`);
+    console.log(`\n${r.summary.rules} rules: ${describeRules(r.summary)}`);
     if (r.problems.length) process.exitCode = 1;
 }))).pipe(described("evaluates content/rules.md (or one draft rule with --try \"<rule>\") and lists every violation"));
 
@@ -193,10 +193,9 @@ const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argu
 
 function report(r: CheckResult, warnings: boolean) {
   console.log(`check @ ${r.head.slice(0, 8)}: ${r.claims} claims across ${r.sources} pages/walkthroughs${r.model ? `; model ${r.model.items} items` : ""}`);
-  const v = Object.entries(r.verdicts).filter(([, n]) => n);
-  if (v.length) console.log(`audits: ${v.map(([k, n]) => `${n} ${k}`).join(", ")}`);
+  if (r.audits.length) console.log(`audits: ${describeAudits(auditTally(r.audits))}`);
   if (r.unverified) console.log(`UNVERIFIED markers: ${r.unverified}`);
-  if (r.rules) console.log(`rules: ${r.rules.rules} (${r.rules.holds} hold, ${r.rules.excepted} hold with ${r.rules.exceptions} known exceptions, ${r.rules.violated} violated${r.rules.invalid ? `, ${r.rules.invalid} invalid` : ""}); details in build/rules.json and \`atlas rules\``);
+  if (r.rules) console.log(`rules: ${r.rules.rules} (${describeRules(r.rules)}); details in build/rules.json and \`atlas rules\``);
   const rx = r.reflexionWarnings;
   if (rx.length && !warnings) {
     const n: Record<string, number> = {};

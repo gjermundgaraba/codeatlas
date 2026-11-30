@@ -152,6 +152,9 @@ test("a claim audited wrong or partial, then rewritten and marked fixed, passes 
     const fixed = f.atlas("check");
     assert.equal(fixed.code, 0, fixed.out);
   }
+  const built = f.atlas("build", "--no-model");
+  assert.match(built.out, /audits: 1 audited \(1 partial; 1 fixed\)/, "a fixed row whose claim changed still counts");
+  assert.match(f.read("build/site/overview.html"), /<span>1 audited \(1 partial; 1 fixed\)<\/span>/, "the page counts the audits check counts");
   fs.rmSync(path.join(f.dir, "content/audits/v1.jsonl"));
 });
 
