@@ -801,6 +801,56 @@ export const fetchStatus = Effect.gen(function* () {
   assert.ok(JSON.parse(r.out).steps[0].flow.stops.some((s) => s.startsWith("external: HttpClient `http.post`")), r.out);
 });
 
+test("atlas flow --to crosses a queue from the last write into it, with the boundary on that step, and keeps the outside call made before the target", () => {
+  f.writeRepo("packages/outbox/src/outbox.ts", `import { Effect, Layer } from "effect";
+import { HttpClient } from "@effect/platform/HttpClient";
+import { sql } from "some-db";
+
+const enqueue = (text: string) => sql\`INSERT INTO outbox (text) VALUES (\${text})\`;
+
+export function showStatus() {
+  return enqueue("working");
+}
+
+export function sendReply(text: string) {
+  return enqueue(text);
+}
+
+export function handleMessage(text: string) {
+  return Effect.gen(function* () {
+    yield* showStatus();
+    yield* sendReply(text);
+  });
+}
+
+function post(text: string) {
+  return Effect.gen(function* () {
+    const http = yield* HttpClient;
+    yield* http.post(text);
+  });
+}
+
+function markSent(text: string) {
+  return sql\`UPDATE outbox SET sent = 1 WHERE text = \${text}\`;
+}
+
+export const outboxWorker = Layer.effectDiscard(Effect.gen(function* () {
+  const rows = yield* sql\`SELECT text FROM outbox WHERE sent = 0 ORDER BY id\`;
+  for (const row of rows) {
+    yield* post(String(row));
+    yield* markSent(String(row));
+  }
+}));
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "outbox");
+  assert.equal(f.atlas("analyze").code, 0);
+  const r = f.atlas("flow", "handleMessage", "--to", "markSent", "--json");
+  assert.equal(r.code, 0, r.out);
+  const steps = JSON.parse(r.out).steps;
+  assert.deepEqual(steps.map((s) => [s.flow.scope.split("#")[1], s.boundary?.kind, (s.branches ?? []).map((b) => b.flow.scope.split("#")[1])]), [["handleMessage", undefined, ["showStatus"]], ["sendReply", "queue", []], ["outboxWorker", "queue", ["post"]], ["markSent", undefined, []]], r.out);
+});
+
 test("atlas flow traces a Python route's body and crosses the queue table it writes to the console script that reads it, but not to a program whose route reads it", () => {
   f.writeRepo("packages/jobs-py/pyproject.toml", `[project]\nname = "jobq"\n\n[project.scripts]\njobq-worker = "jobq.worker:main"\n`);
   f.writeRepo("packages/jobs-py/src/jobq/__init__.py", "");
