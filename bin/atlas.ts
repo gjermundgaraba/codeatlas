@@ -65,8 +65,8 @@ const analyze = Command.make("analyze", {}, () => withAtlas((atlas) => Effect.ge
     const m = yield* generateModel(atlas);
     console.log(`model: ${m.components} generated components, ${m.relations} relations -> content/model/components.generated.c4`);
     const u = m.units;
-    if (u) console.log("note" in u ? `model: componentsFrom "units": ${u.note}` : `model: units: ${u.components} components for ${u.services} services${u.outside.length ? ` (${u.outside.length} outside every container, not drawn: ${u.outside.join(", ")})` : ""}, ${u.entries} entry elements, ${u.externals} external systems, ${u.relations} unit relations${u.unattributed ? ` (${u.unattributed} needs from shared code not drawn)` : ""}`);
-    console.log(m.unmatched.length ? `model: ${m.unmatched.length} files match no model.components rule (placed by module): ${m.unmatched.slice(0, 12).join(", ")}${m.unmatched.length > 12 ? ", …" : ""}` : "model: no unplaced files");
+    if (u) console.log("note" in u ? `model: componentsFrom "units": ${u.note}` : `model: units: ${u.components} components from services, ${u.entries} entry elements, ${u.externals} external systems, ${u.relations} unit relations${u.unattributed ? ` (${u.unattributed} needs from shared code not drawn)` : ""}`);
+    console.log(`model: ${m.unmatched.length} unplaced files${m.unmatched.length ? `: ${m.unmatched.slice(0, 12).join(", ")}${m.unmatched.length > 12 ? ", …" : ""}` : ""}`);
     console.log(`done in ${((Date.now() - t0) / 1000).toFixed(1)}s. Read facts/SUMMARY.md and facts/repo-map.md next.`);
 }))).pipe(described("facts/: inventory, import graph, repo map, git signals, clusters, SUMMARY.md, and content/model/components.generated.c4 (atlas.json model.componentsFrom: folders | units)"));
 
