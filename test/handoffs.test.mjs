@@ -752,20 +752,28 @@ export const Main = Layer.effectDiscard(Effect.gen(function* () { yield* Api; })
   assert.deepEqual(JSON.parse(notes.out).steps.map((s) => s.boundary?.kind), [undefined], notes.out);
 });
 
-test("a package glob's * crosses /, a package:<spec>#<name> side selects one named import, a rule side that matches no edge the rule examines is invalid, and an exception's sides are selectors", () => {
+test("a package glob's * crosses / and selects imports, not the Effect services they provide, a package:<spec>#<name> side selects one named import, a rule that examines no edge is invalid while a forbidden side only tests use is not, and an exception's sides are selectors", () => {
   f.writeRepo("packages/api/src/schema.ts", `import { Schema } from "effect/Schema";\nexport const Id = Schema.String;\n`);
   f.writeRepo("packages/api/src/ids.ts", `import { Struct } from "effect/Schema";\nexport const Ids = Struct;\n`);
-  f.writeRepo("packages/api/src/server.test.ts", `import { saveOrder } from "../../store/src/orders.js";\nsaveOrder({ id: "1" });\n`);
+  f.writeRepo("packages/api/src/status.ts", `import { Effect } from "effect";\nimport { HttpClient } from "@effect/platform/HttpClient";\nexport const status = Effect.gen(function* () {\n  const http = yield* HttpClient;\n  return yield* http.get("https://status");\n});\n`);
+  f.writeRepo("packages/store/src/testing.ts", `export const fakeOrder = { id: "t" };\n`);
+  f.writeRepo("packages/api/src/server.test.ts", `import { saveOrder } from "../../store/src/orders.js";\nimport { fakeOrder } from "../../store/src/testing.js";\nsaveOrder(fakeOrder);\n`);
   f.git("add", ".");
-  f.git("commit", "-qm", "schema and a test");
+  f.git("commit", "-qm", "schema, an http client and a test");
   assert.equal(f.atlas("analyze").code, 0);
   const packages = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:e*");
   assert.match(packages.out, /violation: packages\/api\/src\/schema\.ts -> package:effect\/Schema/);
+  const platform = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:@effect/platform*");
+  assert.match(platform.out, /violation: packages\/api\/src\/status\.ts -> package:@effect\/platform\/HttpClient/, platform.out);
+  assert.doesNotMatch(platform.out, /-> external:/, platform.out);
+  const testSupport = f.atlas("rules", "--try", "forbid: path:packages/** -> path:packages/store/src/testing.ts");
+  assert.match(testSupport.out, /try: HOLDS /, testSupport.out);
   const named = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:effect/Schema#Struct");
   assert.match(named.out, /violation: packages\/api\/src\/ids\.ts -> package:effect\/Schema/, named.out);
   assert.doesNotMatch(named.out, /schema\.ts/, named.out);
   const testsOnly = f.atlas("rules", "--try", "forbid: path:**/*.test.ts -> path:packages/store/**");
-  assert.match(testsOnly.out, /error: path:\*\*\/\*\.test\.ts matches no edge this rule examines/);
+  assert.match(testsOnly.out, /error: examines no edge once its ! exclusions, tests: and edges: apply/);
+  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> external:HttpClient; edges: imports").out, /error: external:HttpClient matches nothing in the files or the imports edges/);
   assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> path:packages/store/**; except: component:api -> component:store: the API owns orders").out, /HOLDS WITH EXCEPTIONS/);
   assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> path:packages/store/**; except: bogus:api -> component:store: typo").out, /INVALID[\s\S]*"bogus:api" is not a selector/);
 });
