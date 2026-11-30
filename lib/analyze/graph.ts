@@ -12,7 +12,6 @@ import { importGraph } from "../edges.ts";
 
 export const IMPORT_LANGS = ["typescript", "javascript", "python", "go"];
 
-
 const LANG: [RegExp, string][] = [
   [/\.(ts|tsx|mts|cts)$/, "typescript"], [/\.(js|jsx|mjs|cjs)$/, "javascript"], [/\.py$/, "python"], [/\.go$/, "go"],
   [/\.rs$/, "rust"], [/\.(java|kt|kts|scala)$/, "jvm"], [/\.(cs|fs)$/, "dotnet"], [/\.(c|h|cc|cpp|cxx|hpp|hh)$/, "c/c++"],

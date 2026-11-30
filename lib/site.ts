@@ -9,7 +9,7 @@ import type { Reflexion } from "./reflexion.ts";
 import type { Change } from "./diff.ts";
 import { linker, type Modules, type WalkthroughSpec } from "./facts.ts";
 import type { RulesResult } from "./rules.ts";
-import { EMBED_RE, VERDICTS, citationGroups, loadDiagrams, markdownLines, loadPages, pageEmbeds, type Claim, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
+import { CHARTS, EMBED_RE, VERDICTS, citationGroups, loadDiagrams, markdownLines, loadPages, pageEmbeds, type Chart, type Claim, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
 import { invariantsPage } from "./rules-site.ts";
 import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
@@ -278,7 +278,7 @@ ${inferred.length ? `<h2>Inferred items (no direct evidence)</h2><ul>${inferred.
   {
     const sum = summary ? marked.parse(summary.replace(/^# .*\n/, "")) as string : "";
     const body = `<article class="prose"><h1>Structure and history</h1><p>Computed by <code>atlas analyze</code> from the import graph and git history; no model wrote any of it.${hasReflexion ? ` <a href="reflexion.html">Declared vs actual</a> checks the architecture model against these dependencies.` : ""}</p>
-<h2>Change hotspots</h2>${chart("hotspots", facts)}<h2>Files that change together</h2>${chart("coupling", facts)}<h2>Import clusters vs modules</h2>${chart("clusters", facts)}<h2>Module sizes</h2>${chart("modules", facts)}<h2>Ask the graph</h2>${explore.factsLinks}<h2>Summary</h2>${sum}</article>`;
+${CHARTS.map((k) => `<h2>${CHART_VIEWS[k].title}</h2>${chart(k, facts)}`).join("")}<h2>Ask the graph</h2>${explore.factsLinks}<h2>Summary</h2>${sum}</article>`;
     write("facts.html", shell("facts.html", "facts.html", "Structure and history", body));
   }
 
@@ -351,18 +351,20 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
   return { files, shell, counts: { pages: pages.length, walkthroughs: walkthroughs.length, views: views.length + diagrams.size, viewer: viewerOk, claims: claims.length } };
 }
 
-function chart(kind: string, f: ChartFacts, caption?: string) {
-  const cap = (t: string) => `<p class="ui-caption">${esc(caption || t)}</p>`;
-  if (kind === "hotspots") return bars(f.hot.slice(0, 15).map((h) => ({ label: h.entity, value: h.revisions, ctx: h.with_test > h.revisions / 2 })), (v) => `${v} revisions`) + cap(`Revisions per file over ${f.gs?.months ?? "?"} months (${f.gs?.commits ?? "?"} commits). Gray: more than half of those changes came with the file's tests.`);
-  if (kind === "coupling") return bars(f.coup.slice(0, 15).map((c) => ({ label: `${c.entity.split("/").slice(-2).join("/")} ↔ ${c.coupled.split("/").slice(-2).join("/")}`, value: c.degree, ctx: c.imports })), (v) => `${v}%`) + cap(`Share of commits that change both files. Blue: no import between them (hidden coupling); gray: they import each other.`);
-  if (kind === "clusters") {
+type ChartView = { title: string; render: (f: ChartFacts, cap: (t: string) => string) => string };
+const CHART_VIEWS: Record<Chart, ChartView> = {
+  hotspots: { title: "Change hotspots", render: (f, cap) => bars(f.hot.slice(0, 15).map((h) => ({ label: h.entity, value: h.revisions, ctx: h.with_test > h.revisions / 2 })), (v) => `${v} revisions`) + cap(`Revisions per file over ${f.gs?.months ?? "?"} months (${f.gs?.commits ?? "?"} commits). Gray: more than half of those changes came with the file's tests.`) },
+  coupling: { title: "Files that change together", render: (f, cap) => bars(f.coup.slice(0, 15).map((c) => ({ label: `${c.entity.split("/").slice(-2).join("/")} ↔ ${c.coupled.split("/").slice(-2).join("/")}`, value: c.degree, ctx: c.imports })), (v) => `${v}%`) + cap(`Share of commits that change both files. Blue: no import between them (hidden coupling); gray: they import each other.`) },
+  clusters: { title: "Import clusters vs modules", render: (f, cap) => {
     const c = f.clusters;
     if (!c?.imports || c.imports.skipped) return `<p class="ui-muted">No clusters (install uv to run the clustering step).</p>`;
     const split = c.imports.split_modules.slice(0, 12);
     return `<p>Leiden clusters on the import graph agree with the module layout at ARI <b>${c.imports.ari_vs_modules}</b> (1 = identical). With co-change added: ARI ${c.combined?.ari_vs_modules ?? "n/a"}.</p>` + bars(split.map((s: { module: string; clusters: number }) => ({ label: s.module, value: s.clusters })), (v) => `${v} clusters`) + cap("Modules whose files fall into more than one import cluster: the layout and the dependencies disagree here.");
-  }
-  if (kind === "modules") return bars(Object.entries(f.modules).filter(([, m]) => m.files).sort((a, b) => b[1].loc - a[1].loc).slice(0, 20).map(([k, m]) => ({ label: k, value: m.loc })), (v) => `${v} lines`) + cap("Non-test lines per module.");
-  return `<p class="marker">unknown chart ${esc(kind)}</p>`;
+  } },
+  modules: { title: "Module sizes", render: (f, cap) => bars(Object.entries(f.modules).filter(([, m]) => m.files).sort((a, b) => b[1].loc - a[1].loc).slice(0, 20).map(([k, m]) => ({ label: k, value: m.loc })), (v) => `${v} lines`) + cap("Non-test lines per module.") },
+};
+function chart(kind: string, f: ChartFacts, caption?: string) {
+  return Object.hasOwn(CHART_VIEWS, kind) ? CHART_VIEWS[kind as Chart].render(f, (t) => `<p class="ui-caption">${esc(caption || t)}</p>`) : `<p class="marker">unknown chart ${esc(kind)}</p>`;
 }
 
 function evalTable(e: EvalSpec | undefined, name: string) {

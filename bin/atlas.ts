@@ -19,7 +19,7 @@ import { refresh } from "../lib/refresh.ts";
 import { buildSite } from "../lib/site.ts";
 import { query } from "../lib/query.ts";
 import { LEVEL_NAMES, QUESTIONS } from "../lib/query-core.ts";
-import { ruleFacts, runRules } from "../lib/rules.ts";
+import { draftRule, parseRules, ruleFacts, runRules } from "../lib/rules.ts";
 import { exportModel, reflexionText, writeReflexion } from "../lib/reflexion.ts";
 import { flow, writeFlow } from "../lib/flow.ts";
 import { diff, diffText } from "../lib/diff.ts";
@@ -138,7 +138,7 @@ const rules = Command.make("rules", { try: opt(Flag.String("try")), json: bool("
     const file = atlas.content("rules.md");
     if (!c.try && !(yield* exists(file))) return yield* new AtlasError({ message: `no ${file}; write one (see \`atlas brief rules\`) or pass --try "<rule>"` });
     const facts = yield* loadFacts(atlas);
-    const r = runRules(ruleFacts(facts), facts.head, c.try ? "" : yield* readText(file), { draft: c.try });
+    const r = runRules(ruleFacts(facts), facts.head, c.try ? draftRule(c.try) : parseRules(yield* readText(file)));
     if (c.json) { process.stdout.write(JSON.stringify(r.rules, null, 2) + "\n"); return; }
     for (const p of r.parseProblems) console.log(p);
     for (const x of r.rules) {

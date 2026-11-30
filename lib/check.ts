@@ -4,7 +4,7 @@ import { loadFacts, exists, likec4, listFiles, readJSON, readJSONL, readText, re
 import { hash16, overBudget } from "./util.ts";
 import { CHARTS, EMBED_RE, VERDICTS, citationGroups, loadDiagrams, loadPages, markdownLines, pageEmbeds, type Claim, type Evidence, type ParsedDiagram } from "./content.ts";
 import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
-import { ruleFacts, runRules } from "./rules.ts";
+import { parseRules, ruleFacts, runRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./query.ts";
 import { exportModel, writeReflexion, type Reflexion } from "./reflexion.ts";
 
@@ -49,7 +49,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const embedMissing: Record<string, (arg: string) => string | null> = {
     view: (a) => [".json", ".html"].some((x) => views.has(a + x)) ? null : `has no content/views/${a}.json or .html`,
     walkthrough: (a) => walkthroughIds.has(a) ? null : `has no content/walkthroughs/${a}.json`,
-    chart: (a) => CHARTS.includes(a) ? null : `is not a chart; use ${CHARTS.join(", ")}`,
+    chart: (a) => (CHARTS as readonly string[]).includes(a) ? null : `is not a chart; use ${CHARTS.join(", ")}`,
     eval: (a) => evals.has(a) ? null : `has no content/evals/${a}.json`,
     agentfile: (a) => agentFiles.has(a) ? null : `has no content/agent-files/${a}`,
   };
@@ -204,7 +204,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     const text = yield* readText(atlas.content("rules.md"));
     yield* proseClaims("invariants", "rules.md", text, 0);
     const loaded = yield* facts;
-    const r = runRules(ruleFacts(loaded), loaded.head, text);
+    const r = runRules(ruleFacts(loaded), loaded.head, parseRules(text));
     problems.push(...r.problems);
     yield* writeJSON(atlas.build("rules.json"), r);
     rules = r.summary;
