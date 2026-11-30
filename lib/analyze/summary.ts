@@ -38,7 +38,6 @@ export const writeSummary = (atlas: Atlas) => Effect.gen(function* () {
   for (const [p, r] of central) L.push(`- \`${p}\` rank ${r.rank}, imported by ${r.inbound}, ${r.loc} lines`);
   if (gs) {
     L.push("", `## Git signals (last ${gs.months} months: ${gs.commits} commits, ${gs.from} to ${gs.to})`, "");
-    if (!gs.ownership_meaningful) L.push(`Fewer than 3 authors (${gs.authors.map((a: string[]) => a[0]).join(", ")}): ownership says little here.`, "");
     L.push("**Hotspots** (revisions; a test change counts toward its source file):", "");
     for (const h of hot.slice(0, 15)) L.push(`- \`${h.entity}\` ${h.revisions} revisions (${h.with_test} with tests), ${h.loc} lines`);
     L.push("", `**Co-change coupling** (≥30%): ${coup.length} pairs, ${gs.hidden_coupled_pairs} with no import between them (hidden coupling):`, "");

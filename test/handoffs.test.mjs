@@ -705,3 +705,15 @@ test("a package glob's * crosses /, a package:<spec>#<name> side selects one nam
   const testsOnly = f.atlas("rules", "--try", "forbid: path:**/*.test.ts -> path:packages/store/**");
   assert.match(testsOnly.out, /error: path:\*\*\/\*\.test\.ts matches no edge this rule examines/);
 });
+
+test("git signals keep a subject containing @@ in one commit and count a test under __tests__ toward its source", () => {
+  f.writeRepo("packages/store/src/db.ts", `export const db: { id: string }[] = [];\nexport const size = () => db.length;\n`);
+  f.writeRepo("packages/store/src/__tests__/db.ts", `import { size } from "../db.js";\nsize();\n`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "Count orders @@ in the store");
+  assert.equal(f.atlas("analyze").code, 0);
+  const commits = JSON.parse(f.read("facts/commits.json"));
+  assert.equal(commits.length, Number(f.git("rev-list", "--count", "HEAD")));
+  assert.equal(commits[0].subject, "Count orders @@ in the store");
+  assert.equal(JSON.parse(f.read("facts/hotspots.json")).find((h) => h.entity === "packages/store/src/db.ts").with_test, 1);
+});

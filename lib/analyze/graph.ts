@@ -1,7 +1,7 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { readText, remove, run, trackedFiles, writeJSON, writeText, fsStatSize, type Atlas } from "../io.ts";
-import { ROOT, type AtlasConfig } from "../util.ts";
+import { ROOT } from "../util.ts";
 import type { Calls, Entry, Files, ModuleEdge, Modules, Units } from "../facts.ts";
 import { analyzeTs } from "./ts.ts";
 import { effectUnits } from "./effect.ts";
@@ -18,15 +18,30 @@ const DEFAULT_EXCLUDE = [
   /(^|\/)(node_modules|vendor|third_party|dist|build|out|target|\.next|coverage|__pycache__)\//,
   /\.min\.(js|css)$/, /(^|\/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock|Cargo\.lock|go\.sum|poetry\.lock|uv\.lock)$/,
 ];
-const TEST_RE = /(^|\/)(tests?|__tests__|spec|specs|testdata|fixtures?|e2e)\/|\.(test|spec|stories|story)\.[a-z]+$|_test\.(go|py)$|(^|\/)test_[^/]+\.py$|(^|\/)conftest\.py$|(^|\/)(testing|test-?utils?|test-?helpers?)\.[a-z]+$/;
+const TEST_DIR = /(^|\/)(tests?|__tests__|spec|specs|testdata|fixtures?|e2e)\//;
+const TEST_NAME = /\.(test|spec|stories|story)(?=\.[a-z]+$)|_test(?=\.(go|py)$)|(?<=(^|\/))test_(?=[^/]+\.py$)/;
+const TEST_SUPPORT = /(^|\/)conftest\.py$|(^|\/)(testing|test-?utils?|test-?helpers?)\.[a-z]+$/;
+const isTest = (f: string) => TEST_DIR.test(f) || TEST_NAME.test(f) || TEST_SUPPORT.test(f);
 const MANIFESTS = /(^|\/)(package\.json|pyproject\.toml|setup\.py|setup\.cfg|go\.mod|Cargo\.toml|pom\.xml|build\.gradle(\.kts)?|[^/]+\.csproj|mix\.exs|Gemfile|composer\.json|deno\.json)$/;
 const RULE_FILES = /(^|\/)(\.importlinter|importlinter\.ini|\.dependency-cruiser\.[cm]?js(on)?|tach\.toml|nx\.json|project\.json|\.depguard\.ya?ml|deny\.toml|archunit\.properties|CODEOWNERS|\.github\/CODEOWNERS|AGENTS\.md|CLAUDE\.md|ARCHITECTURE\.md|CONTRIBUTING\.md|\.cursor\/rules\/[^/]+|\.github\/copilot-instructions\.md|docs\/adr\/[^/]+|docs\/decisions\/[^/]+)$/i;
 const CI_FILES = /^(\.github\/workflows\/[^/]+\.ya?ml|\.gitlab-ci\.yml|\.circleci\/config\.yml|Jenkinsfile|azure-pipelines\.yml|\.buildkite\/.*)$/;
 const DEPLOY_FILES = /(^|\/)(Dockerfile[^/]*|docker-compose[^/]*\.ya?ml|compose\.ya?ml|fly\.toml|Procfile|app\.yaml|vercel\.json|netlify\.toml|render\.yaml|[^/]+\.tf|Chart\.yaml|values[^/]*\.yaml|kustomization\.yaml|k8s\/[^/]+\.ya?ml|serverless\.ya?ml|nginx[^/]*\.conf)$/;
 const ENTRY_NAMES = /(^|\/)(main|index|cli|server|app|__main__|manage|wsgi|asgi|cmd)\.[a-z]+$|(^|\/)cmd\/[^/]+\/main\.go$|(^|\/)bin\/[^/]+$/;
 
-export const gitSignals = (config: AtlasConfig, target: string, factsDir: string) =>
-  run("python3", ["-I", path.join(ROOT, "lib/analyze/git_signals.py"), target, factsDir, String(config.gitMonths ?? 12)]);
+export const changeSubjects = (files: Files) => {
+  const name = (f: string) => f.slice(f.lastIndexOf("/") + 1);
+  const sources = Object.keys(files).filter((f) => !files[f].test);
+  const byName = new Map<string, string[]>();
+  for (const f of sources) byName.set(name(f), [...(byName.get(name(f)) ?? []), f]);
+  const subjects = new Map(sources.map((f) => [f, f]));
+  for (const t of Object.keys(files).filter((f) => files[f].test)) {
+    const stripped = t.replace(TEST_DIR, "$1").replace(TEST_NAME, "");
+    const same = byName.get(name(stripped)) ?? [];
+    const subject = files[stripped]?.test === false ? stripped : same.length === 1 ? same[0] : undefined;
+    if (subject) subjects.set(t, subject);
+  }
+  return subjects;
+};
 
 export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
   const { target, git, config } = atlas;
@@ -59,7 +74,7 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
     const size = yield* fsStatSize(path.join(target, f));
     if (size === null || size > 1_000_000) continue;
     const src = yield* source(f);
-    files[f] = { lang, loc: src.split("\n").length, test: TEST_RE.test(f), package: pkgOf(f), module: moduleOf(f), defs: [], imports: [] };
+    files[f] = { lang, loc: src.split("\n").length, test: isTest(f), package: pkgOf(f), module: moduleOf(f), defs: [], imports: [] };
   }
   const adapters: Record<string, Record<string, unknown>> = {};
 
@@ -229,5 +244,5 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
   yield* writeText(atlas.facts("module-order.txt"), order.join("\n") + "\n");
   yield* writeText(atlas.facts("repo-map.md"), map);
   yield* writeText(atlas.facts("head.txt"), head + "\n");
-  return { files: Object.keys(files).length, edges: edgeList.length, modules: Object.keys(modules).length, adapters };
+  return { files, edges: edgeList, modules: Object.keys(modules).length, adapters };
 });

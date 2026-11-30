@@ -1,6 +1,6 @@
 # codeatlas
 
-Point an agent at this project and a target repository, and get a verified, browsable atlas of that codebase: an architecture guide, a grounded wiki, a LikeC4 architecture model with diagrams, step-by-step flow walkthroughs, git-history facts (hotspots, hidden coupling, ownership, clusters), drafted agent context files, and the audits and evals that say how far to trust each part. Everything renders as one static site.
+Point an agent at this project and a target repository, and get a verified, browsable atlas of that codebase: an architecture guide, a grounded wiki, a LikeC4 architecture model with diagrams, step-by-step flow walkthroughs, git-history facts (hotspots, hidden coupling, clusters), drafted agent context files, and the audits and evals that say how far to trust each part. Everything renders as one static site.
 
 It combines six experiments run on one real TypeScript monorepo; `skills/codebase-atlas/SKILL.md` lists what each showed and how the pipeline answers it. [docs/originals.md](docs/originals.md) links the tools, papers and posts the techniques come from.
 
@@ -37,7 +37,7 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 ## Layout
 
 - `bin/atlas.ts`: the CLI.
-- `lib/analyze/`: fact extraction (`graph.ts`, `ts.ts` for JS/TS, `effect.ts` for Effect units, `calls.ts` for call sites, `python.py` for Python definitions, imports and call sites, `git_signals.py`, `cluster.py`, `summary.ts`, `model.ts`, `units-model.ts` for components from framework units).
+- `lib/analyze/`: fact extraction (`graph.ts`, `ts.ts` for JS/TS, `effect.ts` for Effect units, `calls.ts` for call sites, `python.py` for Python definitions, imports and call sites, `git-signals.ts` for hotspots and co-change, `cluster.py`, `summary.ts`, `model.ts`, `units-model.ts` for components from framework units).
 - `lib/rules.ts`, `lib/rules-site.ts`: architecture rules and the Invariants page.
 - `lib/check.ts`, `lib/refresh.ts`, `lib/content.ts`, `lib/query.ts`, `lib/query-core.ts`, `lib/explore.ts`: the gate, drift tracking, content conventions, structural queries (the core runs in Node and in the browser), and the Explore and matrix pages with `query:` embeds.
 - `lib/reflexion.ts`, `lib/reflexion-site.ts`: the declared-vs-actual comparison and its page.
