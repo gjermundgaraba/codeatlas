@@ -1,5 +1,5 @@
 import type ts from "typescript";
-import type { Entry, Use } from "../facts.ts";
+import type { CallEntry, Use } from "../facts.ts";
 import type { Framework, ServiceRef } from "./calls.ts";
 import type { TsContext } from "./ts.ts";
 
@@ -32,7 +32,7 @@ export function serviceLookup(ctx: TsContext, services: ReadonlySet<string>) {
 
 export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) => boolean | undefined }) {
   const { ts, sources, decls, declOfNode, topNode, topOf, symbolTarget, lineOf, sym, aliased, text, calleeText, isFn, unwrap, outer, returnedBy } = ctx;
-  const services: Record<string, ServiceBuild> = {}, layers: Record<string, LayerBuild> = {}, externals: Record<string, { name: string; module: string; requiredBy: Set<string> }> = {}, entries: Entry[] = [], uses = new Map<string, Use>();
+  const services: Record<string, ServiceBuild> = {}, layers: Record<string, LayerBuild> = {}, externals: Record<string, { name: string; module: string; requiredBy: Set<string> }> = {}, entries: CallEntry[] = [], uses = new Map<string, Use>();
 
   const effectServiceClasses = new Set<ts.Node>();
   for (const [f, sf] of sources) {
@@ -127,7 +127,7 @@ export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) =>
         if (m && PROVIDE.has(m[1])) {
           const L = layer(ownerOf(n), n);
           L.kinds.add(m[1]);
-          if (/Discard$/.test(m[1])) entries.push({ kind: "process", label: `${L.name} (Layer.${m[1]})`, file: f, line: lineOf(sf, n.getStart(sf)), unit: L.id });
+          if (/Discard$/.test(m[1])) entries.push({ kind: "process", label: `${L.name} (Layer.${m[1]})`, file: f, line: lineOf(sf, n.getStart(sf)), end: lineOf(sf, n.getEnd()), unit: L.id });
           if (!/Discard$/.test(m[1]) && n.arguments[0]) { const s = serviceOf(n.arguments[0]); if (s) L.provides.add(s); }
           const made = /^(effect|scoped|sync)$/.test(m[1]) && n.arguments[0] && n.arguments[1] ? serviceIn(n.arguments[0]) : null;
           if (made) for (const id of madeFrom(n.arguments[1])) {
@@ -138,12 +138,12 @@ export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) =>
         if (/^Layer\./.test(callee) || /\.pipe$/.test(callee)) { const o = ownerOf(n); if (!compositeCallByOwner.has(o)) compositeCallByOwner.set(o, n); }
         if (/^(Effect\.provideService|Context\.(add|make)|Layer\.succeedContext)$/.test(callee)) for (const a of n.arguments) { const s = serviceOf(a); if (s && services[s]) (inlineProvidersByService[s] ??= new Set()).add(ownerOf(n)); }
         const lit = n.arguments.filter((a) => ts.isStringLiteralLike(a)).map((a) => (a as ts.StringLiteralLike).text);
-        if (/\.runMain$/.test(callee) || callee === "Layer.launch") entries.push({ kind: "main", label: `${callee}(${text(n.arguments[0] ?? n).slice(0, 60)})`, file: f, line: lineOf(sf, n.getStart(sf)), unit: ownerOf(n) });
+        if (/\.runMain$/.test(callee) || callee === "Layer.launch") entries.push({ kind: "main", label: `${callee}(${text(n.arguments[0] ?? n).slice(0, 60)})`, file: f, line: lineOf(sf, n.getStart(sf)), end: lineOf(sf, n.getEnd()), unit: ownerOf(n) });
         else if (ROUTE_RE.test(callee) && lit.length) {
           const method = lit.find((s) => /^[A-Z]+$|^\*$/.test(s));
           const p = lit.find((s) => s.startsWith("/") || s === "*");
-          entries.push({ kind: "route", label: [method, p ?? lit[0]].filter(Boolean).join(" "), method, path: p, file: f, line: lineOf(sf, n.getStart(sf)), unit: ownerOf(n) });
-        } else if (/^Effect\.fork(Scoped|Daemon|In)$/.test(callee) || callee.endsWith(".forkScoped") || callee.endsWith(".forkDaemon")) entries.push({ kind: "background", label: callee, file: f, line: lineOf(sf, n.getStart(sf)), unit: ownerOf(n) });
+          entries.push({ kind: "route", label: [method, p ?? lit[0]].filter(Boolean).join(" "), method, path: p, file: f, line: lineOf(sf, n.getStart(sf)), end: lineOf(sf, n.getEnd()), unit: ownerOf(n) });
+        } else if (/^Effect\.fork(Scoped|Daemon|In)$/.test(callee) || callee.endsWith(".forkScoped") || callee.endsWith(".forkDaemon")) entries.push({ kind: "background", label: callee, file: f, line: lineOf(sf, n.getStart(sf)), end: lineOf(sf, n.getEnd()), unit: ownerOf(n) });
       }
       ts.forEachChild(n, visit);
     };
@@ -162,7 +162,7 @@ export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) =>
         const F = layers[factory], L = layer(ownerOf(call), call);
         for (const k of F.kinds) L.kinds.add(k);
         for (const s of F.provides) L.provides.add(s);
-        if ([...F.kinds].some((k) => /Discard$/.test(k))) entries.push({ kind: "process", label: `${L.name} (${F.name})`, file: f, line: lineOf(sf, call.getStart(sf)), unit: L.id });
+        if ([...F.kinds].some((k) => /Discard$/.test(k))) entries.push({ kind: "process", label: `${L.name} (${F.name})`, file: f, line: lineOf(sf, call.getStart(sf)), end: lineOf(sf, call.getEnd()), unit: L.id });
       }
     }
   }
@@ -254,6 +254,6 @@ export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) =>
       externals: Object.values(externals).map((e) => ({ ...e, requiredBy: arr(e.requiredBy) })),
       uses: [...uses.values()],
     },
-    entries: entries.filter((e, i) => entries.findIndex((x) => x.file === e.file && x.line === e.line) === i),
+    entries,
   };
 }

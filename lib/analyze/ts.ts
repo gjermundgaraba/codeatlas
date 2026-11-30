@@ -1,5 +1,4 @@
 // This adapter uses the TypeScript 6 compiler's JavaScript API, which the TypeScript 7 native compiler does not provide.
-import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import type { Decl, Files, Ref } from "../facts.ts";
@@ -14,7 +13,7 @@ const KIND: Partial<Record<ts.SyntaxKind, string>> = {
 };
 
 
-export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { target: string; files: Files; jsFiles: string[]; tracked: string[]; manifests: string[] }) {
+export function analyzeTs({ target, files, jsFiles, tracked, packageDirs }: { target: string; files: Files; jsFiles: string[]; tracked: string[]; packageDirs: ReadonlyMap<string, string> }) {
   const abs = (f: string) => path.join(target, f);
   const rel = (p: string) => path.relative(target, p).split(path.sep).join("/");
   const fileSet = new Set(Object.keys(files));
@@ -38,17 +37,18 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
     for (const e of [...EXTS, ...EXTS.map((x) => "/index" + x)]) if (fileSet.has(b + e)) return b + e;
     return null;
   };
-  const packageDirs = new Map<string, string>();
-  for (const m of manifests.filter((m) => m.endsWith("package.json"))) {
-    try { const { name } = JSON.parse(fs.readFileSync(abs(m), "utf8")); if (name) packageDirs.set(name, path.posix.dirname(m)); } catch {}
-  }
   const packageOf = (spec: string) => spec.match(/^(@[^/]+\/)?[^/]+/)?.[0] ?? "";
   const rootLinks = [...packageDirs.keys()].map((name) => abs(path.posix.join("node_modules", name)));
+  const inPackage = (p: string): [string, string] | null => {
+    const inModules = p.match(/\/node_modules\/(?!.*\/node_modules\/)(.*)$/)?.[1];
+    if (inModules !== undefined) { const name = packageOf(inModules), dir = packageDirs.get(name); return dir === undefined ? null : [dir, inModules.slice(name.length)]; }
+    const f = rel(p), dir = [...packageDirs.values()].find((d) => /^dist(\/|$)/.test(d === "." ? f : f.slice(d.length + 1)) && (d === "." || f.startsWith(d + "/")));
+    return dir === undefined ? null : [dir, "/" + (dir === "." ? f : f.slice(dir.length + 1))];
+  };
   const linked = (p: string) => {
-    const inModules = p.match(/\/node_modules\/(?!.*\/node_modules\/)(.*)$/)?.[1] ?? "";
-    const name = packageOf(inModules), dir = packageDirs.get(name);
-    if (dir === undefined) return p;
-    const inPkg = inModules.slice(name.length);
+    const at = inPackage(p);
+    if (!at) return p;
+    const [dir, inPkg] = at;
     const sources = (/^\/dist(\/|$)/.test(inPkg) ? ["/src", ""].map((s) => inPkg.replace(/^\/dist/, s)) : [inPkg]).map((s) => path.posix.join(dir, s));
     for (const f of sources) {
       const stem = f.match(/^(.*?)(\.d)?\.[mc]?[jt]sx?$/)?.[1];
@@ -69,7 +69,8 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
     if (cache.has(k)) return cache.get(k)!;
     let r: string | null = null;
     const res = ts.resolveModuleName(spec, abs(from), optsFor(from), workspaceHost).resolvedModule;
-    if (res && fileSet.has(rel(res.resolvedFileName))) r = rel(res.resolvedFileName);
+    const found = res && rel(linked(res.resolvedFileName));
+    if (found && fileSet.has(found)) r = found;
     if (!r) r = spec.startsWith(".") ? tryBase(path.posix.join(path.posix.dirname(from), spec)) ?? "UNRESOLVED" : packageDirs.has(packageOf(spec)) ? "UNRESOLVED" : null;
     cache.set(k, r);
     return r;

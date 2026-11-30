@@ -89,12 +89,12 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
   const jsFiles = Object.keys(files).filter((f) => files[f].lang === "typescript" || files[f].lang === "javascript");
   let tsGraph: ReturnType<typeof analyzeTs> | null = null, units: Units | null = null, calls: Calls | null = null;
   if (jsFiles.length) {
-    tsGraph = analyzeTs({ target, files, jsFiles, tracked: inScope, manifests });
+    tsGraph = analyzeTs({ target, files, jsFiles, tracked: inScope, packageDirs: new Map(packageJsons.flatMap(([m, pkg]) => (pkg.name ? [[pkg.name, path.posix.dirname(m)]] : []))) });
     adapters.typescript = { files: jsFiles.length, parseErrors: tsGraph.parseErrors, tsconfigs: tsGraph.tsconfigs, declarations: Object.keys(tsGraph.decls).length, references: tsGraph.refs.length };
     const testFile = (f: string) => files[f]?.test;
     const bins = packageJsons.flatMap(([m, pkg]) => Object.entries<string>(typeof pkg.bin === "string" ? { [String(pkg.name).split("/").pop()!]: pkg.bin } : pkg.bin ?? {}).flatMap(([name, bin]) => {
-      const f = path.posix.join(path.posix.dirname(m), bin);
-      return jsFiles.includes(f) && !files[f].test ? [{ kind: "main", label: `${name} (bin)`, file: f, line: 1, end: files[f].loc, unit: `${f}#(top-level)` }] : [];
+      const f = tsGraph!.ctx.resolve(m, bin.startsWith(".") ? bin : `./${bin}`);
+      return f && files[f] && !files[f].test ? [{ kind: "main", label: `${name} (bin)`, file: f, line: 1, end: files[f].loc, unit: `${f}#(top-level)` }] : [];
     }));
     const effect = jsFiles.some((f) => files[f].imports.some((i) => i.external && EFFECT_IMPORT.test(i.spec))) ? effectUnits(tsGraph.ctx, { isTest: testFile }) : null;
     if (effect) {

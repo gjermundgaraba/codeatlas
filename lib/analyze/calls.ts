@@ -1,5 +1,5 @@
 import type ts from "typescript";
-import { FUNCTION_PARAMETER_MEMBER, callTargets, paramTargets, type Bind, type CallEntry, type Calls, type Cond, type Entry, type Guard, type Scope, type Site } from "../facts.ts";
+import { FUNCTION_PARAMETER_MEMBER, callTargets, paramTargets, type Bind, type CallEntry, type Calls, type Cond, type Guard, type Scope, type Site } from "../facts.ts";
 import type { AtlasConfig } from "../util.ts";
 import type { TsContext } from "./ts.ts";
 
@@ -47,7 +47,7 @@ const sqlOf = (q: string) => {
 
 type EntryCalls = NonNullable<NonNullable<AtlasConfig["units"]>["entryCalls"]>;
 
-export function extractCalls(ctx: TsContext, fw: Framework, given: (Entry & { end?: number })[], { isTest, entryCalls = [] }: { isTest: (f: string) => boolean | undefined; entryCalls?: EntryCalls }): Calls {
+export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], { isTest, entryCalls = [] }: { isTest: (f: string) => boolean | undefined; entryCalls?: EntryCalls }): Calls {
   const { ts, checker, sources, decls, declOfNode, symbolTarget, lineOf, rel, sym, aliased, importOf, text, calleeText, isFn, unwrap, outer, returnedBy } = ctx;
   const runtime = (spec: string) => RUNTIME.test(spec) || fw.runtime.test(spec);
   const containsFn = (n: any, d = 0): boolean => {
@@ -404,9 +404,23 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: (Entry & { en
   };
   const declTarget = (id: ts.Node): string | null => {
     const t = aliased(sym(id));
-    const d = t?.valueDeclaration ?? t?.declarations?.[0];
+    return scopeOfDecl(t?.valueDeclaration ?? t?.declarations?.[0]);
+  };
+  const scopeOfDecl = (d: ts.Declaration | undefined): string | null => {
     if (!d) return null;
+    if (ts.isBindingElement(d) && ts.isObjectBindingPattern(d.parent)) return importedTarget(d);
     return scopeOfNode.get(d) ?? (ts.isVariableDeclaration(d) && ts.isVariableDeclarationList(d.parent) ? scopeOfNode.get(d.parent.parent) : undefined) ?? null;
+  };
+  const importedTarget = (d: ts.BindingElement): string | null => {
+    const holder = d.parent.parent;
+    const then = ts.isParameter(holder) ? outer(holder.parent) : null;
+    const from = unwrap(ts.isVariableDeclaration(holder) ? holder.initializer : then && ts.isCallExpression(then) && ts.isPropertyAccessExpression(then.expression) && then.expression.name.text === "then" ? then.expression.expression : null);
+    const spec = from && ts.isCallExpression(from) && from.expression.kind === ts.SyntaxKind.ImportKeyword ? from.arguments[0] : undefined;
+    const mod = spec && ts.isStringLiteralLike(spec) ? sym(spec) : undefined;
+    const name = nameOf(d.propertyName ?? d.name);
+    const exported = mod && name ? checker.tryGetMemberInModuleExports(name, mod) : undefined;
+    const t = aliased(exported);
+    return scopeOfDecl(t?.valueDeclaration ?? t?.declarations?.[0]);
   };
 
   const sqlText = (t: ts.TemplateLiteral): string => ts.isNoSubstitutionTemplateLiteral(t) ? t.text : t.head.text + t.templateSpans.map((span) => {
@@ -527,16 +541,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: (Entry & { en
     visit(sf, null, sf);
   }
 
-  const entries: CallEntry[] = given.map((e) => {
-    const sf = sources.find(([f]) => f === e.file)?.[1];
-    let best: ts.Node | null = null;
-    const walk = (n: ts.Node) => {
-      if ((ts.isCallExpression(n)) && lineOf(sf!, n.getStart(sf)) === e.line && (!best || n.getEnd() - n.getStart(sf) > best.getEnd() - best.getStart(sf))) best = n;
-      ts.forEachChild(n, walk);
-    };
-    if (sf) walk(sf);
-    return { ...e, end: e.end ?? (best ? lineOf(sf!, (best as ts.Node).getEnd()) : e.line) };
-  }).concat(called);
+  const entries = [...given, ...called].filter((e, i, all) => all.findIndex((x) => x.file === e.file && x.line === e.line) === i);
   for (const m of Object.values(impls)) for (const [k, v] of Object.entries(m)) m[k] = [...new Set(v.map((x) => (typeof x === "string" ? x : x.node ? scopeOfNode.get(x.node) : scopeTarget(ts.isPropertyAccessExpression(x.callee) ? x.callee.name : x.callee))).filter((x): x is string => !!x))];
   for (const m of Object.values(ifaceImpls)) for (const k of Object.keys(m)) m[k] = [...new Set(m[k])];
   const contractName = (key: string) => scopes[key.slice(CONTRACT_DISPATCH_PREFIX.length)].name;

@@ -167,34 +167,34 @@ test("atlas flow starts from a file:line inside a declaration, as the walkthroug
   assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.path), ["packages/api/src/server.ts", "packages/store/src/orders.ts"]);
 });
 
-test("a repository without Effect gets its package bins and entryCalls as entries, atlas flow starts from them, and members named like Object.prototype keys analyze", () => {
+test("a repository without Effect gets its package bins and entryCalls as entries, atlas flow starts from them through a bin that loads its built code lazily, and members named like Object.prototype keys analyze", () => {
   f.writeRepo("packages/cli/package.json", JSON.stringify({ name: "@shop/cli", type: "module", bin: { shop: "./bin/shop.js" } }));
-  f.writeRepo("packages/cli/bin/shop.js", `import { run } from "../src/run.js";\nrun(process.argv[2]);\n`);
+  f.writeRepo("packages/cli/bin/shop.js", `import("../dist/run.js").then(({ run }) => run(process.argv[2]));\n`);
   f.writeRepo("packages/cli/src/run.ts", `import { saveOrder } from "../../store/src/orders.js";
 
 interface Named { constructor: () => string; toString: () => string }
 export const named: Named = { constructor: () => "shop", toString: () => "named" };
-const startWorker = (job: () => string) => job();
+const schedule = (job: () => string) => job();
 
 export function run(id: string) {
   return saveOrder({ id });
 }
 
 export function serve() {
-  startWorker(() => run("tick"));
+  schedule(() => run("tick"));
 }
 `);
   f.git("add", ".");
   f.git("commit", "-qm", "Add a cli package");
-  setConfig((c) => { c.units = { entryCalls: [{ call: "startWorker", kind: "worker" }] }; });
+  setConfig((c) => { c.units = { entryCalls: [{ call: "schedule", kind: "worker" }] }; });
   const a = f.atlas("analyze");
   assert.equal(a.code, 0, a.out);
   assert.ok(!fs.existsSync(path.join(f.dir, "facts/units.json")), "the fixture has no Effect");
 
   const entries = f.atlas("query", "entries");
   assert.match(entries.out, /main\s+shop \(bin\)\s+packages\/cli\/bin\/shop\.js:1/);
-  assert.match(entries.out, /worker\s+startWorker\s+packages\/cli\/src\/run\.ts:12/);
-  for (const start of ["shop (bin)", "startWorker"]) {
+  assert.match(entries.out, /worker\s+schedule\s+packages\/cli\/src\/run\.ts:12/);
+  for (const start of ["shop (bin)", "schedule"]) {
     const r = f.atlas("flow", start, "--json");
     assert.equal(r.code, 0, r.out);
     assert.ok(JSON.parse(r.out).steps.some((s) => s.flow.scope === "packages/cli/src/run.ts#run"), r.out);
