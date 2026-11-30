@@ -30,8 +30,8 @@ export const writeSummary = (atlas: Atlas) => Effect.gen(function* () {
   }
   L.push("## Modules (dependency order: dependencies first; write bottom-up in this order)", "", row(["#", "Module", "Files", "Tests", "Lines", "In", "Out"]), row(["---:", "---", "---:", "---:", "---:", "---:", "---:"]));
   order.forEach((m, i) => { const v = modules[m]; if (v) L.push(row([i + 1, `\`${m}\``, v.files, v.testFiles, v.loc, v.inbound, v.outbound])); });
-  if (inv.moduleCycles.length) L.push("", `Module-level cycles reached at: ${inv.moduleCycles.map((m: string) => `\`${m}\``).join(", ")}.`);
-  L.push("", "## Strongest module dependencies", "", row(["From", "To", "File imports", "Example"]), row(["---", "---", "---:", "---"]));
+  L.push("", `Module cycles (runtime imports): ${inv.moduleCycles.length ? inv.moduleCycles.map((c: string[]) => c.map((m) => `\`${m}\``).join(" ⇄ ")).join("; ") : "none"}. File cycles: ${inv.fileCycles}${inv.fileCycles ? " (\`atlas query cycles\` lists them)" : ""}.`);
+  L.push("", "## Strongest module dependencies (file imports, type-only included)", "", row(["From", "To", "File imports", "Example"]), row(["---", "---", "---:", "---"]));
   for (const e of medges.slice(0, 30)) L.push(row([`\`${e.from}\``, `\`${e.to}\``, e.imports, `\`${e.example}\``]));
   const central = Object.entries<any>(files).filter(([, r]) => !r.test).sort((a, b) => b[1].rank - a[1].rank).slice(0, 15);
   L.push("", "## Most central files (PageRank on imports; see repo-map.md for their definitions)", "");

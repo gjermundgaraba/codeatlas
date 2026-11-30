@@ -3,11 +3,12 @@ import * as Effect from "effect/Effect";
 import { exists, likec4, listFiles, makeDirectory, readJSON, writeJSON, type Atlas, type Facts } from "./io.ts";
 import { AtlasError, type AtlasConfig } from "./util.ts";
 import { REFLEXION_CLASSES } from "./facts.ts";
+import { EDGES, EDGE_RANK, declName, depEdges, packageEdges, typeOnly, type Edge, type EdgeKind } from "./edges.ts";
 
-interface Item { kind: string; file: string; line: number; target?: string; targetLine?: number; detail: string }
+interface Item { kind: EdgeKind; file: string; line: number; target?: string; targetLine?: number; detail: string }
 interface Declared { id: string; from: string; to: string; title: string; source: string; evidence: string; declaredAs?: string }
 export interface ReflexionRow {
-  level: string; from: string; to: string; declared: Declared[]; via: Declared[]; total: number; byKind: Record<string, number>; files: number; filePairs: number;
+  level: string; from: string; to: string; declared: Declared[]; via: Declared[]; total: number; byKind: Partial<Record<EdgeKind, number>>; files: number; filePairs: number;
   typeOnly: boolean; weak: boolean; items: Item[]; class: ReflexionClass; fromTitle: string; toTitle: string;
 }
 export type Reflexion = ReturnType<typeof reflexion>;
@@ -25,7 +26,7 @@ export const exportModel = (atlas: Atlas) => Effect.gen(function* () {
   return yield* readJSON(out);
 });
 
-type ReflexionFacts = Pick<Facts, "head" | "files" | "owner" | "graph" | "units">;
+type ReflexionFacts = Pick<Facts, "head" | "files" | "owner" | "graph" | "units" | "fileEdges">;
 
 export const writeReflexion = (atlas: Atlas, model: unknown, facts: Facts) => Effect.gen(function* () {
   if (!(yield* exists(atlas.facts("model-map.json")))) return yield* new AtlasError({ message: "facts/model-map.json is missing; run `atlas analyze` first" });
@@ -34,7 +35,7 @@ export const writeReflexion = (atlas: Atlas, model: unknown, facts: Facts) => Ef
   return r;
 });
 
-export function reflexion(config: AtlasConfig, model: any, { head, files, owner, graph, units }: ReflexionFacts) {
+export function reflexion(config: AtlasConfig, model: any, { head, files, owner, graph, units, fileEdges }: ReflexionFacts) {
   const cfg = config.reflexion ?? {};
   const elements = model?.elements ?? {};
   const title = (id: string): string => elements[id]?.title ?? id;
@@ -55,35 +56,22 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     const k = `${a}\t${b}`;
     (deps.get(k) ?? deps.set(k, { from: a, to: b, items: [] }).get(k)!).items.push(item);
   };
-  for (const [f, r] of Object.entries(files)) {
-    const a = keyOf(f);
-    if (!a) continue;
-    for (const i of r.imports) {
-      if (i.file) add(a, keyOf(i.file), { kind: i.typeOnly ? "type-import" : "import", file: f, line: i.line ?? 1, target: i.file, detail: `imports ${(i.names ?? []).slice(0, 4).join(", ")} from ${i.spec}` });
-      else if (i.external) for (const b of binds) if (b.imports.some((re) => re.test(i.spec))) add(a, b.element, { kind: i.typeOnly ? "type-import" : "external-import", file: f, line: i.line ?? 1, detail: `imports ${i.spec}` });
-    }
+  const edges = depEdges({ graph, units, entries: [], fileEdges });
+  const providers = new Map<string, Edge[]>();
+  for (const e of edges) if (e.kind === "provided-by") (providers.get(e.from.id) ?? providers.set(e.from.id, []).get(e.from.id)!).push(e);
+  for (const e of edges) {
+    const a = keyOf(e.file);
+    if (e.kind === "import" || e.kind === "import-type") add(a, keyOf(e.to.id), { kind: e.kind, file: e.file, line: e.line, target: e.to.id, detail: `${EDGES[e.kind]} ${(e.names ?? []).slice(0, 4).join(", ")}` });
+    else if ((e.kind === "ref" || e.kind === "ref-type") && e.from.file !== e.to.file) add(a, keyOf(e.to.file!), { kind: e.kind, file: e.file, line: e.line, target: e.to.file, detail: `${declName(e.from.id)} ${EDGES[e.kind]} ${declName(e.to.id)}${(e.count ?? 1) > 1 ? ` (${e.count}×)` : ""}` });
+    else if (e.kind === "needs" && e.to.external) add(a, serviceElement.get(e.to.external) ?? null, { kind: e.kind, file: e.file, line: e.line, detail: `${EDGES.needs} ${e.to.external}` });
+    else if (e.kind === "needs") for (const p of providers.get(e.to.id) ?? []) add(a, keyOf(p.to.file!), { kind: e.kind, file: e.file, line: e.line, target: p.to.file, targetLine: p.line, detail: `${EDGES.needs} ${declName(e.to.id)}, ${EDGES["provided-by"]} ${declName(p.to.id)}` });
   }
-  for (const r of graph.refs) {
-    const fa = graph.decls[r.from]?.file, fb = graph.decls[r.to]?.file;
-    if (!fa || !fb || fa === fb) continue;
-    add(keyOf(fa), keyOf(fb), { kind: r.kind === "type" ? "type-ref" : "ref", file: fa, line: r.line, target: fb, detail: `${graph.decls[r.from].name} uses ${graph.decls[r.to].name}${r.count > 1 ? ` (${r.count}×)` : ""}` });
-  }
-  if (units) {
-    const layerById = new Map(units.layers.map((L) => [L.id, L]));
-    const providers = new Map(units.services.map((s) => [s.id, s.providedBy]));
-    const svcName = new Map(units.services.map((s) => [s.id, s.name]));
-    for (const u of units.uses) {
-      const a = keyOf(u.file);
-      if (u.to.startsWith("external:")) {
-        const name = u.to.slice(9);
-        add(a, serviceElement.get(name) ?? null, { kind: "external-service", file: u.file, line: u.line, detail: `yields ${name}` });
-        continue;
-      }
-      for (const p of providers.get(u.to) ?? []) {
-        const file = layerById.get(p)?.file ?? p.split("#")[0];
-        add(a, keyOf(file), { kind: "service", file: u.file, line: u.line, target: file, targetLine: layerById.get(p)?.start, detail: `yields ${svcName.get(u.to)}, provided by ${p.split("#")[1]}` });
-      }
-    }
+  const imported = new Set<string>();
+  for (const e of packageEdges(files)) {
+    const k = `${e.file}\t${e.line}\t${e.to.package}`;
+    if (imported.has(k)) continue;
+    imported.add(k);
+    for (const b of binds) if (b.imports.some((re) => re.test(e.to.package!))) add(keyOf(e.file), b.element, { kind: e.kind, file: e.file, line: e.line, detail: `${EDGES[e.kind]} ${e.to.package}` });
   }
 
   const declared: Declared[] = [], unchecked: (Declared & { reason: string })[] = [];
@@ -101,14 +89,13 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
 
   const weakRule = cfg.weak ?? "allow";
   const summarize = (items: Item[]) => {
-    const byKind: Record<string, number> = {};
+    const byKind: Partial<Record<EdgeKind, number>> = {};
     for (const i of items) byKind[i.kind] = (byKind[i.kind] ?? 0) + 1;
-    const typeOnly = items.every((i) => i.kind.startsWith("type-"));
+    const types = items.every((i) => typeOnly(i.kind));
     const filePairs = new Set(items.map((i) => `${i.file}\t${i.target ?? ""}`)).size;
-    const sorted = [...items].sort((x, y) => rank(x) - rank(y) || x.file.localeCompare(y.file) || x.line - y.line);
-    return { total: items.length, byKind, files: new Set(items.map((i) => i.file)).size, filePairs, typeOnly, weak: items.length > 0 && typeOnly && filePairs <= 1, items: sorted.slice(0, MAX_ITEMS) };
+    const sorted = [...items].sort((x, y) => EDGE_RANK[x.kind] - EDGE_RANK[y.kind] || x.file.localeCompare(y.file) || x.line - y.line);
+    return { total: items.length, byKind, files: new Set(items.map((i) => i.file)).size, filePairs, typeOnly: types, weak: items.length > 0 && types && filePairs <= 1, items: sorted.slice(0, MAX_ITEMS) };
   };
-  const rank = (i: Item) => ["service", "import", "external-service", "external-import", "ref", "type-import", "type-ref"].indexOf(i.kind);
   const levels: Record<string, ReflexionRow[]> = { component: [], container: [] };
   const build = (level: string, pairs: Map<string, { from: string; to: string; items: Item[] }>, decl: { rel: Declared; from: string; to: string }[], allow: Declared[]) => {
     const found = new Map<string, { from: string; to: string; items: Item[]; declared: Declared[] }>();
@@ -167,10 +154,10 @@ export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { leve
     const c = r.counts[l];
     L.push(`\n${l} level: ${c.convergence} convergences, ${c.divergence} divergences, ${c.absence} absences (${c.weak} weak)`);
     for (const row of r.levels[l].filter((x) => !cls || x.class === cls)) {
-      const kinds = Object.entries(row.byKind).map(([k, n]) => `${n} ${k}`).join(", ");
+      const kinds = Object.entries(row.byKind).map(([k, n]) => `${EDGES[k as EdgeKind]} ×${n}`).join(", ");
       const why = row.declared.length ? `declared '${row.declared[0].title}'` : row.via.length ? `allowed by ${row.via[0].from} -> ${row.via[0].to}` : "not declared";
       L.push(`  ${row.class.padEnd(11)} ${row.from} -> ${row.to}  [${why}]${row.total ? `  ${kinds}${row.weak ? "  WEAK" : ""}` : ""}`);
-      for (const i of row.items.slice(0, evidence)) L.push(`      ${i.file}:${i.line}  ${i.kind}: ${i.detail}`);
+      for (const i of row.items.slice(0, evidence)) L.push(`      ${i.file}:${i.line}  ${i.detail}`);
       if (row.total > evidence && evidence) L.push(`      … ${row.total - evidence} more`);
     }
   }

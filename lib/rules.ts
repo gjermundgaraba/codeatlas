@@ -1,11 +1,9 @@
 import path from "node:path";
 import { CITE_RE } from "./util.ts";
-import { scc } from "./query-core.ts";
-import type { Files } from "./facts.ts";
+import { cycles, scc, shortestCycle } from "./digraph.ts";
+import { EDGES, EDGE_RANK, declName, depEdges, packageEdges, typeOnly, type Edge, type EdgeKind, type Endpoint } from "./edges.ts";
 import type { Facts } from "./io.ts";
 
-interface Endpoint { file?: string; node?: string; external?: string; package?: string; export?: string }
-interface DepEdge { from: Endpoint; to: Endpoint; kind: string; file: string; line: number; names?: string[] }
 interface Selector { raw: string; neg: boolean; kind: string; value: string; re: RegExp; exact: RegExp }
 interface Side { pos: Selector[]; neg: Selector[]; all: Selector[] }
 interface BlockLine { text: string; line: number }
@@ -13,7 +11,7 @@ interface Block { rule: boolean; lines: BlockLine[]; line: number }
 export interface RuleSection { id: string; line: number; block: Block | null; statement?: string; reason?: string; reasonLine?: number }
 interface Except { from: string; to: string; reason: string; line: number; fromRe: RegExp; toRe: RegExp; used: number }
 interface Compiled {
-  type: string | null; edges: Set<string> | null; edgesText?: string; level: string; tests: boolean; except: Except[]; errors: string[];
+  type: string | null; edges: Set<EdgeKind> | null; edgesText?: string; level: string; tests: boolean; except: Except[]; errors: string[];
   from?: Side; to?: Side; sets?: Side[]; scope?: Side;
 }
 export interface EvidenceRow { file: string; line: number; kind: string; what: string }
@@ -25,16 +23,14 @@ export interface RuleResult {
 }
 export type RulesResult = ReturnType<typeof runRules>;
 
-const KINDS = ["import", "import-type", "package", "package-type", "ref", "ref-type", "yields", "composes", "provides"];
-const GROUPS: Record<string, string[]> = {
-  all: KINDS, runtime: KINDS.filter((k) => !k.endsWith("-type")), imports: ["import", "import-type", "package", "package-type"],
-  refs: ["ref", "ref-type"], units: ["yields", "composes", "provides"], types: ["import-type", "package-type", "ref-type"],
+const KINDS: readonly EdgeKind[] = ["import", "import-type", "package", "package-type", "ref", "ref-type", "needs", "wires", "provides"];
+const GROUPS: Record<string, readonly EdgeKind[]> = {
+  all: KINDS, runtime: KINDS.filter((k) => !typeOnly(k)), imports: ["import", "import-type", "package", "package-type"],
+  refs: ["ref", "ref-type"], units: ["needs", "wires", "provides"], types: KINDS.filter(typeOnly),
 };
 const TYPES = ["forbid", "only", "independent", "acyclic"];
 const SELECTORS = ["path", "module", "component", "unit", "external", "package"];
 const LEVELS = ["file", "module", "component", "package"];
-const VERB: Record<string, string> = { import: "imports", "import-type": "imports types from", package: "imports package", "package-type": "imports types from package", ref: "uses", "ref-type": "uses the type", yields: "yields", composes: "composes", provides: "provides" };
-const RANK: Record<string, number> = { yields: 0, composes: 1, provides: 2, ref: 3, import: 4, package: 5, "ref-type": 6, "import-type": 7, "package-type": 8 };
 
 const reEsc = (s: string) => s.replace(/[.+^${}()|[\]\\]/g, "\\$&");
 function globBody(g: string, star = "[^/]*") {
@@ -136,7 +132,7 @@ function compileRule(block: Block | null | undefined) {
         if (c.sets.length < 2) c.errors.push(`line ${line}: independent needs at least two selectors`);
       } else c.scope = parseSide(v, c.errors);
     } else if (k === "edges") {
-      const kinds = v.split(",").map((x) => x.trim()).filter(Boolean).flatMap((x) => GROUPS[x] ?? (KINDS.includes(x) ? [x] : (c.errors.push(`line ${line}: unknown edge kind "${x}" (${[...Object.keys(GROUPS), ...KINDS].join(", ")})`), [])));
+      const kinds = v.split(",").map((x) => x.trim()).filter(Boolean).flatMap((x) => GROUPS[x] ?? (KINDS.includes(x as EdgeKind) ? [x as EdgeKind] : (c.errors.push(`line ${line}: unknown edge kind "${x}" (${[...Object.keys(GROUPS), ...KINDS].join(", ")})`), [])));
       c.edges = new Set(kinds);
       c.edgesText = v.trim();
     } else if (k === "level") {
@@ -159,34 +155,7 @@ function compileRule(block: Block | null | undefined) {
 
 type RuleFacts = ReturnType<typeof ruleFacts>;
 export function ruleFacts({ files, graph, units, fileEdges, owner }: Pick<Facts, "files" | "graph" | "units" | "fileEdges" | "owner">) {
-  const edges: DepEdge[] = [];
-  for (const e of fileEdges) edges.push({ from: { file: e.from }, to: { file: e.to }, kind: e.typeOnly ? "import-type" : "import", file: e.from, line: e.line, names: e.names });
-  for (const [f, r] of Object.entries(files)) {
-    const pkgEdges = new Map<string, DepEdge>();
-    for (const i of r.imports) {
-      if (!i.external) continue;
-      const kind = i.typeOnly ? "package-type" : "package";
-      for (const name of i.names?.length ? i.names : [undefined]) {
-        const e = pkgEdges.get(`${i.spec}#${name ?? ""}`);
-        if (e) { if (kind === "package") e.kind = kind; }
-        else pkgEdges.set(`${i.spec}#${name ?? ""}`, { from: { file: f }, to: { package: i.spec, ...(name && { export: name }) }, kind, file: f, line: i.line ?? 1 });
-      }
-    }
-    edges.push(...pkgEdges.values());
-  }
-  for (const r of graph.refs) {
-    const a = graph.decls[r.from], b = graph.decls[r.to];
-    if (a && b) edges.push({ from: { file: a.file, node: r.from }, to: { file: b.file, node: r.to }, kind: r.kind === "type" ? "ref-type" : "ref", file: a.file, line: r.line });
-  }
-  if (units) {
-    const mod = Object.fromEntries(units.externals.map((x) => [x.name, x.module]));
-    const ep = (id: string): Endpoint => (id.startsWith("external:") ? { external: id.slice(9), package: mod[id.slice(9)] } : { file: id.split("#")[0], node: id });
-    for (const u of units.uses) edges.push({ from: ep(u.from), to: ep(u.to), kind: "yields", file: u.file, line: u.line });
-    for (const L of units.layers) {
-      for (const c of L.composes) edges.push({ from: ep(L.id), to: ep(c), kind: "composes", file: L.file, line: L.start });
-      for (const p of L.provides) edges.push({ from: ep(L.id), to: ep(p), kind: "provides", file: L.file, line: L.start });
-    }
-  }
+  const edges = [...depEdges({ graph, units, entries: [], fileEdges }), ...packageEdges(files)].filter((e) => KINDS.includes(e.kind));
   return { files, edges, compOf: (f: string): string | null => owner[f] ?? null, units: !!units, decls: Object.keys(graph.decls).length };
 }
 
@@ -210,16 +179,16 @@ function matcher(facts: RuleFacts) {
 export function runRules(facts: RuleFacts, head: string, text: string, { only }: { only?: RuleSection[] } = {}) {
   const parsed = only ? { rules: only, problems: [] as string[] } : parseRules(text);
   const { one, side } = matcher(facts);
-  const endpoints: Endpoint[] = [...Object.keys(facts.files).map((file) => ({ file })), ...facts.edges.flatMap((e) => [e.from, e.to])];
+  const endpoints: Endpoint[] = [...Object.keys(facts.files).map((file) => ({ id: file, file })), ...facts.edges.flatMap((e) => [e.from, e.to])];
   const problems = [...parsed.problems];
 
-  const short = (id: string | undefined) => (id ? id.split("#")[1] ?? id : null);
+  const short = (id: string | undefined) => (id ? declName(id) : null);
   const target = (ep: Endpoint) => ep.file ?? (ep.external ? `external:${ep.external}` : `package:${ep.package}`);
-  const describe = (e: DepEdge) => {
+  const describe = (e: Edge) => {
     const to = short(e.to.node) ?? e.to.external ?? (e.to.package && !e.to.external ? e.to.package + (e.to.export ? `#${e.to.export}` : "") : e.to.file);
-    return `${short(e.from.node) ?? path.posix.basename(e.from.file!)} ${VERB[e.kind]} ${to}`;
+    return `${short(e.from.node) ?? path.posix.basename(e.from.file!)} ${EDGES[e.kind]} ${to}`;
   };
-  const evidence = (es: DepEdge[]): EvidenceRow[] => [...es].sort((a, b) => RANK[a.kind] - RANK[b.kind]).slice(0, 4).map((e) => ({ file: e.file, line: e.line, kind: e.kind, what: describe(e) }));
+  const evidence = (es: Edge[]): EvidenceRow[] => [...es].sort((a, b) => EDGE_RANK[a.kind] - EDGE_RANK[b.kind]).slice(0, 4).map((e) => ({ file: e.file, line: e.line, kind: e.kind, what: describe(e) }));
 
   const results = parsed.rules.map((rule): RuleResult => {
     const c = compileRule(rule.block);
@@ -237,7 +206,7 @@ export function runRules(facts: RuleFacts, head: string, text: string, { only }:
     if (res.errors.length) return finish(res);
 
     if (c.type === "acyclic") return finish(acyclic(res, c, pool));
-    let considered: DepEdge[], hits: DepEdge[];
+    let considered: Edge[], hits: Edge[];
     if (c.type === "forbid") {
       considered = pool.filter((e) => side(c.from!, e.from));
       hits = considered.filter((e) => side(c.to!, e.to));
@@ -249,7 +218,7 @@ export function runRules(facts: RuleFacts, head: string, text: string, { only }:
       hits = considered.filter((e) => c.sets!.some((s) => side(s, e.to) && !side(s, e.from)));
     }
     res.checked = considered.length;
-    const groups = new Map<string, { from: string; to: string; edges: DepEdge[] }>();
+    const groups = new Map<string, { from: string; to: string; edges: Edge[] }>();
     for (const e of hits) {
       const k = `${e.from.file}\t${target(e.to)}`;
       if (!groups.has(k)) groups.set(k, { from: e.from.file!, to: target(e.to), edges: [] });
@@ -266,9 +235,9 @@ export function runRules(facts: RuleFacts, head: string, text: string, { only }:
     return finish(res);
   });
 
-  function acyclic(res: RuleResult, c: Compiled, pool: DepEdge[]) {
+  function acyclic(res: RuleResult, c: Compiled, pool: Edge[]) {
     const keyOf = (ep: Endpoint) => !ep.file ? null : c.level === "file" ? ep.file : c.level === "module" ? facts.files[ep.file]?.module : c.level === "component" ? facts.compOf(ep.file) : facts.files[ep.file]?.package;
-    const pairs = new Map<string, { a: string; b: string; edges: DepEdge[] }>();
+    const pairs = new Map<string, { a: string; b: string; edges: Edge[] }>();
     for (const e of pool) {
       if (!side(c.scope!, e.from) || !side(c.scope!, e.to)) continue;
       const a = keyOf(e.from), b = keyOf(e.to);
@@ -287,21 +256,8 @@ export function runRules(facts: RuleFacts, head: string, text: string, { only }:
     }
     const kept = [...pairs.values()].filter((p) => !exceptOf(p));
     const g = graphOf(kept);
-    for (const members of scc(g).filter((cs) => cs.length > 1)) {
-      const inC = new Set(members), start = members[0], prev = new Map<string, string | null>([[start, null]]);
-      let q = [start], hit: string | null = null;
-      while (q.length && !hit) {
-        const next: string[] = [];
-        for (const n of q) for (const m of g[n] ?? []) {
-          if (!inC.has(m)) continue;
-          if (m === start) { hit = n; break; }
-          if (!prev.has(m)) { prev.set(m, n); next.push(m); }
-        }
-        q = hit ? [] : next;
-      }
-      const cycle = [start];
-      for (let n = hit; n && n !== start; n = prev.get(n) ?? null) cycle.splice(1, 0, n);
-      cycle.push(start);
+    for (const members of cycles(g)) {
+      const cycle = shortestCycle(g, members), start = cycle[0];
       const steps = cycle.slice(0, -1).map((a, i) => pairs.get(`${a}\t${cycle[i + 1]}`));
       res.violations.push({ from: start, to: cycle.slice(1).join(" -> "), members, count: members.length, cycle, evidence: steps.map((p) => evidence(p!.edges)[0]) });
     }

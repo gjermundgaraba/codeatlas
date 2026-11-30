@@ -5,7 +5,8 @@ import type { Claim } from "./content.ts";
 import { analyzeGraph } from "./analyze/graph.ts";
 import { gitSignals } from "./analyze/git-signals.ts";
 import { componentKey, containerId, fileOwners } from "./analyze/model.ts";
-import { layerOrder, scc } from "./query-core.ts";
+import { cycles, layerOrder, lift } from "./digraph.ts";
+import { EDGES, depEdges, follows, importGraph } from "./edges.ts";
 import { ruleFacts, runRules, type EvidenceRow } from "./rules.ts";
 import type { FileEdge } from "./facts.ts";
 import { reflexion } from "./reflexion.ts";
@@ -92,8 +93,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   };
   type CompEdges = ReturnType<typeof compEdges>;
   const eB = compEdges(B), eH = compEdges(H);
-  const edgeEv = (list: FileEdge[]) => { const e = list[0]; return { file: e.from, line: e.line, detail: `${e.from} imports ${(e.names ?? []).slice(0, 3).join(", ") || "*"} from ${e.to}`, count: list.length }; };
-  const graph = (m: CompEdges) => { const g: Record<string, string[]> = {}; for (const e of m.values()) (g[e.from] ??= []).push(e.to); return g; };
+  const edgeEv = (list: FileEdge[]) => { const e = list[0]; return { file: e.from, line: e.line, detail: `${e.from} ${EDGES.import} ${(e.names ?? []).slice(0, 3).join(", ") || "*"} from ${e.to}`, count: list.length }; };
   const edgesAdded = [...eH].filter(([k]) => !eB.has(k)).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(e.edges) }));
   const edgesRemoved = [...eB].filter(([k]) => !eH.has(k)).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(e.edges) }));
   const compOfFile = new Map<ChangedFile, string>();
@@ -111,8 +111,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
 
   const users = new Map<string, Set<string>>();
   const link = (to: string, from: string) => { if (!users.has(to)) users.set(to, new Set()); users.get(to)!.add(from); };
-  for (const r of H.graph.refs) if (r.kind !== "type") link(r.to, r.from);
-  for (const e of H.fileEdges) if (!e.typeOnly) link(e.to, e.from);
+  for (const e of depEdges(H)) if (follows(e.kind, false)) link(e.to.id, e.from.id);
   for (const decl of Object.keys(H.graph.decls)) link(decl, decl.split("#")[0]);
   const seeds = [...touched, ...files.filter((f) => H.files[f.path]).map((f) => f.path)];
   const seen = new Set(seeds), queue = [...seeds];
@@ -124,9 +123,9 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const blastComps: Record<string, number> = {};
   for (const f of reachedFiles) if (!byPath.has(f)) blastComps[H.owner[f]] = (blastComps[H.owner[f]] ?? 0) + 1;
 
-  const cycles = (m: CompEdges) => scc(graph(m)).filter((c) => c.length > 1);
-  const baseCycles = new Set(cycles(eB).map((c) => c.join(",")));
-  const newCycles = cycles(eH).filter((c) => !baseCycles.has(c.join(",")));
+  const compCycles = (S: Snapshot) => cycles(lift(importGraph(S.files, S.fileEdges, { types: false }), (f) => S.owner[f]));
+  const baseCycles = new Set(compCycles(B).map((c) => c.join(",")));
+  const newCycles = compCycles(H).filter((c) => !baseCycles.has(c.join(",")));
 
   let rulesBroken: { rule: string; statement: string; what: string; evidence: EvidenceRow[] }[] | null = null;
   const rulesFile = atlas.content("rules.md");
@@ -160,7 +159,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
     claims = all.filter((c) => c.evidence.some((e) => "start" in e && oldHunks.get(e.path)?.some((h) => touches(e.start, e.end, h)))).map((c) => ({ id: c.id, page: c.page, claim: c.claim.slice(0, 200) }));
   }
 
-  const order = layerOrder([...comps.keys()], graph(eH), (c) => [comps.get(c)!.files ? 0 : 1, c]);
+  const order = layerOrder([...comps.keys()], lift(importGraph(H.files, H.fileEdges, { types: true }), (f) => H.owner[f]), (c) => [comps.get(c)!.files ? 0 : 1, c]);
   const filesByComp = order.map((c) => ({ component: c, files: files.filter((f) => compOfFile.get(f) === c).map((f) => f.path) }));
   const other = files.filter((f) => !compOfFile.has(f)).map((f) => f.path);
   if (other.length) filesByComp.push({ component: "(not code)", files: other });

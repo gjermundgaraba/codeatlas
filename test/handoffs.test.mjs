@@ -717,3 +717,25 @@ test("git signals keep a subject containing @@ in one commit and count a test un
   assert.equal(commits[0].subject, "Count orders @@ in the store");
   assert.equal(JSON.parse(f.read("facts/hotspots.json")).find((h) => h.entity === "packages/store/src/db.ts").with_test, 1);
 });
+
+test("SUMMARY.md names the module cycles atlas query cycles finds, a type-only import closes none, and every import edge carries its line", () => {
+  f.writeRepo("packages/loop/package.json", `{ "name": "@shop/loop", "type": "module" }\n`);
+  f.writeRepo("packages/loop/pyproject.toml", `[project]\nname = "loop"\n`);
+  f.writeRepo("packages/loop/src/loop/__init__.py", "");
+  f.writeRepo("packages/loop/src/loop/util.py", "def one():\n    return 1\n");
+  f.writeRepo("packages/loop/src/loop/run.py", "\nfrom .util import one\n\none()\n");
+  f.writeRepo("packages/loop/src/a/a.ts", `import { b } from "../b/b.js";\nexport const a = () => b();\n`);
+  f.writeRepo("packages/loop/src/b/b.ts", `import { a } from "../a/a.js";\nexport const b = () => a;\n`);
+  f.writeRepo("packages/loop/src/c/c.ts", `import { d } from "../d/d.js";\nexport type C = { n: number };\nexport const c = () => d;\n`);
+  f.writeRepo("packages/loop/src/d/d.ts", `import type { C } from "../c/c.js";\nexport const d = (x: C) => x.n;\n`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "loops");
+  assert.equal(f.atlas("analyze").code, 0);
+  const q = f.atlas("query", "cycles", "--json");
+  assert.equal(q.code, 0, q.out);
+  assert.deepEqual(JSON.parse(q.out).moduleCycles, [["packages/loop/src/a", "packages/loop/src/b"]]);
+  const edges = JSON.parse(f.read("facts/edges.json"));
+  assert.equal(edges.find((e) => e.from === "packages/loop/src/loop/run.py")?.line, 2);
+  assert.deepEqual(edges.filter((e) => !Number.isInteger(e.line)), []);
+  assert.match(f.read("facts/SUMMARY.md"), /Module cycles \(runtime imports\): `packages\/loop\/src\/a` ⇄ `packages\/loop\/src\/b`\./);
+});
