@@ -1,5 +1,6 @@
-
 import type { Decl, Def, Entry, FileEdge, FileRecord, Graph, Layer, Service, Units } from "./facts.ts";
+import { cycles, layerOrder, lift, pageRank } from "./digraph.ts";
+import { EDGES, EDGE_RANK, depEdges, follows, importGraph, typeOnly, type EdgeKind } from "./edges.ts";
 
 type IndexFile = Pick<FileRecord, "module" | "test" | "loc"> & { defs: Pick<Def, "name" | "start">[] };
 export interface IndexFacts {
@@ -15,8 +16,7 @@ export interface Node {
   id: string; label: string; file?: string; line?: number; end?: number; kind?: string; test?: boolean; module?: string;
   layer?: Layer; service?: Service;
 }
-type EdgeKind = "ref" | "type" | "member" | "composes" | "provides" | "provided-by" | "yields" | "runs";
-interface Edge { from: string; to: string; kind: EdgeKind; file?: string | undefined; line?: number | undefined; count?: number | undefined; names?: string[] }
+interface Edge { from: string; to: string; kind: EdgeKind; file: string; line: number; count?: number | undefined; names?: string[] }
 export type Index = ReturnType<typeof buildIndex>;
 export type QueryOpts = { types?: unknown; tests?: unknown; depth?: unknown; limit?: unknown };
 export type Params = Record<string, string | undefined>;
@@ -27,10 +27,10 @@ type Resolved = { ids: string[]; label?: string; group?: string; key?: string; f
 
 export type QuestionArg = "thing" | "to" | "focus";
 export const QUESTIONS: { q: string; ask: string; args: QuestionArg[]; opts: string[]; help: string; needs?: string }[] = [
-  { q: "uses", ask: "Who uses {thing}?", args: ["thing"], opts: ["types", "tests"], help: "Direct users: references, yield*s, compositions." },
+  { q: "uses", ask: "Who uses {thing}?", args: ["thing"], opts: ["types", "tests"], help: "Direct users: references, imports, needs and wiring." },
   { q: "blast", ask: "What can break if {thing} changes?", args: ["thing"], opts: ["types", "tests", "depth"], help: "Everything that can reach it, grouped by module." },
   { q: "who-provides", ask: "Who provides {thing}?", args: ["thing"], opts: ["tests"], help: "The layers that provide a service and the composition chain up to an entry point.", needs: "service" },
-  { q: "path", ask: "How does {thing} reach {to}?", args: ["thing", "to"], opts: ["types", "tests"], help: "The shortest chain of references, yields and compositions." },
+  { q: "path", ask: "How does {thing} reach {to}?", args: ["thing", "to"], opts: ["types", "tests"], help: "The shortest chain of references, imports, needs and wiring." },
   { q: "why", ask: "Why does {thing} depend on {to}?", args: ["thing", "to"], opts: ["tests"], help: "Every direct edge from one to the other." },
   { q: "entries", ask: "Where does the program start?", args: [], opts: [], help: "Main functions, routes, handlers a library serves for a contract, workers and background processes." },
   { q: "cycles", ask: "Which modules and files import each other in a cycle?", args: [], opts: ["types"], help: "Strongly connected components of the runtime import graph." },
@@ -45,38 +45,20 @@ export function buildIndex({ graph, units = null, entries = [], files = {}, file
   const nodes = new Map<string, Node>();
   const out = new Map<string, Edge[]>(), inn = new Map<string, Edge[]>();
   const node = (id: string, n: Omit<Node, "id"> | Record<string, never>): Node => { if (!nodes.has(id)) nodes.set(id, { id, ...n } as Node); return nodes.get(id)!; };
-  const edge = (from: string, to: string, kind: EdgeKind, ev: Partial<Edge>) => {
-    if (from === to) return;
-    const e: Edge = { from, to, kind, ...ev };
-    (out.get(from) ?? out.set(from, []).get(from)!).push(e);
-    (inn.get(to) ?? inn.set(to, []).get(to)!).push(e);
-  };
   for (const [id, d] of Object.entries(graph.decls)) node(id, { label: `${d.name}`, file: d.file, line: d.start, end: d.end, kind: d.kind, test: !!files[d.file]?.test });
-  for (const r of graph.refs) edge(r.from, r.to, r.kind === "type" ? "type" : "ref", { file: graph.decls[r.from]?.file, line: r.line, count: r.count });
   const covered = new Set(Object.values(graph.decls).map((d) => d.file));
   for (const [f, r] of Object.entries(files)) if (!covered.has(f)) node(f, { label: base(f), file: f, line: 1, end: r.loc, kind: "File", test: !!r.test });
-  for (const e of fileEdges) if (!covered.has(e.from) && !covered.has(e.to)) edge(e.from, e.to, e.typeOnly ? "type" : "ref", { file: e.from, names: e.names });
   if (units) {
-    for (const L of units.layers) {
-      const n = node(L.id, { label: L.name, file: L.file, line: L.start, end: L.end, kind: "Layer", test: !!files[L.file]?.test });
-      n.layer = L;
-      const parent = L.id.replace(/\.[^.#/]+$/, "");
-      if (parent !== L.id && nodes.has(parent)) edge(parent, L.id, "member", { file: L.file, line: L.start });
-      for (const c of L.composes) edge(L.id, c, "composes", { file: L.file, line: L.start });
-      for (const p of L.provides) edge(L.id, p, "provides", { file: L.file, line: L.start });
-    }
+    for (const L of units.layers) node(L.id, { label: L.name, file: L.file, line: L.start, end: L.end, kind: "Layer", test: !!files[L.file]?.test }).layer = L;
     for (const x of units.externals) node(`external:${x.name}`, { label: x.name, kind: "External", module: x.module });
-    for (const s of units.services) {
-      const n = node(s.id, {});
-      n.service = s;
-      for (const p of s.providedBy) edge(s.id, p, "provided-by", { file: nodes.get(p)?.file, line: nodes.get(p)?.line });
-    }
-    for (const u of units.uses) edge(u.from, u.to, "yields", { file: u.file, line: u.line, count: u.count });
+    for (const s of units.services) node(s.id, {}).service = s;
   }
-  for (const e of entries) {
-    const id = `entry:${e.kind}:${e.file}:${e.line}`;
-    node(id, { label: `${e.kind} ${e.label}`, file: e.file, line: e.line, kind: "Entry" });
-    edge(id, e.unit, "runs", { file: e.file, line: e.line });
+  for (const e of entries) node(`entry:${e.kind}:${e.file}:${e.line}`, { label: `${e.kind} ${e.label}`, file: e.file, line: e.line, kind: "Entry" });
+  for (const d of depEdges({ graph, units, entries, fileEdges })) {
+    if (d.from.id === d.to.id || ((d.kind === "import" || d.kind === "import-type") && (covered.has(d.from.id) || covered.has(d.to.id)))) continue;
+    const e: Edge = { from: d.from.id, to: d.to.id, kind: d.kind, file: d.file, line: d.line, count: d.count, ...(d.names && { names: d.names }) };
+    (out.get(e.from) ?? out.set(e.from, []).get(e.from)!).push(e);
+    (inn.get(e.to) ?? inn.set(e.to, []).get(e.to)!).push(e);
   }
   const modIndex = new Map(moduleOrder.map((m, i) => [m, i]));
   return { graph, units, entries, files, fileEdges, components, moduleOrder, modIndex, nodes, out, inn, covered, unitOwners: undefined as Map<string, string> | undefined };
@@ -149,11 +131,12 @@ function unitOwners(ix: Index) {
   return (ix.unitOwners = own);
 }
 
+const STRUCTURAL = new Set<EdgeKind>(["ref", "ref-type", "import", "import-type"]);
 type Level = { label: string; owner: (ix: Index) => (n: Node) => string | undefined; edge: (e: Edge, ix: Index) => boolean };
 export const LEVELS: Record<string, Level> = {
-  module: { label: "Modules", owner: (ix) => (n) => (n.file ? ix.files[n.file]?.module : undefined), edge: (e) => e.kind === "ref" || e.kind === "type" },
-  component: { label: "Components", owner: (ix) => (n) => (n.file ? ix.components?.[n.file] : undefined), edge: (e) => e.kind === "ref" || e.kind === "type" },
-  unit: { label: "Effect services", owner: (ix) => { const own = unitOwners(ix); return (n) => own.get(n.id); }, edge: (e, ix) => e.kind === "ref" || e.kind === "type" || (e.kind === "yields" && ix.nodes.get(e.to)?.kind === "External") },
+  module: { label: "Modules", owner: (ix) => (n) => (n.file ? ix.files[n.file]?.module : undefined), edge: (e) => STRUCTURAL.has(e.kind) },
+  component: { label: "Components", owner: (ix) => (n) => (n.file ? ix.components?.[n.file] : undefined), edge: (e) => STRUCTURAL.has(e.kind) },
+  unit: { label: "Effect services", owner: (ix) => { const own = unitOwners(ix); return (n) => own.get(n.id); }, edge: (e, ix) => STRUCTURAL.has(e.kind) || (e.kind === "needs" && ix.nodes.get(e.to)?.kind === "External") },
 };
 export function levels(ix: Index) {
   return Object.keys(LEVELS).filter((l) => l === "module" || (l === "component" ? ix.components && Object.keys(ix.components).length : ix.units?.services?.length));
@@ -167,7 +150,6 @@ const show = (ix: Index, id: string) => {
   return `${n.label}  ${n.file}:${n.line}${n.service ? "  [service]" : n.kind === "Layer" ? "  [layer]" : ""}`;
 };
 const evOf = (e: Edge) => (e.file ? { file: e.file, line: e.line } : null);
-const VERB: Record<EdgeKind, string> = { ref: "uses", type: "uses the type", composes: "composes", provides: "provides", "provided-by": "is provided by", yields: "yields", runs: "runs", member: "has member" };
 
 export function ask(ix: Index, q: string, params: Params = {}, opts: QueryOpts = {}): Answer {
   try { return answer(ix, q, params, opts); }
@@ -175,7 +157,7 @@ export function ask(ix: Index, q: string, params: Params = {}, opts: QueryOpts =
 }
 
 function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
-  const kinds = new Set<string>(["ref", "composes", "provided-by", "yields", "runs", "member", ...(opts.types ? ["type"] : [])]);
+  const walks = (k: EdgeKind) => follows(k, !!opts.types);
   const noTests = (id: string) => !ix.nodes.get(id)?.test || opts.tests;
   const rows: Row[] = [];
   const row = (...parts: (string | Part)[]): Row => { const r: Row = { parts }; rows.push(r); return r; };
@@ -190,7 +172,7 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
     while (frontier.length && !hit) {
       const next: string[] = [];
       for (const id of frontier) for (const e of ix.out.get(id) ?? []) {
-        if (!kinds.has(e.kind) || prev.has(e.to) || !noTests(e.to)) continue;
+        if (!walks(e.kind) || prev.has(e.to) || !noTests(e.to)) continue;
         prev.set(e.to, e);
         if (goal.has(e.to)) { hit = e.to; break; }
         next.push(e.to);
@@ -202,7 +184,7 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
     const chain: Edge[] = [];
     for (let e = prev.get(hit); e; e = prev.get(e.from)) chain.unshift(e);
     row({ node: chain[0].from });
-    for (const e of chain) Object.assign(row(`${VERB[e.kind]} → `, { node: e.to }, ...(e.kind === "ref" || e.kind === "yields" || e.kind === "type" ? [{ ev: evOf(e), at: true }] : [])), { depth: 1 });
+    for (const e of chain) Object.assign(row(`${EDGES[e.kind]} → `, { node: e.to }, ...(STRUCTURAL.has(e.kind) || e.kind === "needs" ? [{ ev: evOf(e), at: true }] : [])), { depth: 1 });
     return res(title, `${chain.length} step${chain.length === 1 ? "" : "s"} from ${a.label} to ${b.label}:`, { from: params.thing, to: params.to, steps: chain.map((e) => ({ from: e.from, to: e.to, kind: e.kind, evidence: evText(e) })) });
   }
 
@@ -218,7 +200,7 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
     for (const s of list) {
       row({ node: s.service });
       if (!s.providers.length) Object.assign(row(s.external ? "provided by the platform at runtime; layers that require it:" : "no layer in the repository provides it"), { depth: 1 });
-      if (s.external) for (const e of ix.inn.get(s.service) ?? []) if (e.kind === "yields" && noTests(e.from)) { found++; Object.assign(row({ node: e.from }, { ev: evOf(e), at: true, hide: true }), { depth: 2 }); }
+      if (s.external) for (const e of ix.inn.get(s.service) ?? []) if (e.kind === "needs" && noTests(e.from)) { found++; Object.assign(row({ node: e.from }, { ev: evOf(e), at: true, hide: true }), { depth: 2 }); }
       for (const p of s.providers) {
         if (p.test && !opts.tests) continue;
         found++;
@@ -233,15 +215,14 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
   if (q === "uses") {
     const r = must(ix, params.thing);
     const set = new Set(r.ids);
-    const rank: Record<string, number> = { yields: 0, composes: 1, runs: 1, "provided-by": 1, ref: 2, type: 3, member: 4 };
     const best = new Map<string, Edge>();
     for (const e of r.ids.flatMap((id) => ix.inn.get(id) ?? [])) {
-      if (set.has(e.from) || !kinds.has(e.kind) || !noTests(e.from)) continue;
+      if (set.has(e.from) || !walks(e.kind) || !noTests(e.from)) continue;
       const cur = best.get(e.from);
-      if (!cur || rank[e.kind] < rank[cur.kind]) best.set(e.from, e);
+      if (!cur || EDGE_RANK[e.kind] < EDGE_RANK[cur.kind]) best.set(e.from, e);
     }
     const users = [...best.values()].sort((x, y) => (x.file ?? "").localeCompare(y.file ?? ""));
-    for (const e of users) row({ node: e.from }, `  ${VERB[e.kind]}${e.to !== r.ids[0] && r.ids.length > 1 ? ` ${ix.nodes.get(e.to)?.label}` : ""}  `, { ev: evOf(e), paren: true });
+    for (const e of users) row({ node: e.from }, `  ${EDGES[e.kind]}${e.to !== r.ids[0] && r.ids.length > 1 ? ` ${ix.nodes.get(e.to)?.label}` : ""}  `, { ev: evOf(e), paren: true });
     return res(`Who uses ${r.label}?`, `${users.length} direct users of ${r.label}:`, users.map((e) => ({ from: e.from, to: e.to, kind: e.kind, evidence: evText(e) })), !users.length);
   }
 
@@ -252,7 +233,7 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
     let frontier = [...r.ids];
     for (let d = 1; d <= depth && frontier.length; d++) {
       const next: string[] = [];
-      for (const id of frontier) for (const e of ix.inn.get(id) ?? []) if (kinds.has(e.kind) && !seen.has(e.from) && noTests(e.from)) { seen.set(e.from, d); next.push(e.from); }
+      for (const id of frontier) for (const e of ix.inn.get(id) ?? []) if (walks(e.kind) && !seen.has(e.from) && noTests(e.from)) { seen.set(e.from, d); next.push(e.from); }
       frontier = next;
     }
     for (const id of r.ids) seen.delete(id);
@@ -269,18 +250,18 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
       if (direct.length) { parts.push("  (direct: "); direct.slice(0, 6).forEach((x, i) => parts.push(...(i ? [", "] : []), { node: x.id, plain: true })); parts.push(direct.length > 6 ? ", …)" : ")"); }
       row(...parts).detail = xs.sort((a, b) => a.depth - b.depth).map((x) => ({ parts: [{ node: x.id }, `  ${x.depth === 1 ? "direct" : `${x.depth} steps away`}`] }));
     }
-    return res(`What can break if ${r.label} changes?`, `Changing ${r.label} can affect ${seen.size} declarations in ${filesHit.size} files (value references, yields, compositions${opts.types ? ", types" : ""}; tests ${opts.tests ? "included" : "excluded"}):`, { target: r.label, declarations: seen.size, files: filesHit.size, byModule });
+    return res(`What can break if ${r.label} changes?`, `Changing ${r.label} can affect ${seen.size} declarations in ${filesHit.size} files (references, imports, needs, wiring${opts.types ? ", types" : ""}; tests ${opts.tests ? "included" : "excluded"}):`, { target: r.label, declarations: seen.size, files: filesHit.size, byModule });
   }
 
   if (q === "why") {
     const a = must(ix, params.thing), b = must(ix, params.to);
     const bs = new Set(b.ids);
     const lvl = a.group && a.group === b.group && LEVELS[a.group === "file" ? "module" : a.group];
-    const keep = (e: Edge) => (lvl ? lvl.edge(e, ix) && noTests(e.to) : kinds.has(e.kind) || e.kind === "type");
+    const keep = (e: Edge) => (lvl ? lvl.edge(e, ix) && noTests(e.to) : follows(e.kind, true));
     const es = a.ids.filter(noTests).flatMap((id) => (ix.out.get(id) ?? []).filter((e) => bs.has(e.to) && keep(e)));
     const fileEs = a.filesIn && b.filesIn ? ix.fileEdges.filter((e) => ix.covered.has(e.from) && (opts.tests || !ix.files[e.from]?.test) && a.filesIn!.has(e.from) && b.filesIn!.has(e.to)) : [];
-    const count = (k: string) => es.filter((e) => (k === "type") === (e.kind === "type")).reduce((s, e) => s + (e.count ?? 1), 0);
-    for (const e of es) row({ node: e.from, plain: true }, ` ${VERB[e.kind]} `, { node: e.to, plain: true }, `${(e.count ?? 1) > 1 ? ` ×${e.count}` : ""}  `, { ev: evOf(e), paren: true });
+    const count = (k: string) => es.filter((e) => (k === "type") === typeOnly(e.kind)).reduce((s, e) => s + (e.count ?? 1), 0);
+    for (const e of es) row({ node: e.from, plain: true }, ` ${EDGES[e.kind]} `, { node: e.to, plain: true }, `${(e.count ?? 1) > 1 ? ` ×${e.count}` : ""}  `, { ev: evOf(e), paren: true });
     for (const e of fileEs.slice(0, 30)) row("import ", { thing: `file:${e.from}`, label: e.from }, " → ", { thing: `file:${e.to}`, label: e.to }, `: ${e.names.join(", ")}${e.typeOnly ? " (types only)" : ""}`);
     if (!es.length && !fileEs.length) row("no direct edge; try `atlas query path`");
     const summary = `${a.label} → ${b.label}: ${es.length} declaration-level edges${lvl ? ` (${count("value")} value and ${count("type")} type-only references)` : ""}${fileEs.length ? `, ${fileEs.length} file imports` : ""}`;
@@ -318,7 +299,7 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
 const evText = (e: Edge) => (e.file ? (e.line ? `${e.file}:${e.line}` : `import in ${e.file}`) : "");
 
 function chainUp(ix: Index, id: string, seen = new Set<string>()): { id: string; entry: boolean; line: number | undefined; text: string }[] {
-  const ups = (ix.inn.get(id) ?? []).filter((e) => (e.kind === "composes" || e.kind === "member" || e.kind === "runs") && !ix.nodes.get(e.from)?.test);
+  const ups = (ix.inn.get(id) ?? []).filter((e) => (e.kind === "wires" || e.kind === "member" || e.kind === "runs") && !ix.nodes.get(e.from)?.test);
   if (!ups.length || seen.has(id)) return [];
   seen.add(id);
   const e = ups[0], n = ix.nodes.get(e.from);
@@ -327,11 +308,8 @@ function chainUp(ix: Index, id: string, seen = new Set<string>()): { id: string;
 }
 
 function importCycles(ix: Index, opts: QueryOpts) {
-  const fileG: Record<string, string[]> = {};
-  for (const e of ix.fileEdges) if (!ix.files[e.from]?.test && (!e.typeOnly || opts.types)) (fileG[e.from] ??= []).push(e.to);
-  const modG: Record<string, Set<string>> = {};
-  for (const [f, tos] of Object.entries(fileG)) for (const t of tos) { const a = ix.files[f].module, b = ix.files[t]?.module; if (b && a !== b) (modG[a] ??= new Set()).add(b); }
-  return { fileC: scc(fileG).filter((c) => c.length > 1), modC: scc(Object.fromEntries(Object.entries(modG).map(([k, v]) => [k, [...v]]))).filter((c) => c.length > 1) };
+  const fileG = importGraph(ix.files, ix.fileEdges, { types: !!opts.types });
+  return { fileC: cycles(fileG), modC: cycles(lift(fileG, (f) => ix.files[f]?.module)) };
 }
 
 function repoMap(ix: Index, words: string[], limit: number): [string, number, number][] | null {
@@ -343,38 +321,8 @@ function repoMap(ix: Index, words: string[], limit: number): [string, number, nu
   const idx = Object.fromEntries(prod.map((f, i) => [f, i]));
   const both: [number, number][][] = prod.map(() => []);
   for (const e of ix.fileEdges) if (e.from in idx && e.to in idx) { const w = Math.sqrt(e.weight); both[idx[e.from]].push([idx[e.to], w]); both[idx[e.to]].push([idx[e.from], w]); }
-  const p = prod.map((f) => seed[f] / tot);
-  let rank = [...p];
-  for (let it = 0; it < 50; it++) {
-    const next = p.map((x) => 0.3 * x);
-    both.forEach((o, i) => { const s = o.reduce((a, [, w]) => a + w, 0); if (s) for (const [j, w] of o) next[j] += 0.7 * rank[i] * (w / s); else next[i] += 0.7 * rank[i]; });
-    rank = next;
-  }
+  const rank = pageRank(both, prod.map((f) => seed[f] / tot), { damping: 0.7, iterations: 50 });
   return prod.map((f, i): [string, number, number] => [f, rank[i], seed[f]]).sort((a, b) => b[1] - a[1]).slice(0, limit);
-}
-
-export function scc(g: Record<string, string[]>): string[][] {
-  let i = 0;
-  const idx: Record<string, number> = {}, low: Record<string, number> = {}, on = new Set<string>(), st: string[] = [], out: string[][] = [];
-  const nodes = new Set([...Object.keys(g), ...Object.values(g).flat()]);
-  for (const root of nodes) {
-    if (root in idx) continue;
-    const work: [string, number][] = [[root, 0]];
-    idx[root] = low[root] = i++; st.push(root); on.add(root);
-    while (work.length) {
-      const top = work[work.length - 1], [v] = top, ws = g[v] ?? [];
-      if (top[1] < ws.length) {
-        const w = ws[top[1]++];
-        if (!(w in idx)) { idx[w] = low[w] = i++; st.push(w); on.add(w); work.push([w, 0]); }
-        else if (on.has(w)) low[v] = Math.min(low[v], idx[w]);
-        continue;
-      }
-      work.pop();
-      if (work.length) { const u = work[work.length - 1][0]; low[u] = Math.min(low[u], low[v]); }
-      if (low[v] === idx[v]) { const c: string[] = []; let w; do { w = st.pop()!; on.delete(w); c.push(w); } while (w !== v); out.push(c.sort()); }
-    }
-  }
-  return out;
 }
 
 export type Matrix = ReturnType<typeof matrix>;
@@ -397,7 +345,7 @@ export function matrix(ix: Index, { level = "module", tests = false }: { level?:
       const b = own(tn);
       if (!b || b === a) continue;
       const c = cells.get(`${a}\t${b}`) ?? cells.set(`${a}\t${b}`, { from: a, to: b, value: 0, type: 0, edges: 0 }).get(`${a}\t${b}`)!;
-      c[e.kind === "type" ? "type" : "value"] += e.count ?? 1;
+      c[typeOnly(e.kind) ? "type" : "value"] += e.count ?? 1;
       c.edges++;
     }
   }
@@ -411,10 +359,9 @@ export function matrix(ix: Index, { level = "module", tests = false }: { level?:
   for (const c of cells.values()) if (c.value) (valueDeps[c.from] ??= []).push(c.to);
   const order = layerOrder([...firstFileByGroup.keys()], valueDeps, rankOf);
   const pos = new Map(order.map((g, i) => [g, i]));
-  const comps = scc(Object.fromEntries(order.map((g) => [g, valueDeps[g] ?? []])));
   const cycleOf = new Map<number, number>();
-  const cycles = comps.filter((c) => c.length > 1).map((c) => c.map((g) => pos.get(g)!).sort((a, b) => a - b));
-  cycles.forEach((c, k) => c.forEach((i) => cycleOf.set(i, k)));
+  const groupCycles = cycles(Object.fromEntries(order.map((g) => [g, valueDeps[g] ?? []]))).map((c) => c.map((g) => pos.get(g)!).sort((a, b) => a - b));
+  groupCycles.forEach((c, k) => c.forEach((i) => cycleOf.set(i, k)));
   const label = (g: string) => (level === "unit" ? ix.nodes.get(g)?.label ?? g : g);
   const list = [...cells.values()].map((c) => {
     const i = pos.get(c.from)!, j = pos.get(c.to)!;
@@ -424,28 +371,9 @@ export function matrix(ix: Index, { level = "module", tests = false }: { level?:
   return {
     level, label: L.label, tests,
     rows: order.map((g, i) => ({ key: g, label: label(g), thing: `${level}:${g}`, cycle: cycleOf.get(i) ?? null, kind: level === "unit" ? ix.nodes.get(g)?.kind ?? "Service" : level })),
-    cells: list, cycles,
+    cells: list, cycles: groupCycles,
     upward: list.filter((c) => c.up && !c.cycle).sort((a, b) => b.value - a.value || b.type - a.type),
   };
-}
-
-export function layerOrder(names: string[], deps: Record<string, string[]>, rank: (n: string) => [number, string]) {
-  const cmp = (a: string, b: string) => { const x = rank(a), y = rank(b); return x[0] - y[0] || String(x[1]).localeCompare(String(y[1])); };
-  const named = new Set(names);
-  const g: Record<string, string[]> = Object.fromEntries(names.map((n) => [n, (deps[n] ?? []).filter((d) => named.has(d))]));
-  const comps = scc(g).map((c) => c.sort(cmp));
-  const compOf = new Map<string, number>();
-  comps.forEach((c, k) => c.forEach((n) => compOf.set(n, k)));
-  const pending = comps.map((c) => new Set(c.flatMap((n) => g[n].map((d) => compOf.get(d)!))));
-  pending.forEach((s, k) => s.delete(k));
-  const done = new Set<number>(), order: string[] = [];
-  while (done.size < comps.length) {
-    const ready = comps.map((c, k) => k).filter((k) => !done.has(k) && [...pending[k]].every((d) => done.has(d)));
-    const k = ready.sort((a, b) => cmp(comps[a][0], comps[b][0]))[0];
-    done.add(k);
-    order.push(...comps[k]);
-  }
-  return order;
 }
 
 export function matrixText(m: Matrix) {

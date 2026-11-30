@@ -6,6 +6,9 @@ import type { Calls, Entry, Files, ModuleEdge, Modules, Units } from "../facts.t
 import { analyzeTs } from "./ts.ts";
 import { effectUnits } from "./effect.ts";
 import { extractCalls, withPythonCalls, type PythonCalls } from "./calls.ts";
+import { analyzeGo } from "./go.ts";
+import { cycles, layerOrder, lift, pageRank } from "../digraph.ts";
+import { importGraph } from "../edges.ts";
 
 
 const LANG: [RegExp, string][] = [
@@ -110,33 +113,8 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
     } else adapters.python = { files: pyFiles.length, error: (r.stderr || "python3 failed").slice(0, 300) };
   }
 
-  const goFiles = Object.keys(files).filter((f) => files[f].lang === "go");
-  if (goFiles.length) {
-    const mods = (yield* Effect.forEach(manifests.filter((m) => m.endsWith("go.mod")), (m) => Effect.map(source(m), (t) => ({ dir: path.posix.dirname(m), mod: t.match(/^module\s+(\S+)/m)?.[1] }))))
-      .filter((m): m is { dir: string; mod: string } => !!m.mod).sort((a, b) => b.mod.length - a.mod.length);
-    const byDir: Record<string, string[]> = {};
-    for (const f of goFiles) (byDir[path.posix.dirname(f)] ??= []).push(f);
-    for (const f of goFiles) {
-      const src = yield* source(f);
-      const block = [...src.matchAll(/^import\s*\(([\s\S]*?)\)|^import\s+(?:\w+\s+)?"([^"]+)"/gm)];
-      const lineAt = (i: number) => src.slice(0, i).split("\n").length;
-      const specs = block.flatMap((m) => (m[2] ? [{ spec: m[2], line: lineAt(m.index) }] : [...m[1].matchAll(/"([^"]+)"/g)].map((x) => ({ spec: x[1], line: lineAt(m.index + m[0].indexOf("(") + 1 + x.index) }))));
-      for (const { spec, line } of specs) {
-        const m = mods.find((m) => spec === m.mod || spec.startsWith(m.mod + "/"));
-        if (!m) { files[f].imports.push({ spec, external: true, line }); continue; }
-        const dir = path.posix.join(m.dir, spec.slice(m.mod.length).replace(/^\//, "")).replace(/^\.\//, "");
-        const targets = (byDir[dir === "" ? "." : dir] ?? []).filter((t) => !files[t].test);
-        if (!targets.length) files[f].imports.push({ spec, unresolved: true, line });
-        for (const t of targets) files[f].imports.push({ spec, file: t, names: ["*"], weight: 1 / targets.length, line });
-      }
-      for (const m of src.matchAll(/^func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)|^type\s+([A-Za-z_]\w*)/gm)) {
-        const name = m[1] ?? m[2];
-        const line = src.slice(0, m.index).split("\n").length;
-        files[f].defs.push({ name, kind: m[1] ? "func" : "type", start: line, end: line, exported: /^[A-Z]/.test(name) });
-      }
-    }
-    adapters.go = { files: goFiles.length, modules: mods.map((m) => m.mod) };
-  }
+  const go = yield* analyzeGo(files, manifests, source);
+  if (go) adapters.go = go;
 
   const edges: Record<string, { from: string; to: string; weight: number; names: Set<string>; typeOnly: boolean; line: number }> = {};
   const inbound: Record<string, number> = {};
@@ -170,33 +148,15 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
     me.imports++;
     modules[a].outbound++; modules[b].inbound++;
   }
-  const deps: Record<string, Set<string>> = {};
-  for (const e of Object.values(modEdges)) (deps[e.from] ??= new Set()).add(e.to);
-  const order: string[] = [], seen = new Set<string>(), stack = new Set<string>(), cycles: string[] = [];
-  const visit = (m: string) => {
-    if (seen.has(m)) return;
-    if (stack.has(m)) { cycles.push(m); return; }
-    stack.add(m);
-    for (const d of [...(deps[m] ?? [])].sort()) visit(d);
-    stack.delete(m); seen.add(m); order.push(m);
-  };
-  Object.keys(modules).sort().forEach(visit);
+  const runtime = importGraph(files, edgeList, { types: false });
+  const moduleGraph = lift(runtime, (f) => files[f].module);
+  const order = layerOrder(Object.keys(modules), moduleGraph, (m) => [0, m]);
 
   const nodes = Object.keys(files).filter((f) => !files[f].test);
   const idx = Object.fromEntries(nodes.map((f, i) => [f, i]));
   const out: [number, number][][] = nodes.map(() => []);
   for (const e of edgeList) if (e.from in idx && e.to in idx) out[idx[e.from]].push([idx[e.to], Math.sqrt(e.weight)]);
-  let rank = nodes.map(() => 1 / nodes.length);
-  for (let it = 0; it < 60; it++) {
-    const next = nodes.map(() => 0.15 / nodes.length);
-    let dangling = 0;
-    out.forEach((outs, i) => {
-      const tot = outs.reduce((s, [, w]) => s + w, 0);
-      if (!tot) { dangling += rank[i]; return; }
-      for (const [j, w] of outs) next[j] += 0.85 * rank[i] * (w / tot);
-    });
-    rank = next.map((v) => v + (0.85 * dangling) / nodes.length);
-  }
+  const rank = pageRank(out, nodes.map(() => 1 / nodes.length), { damping: 0.85, iterations: 60 });
   nodes.forEach((f, i) => (files[f].rank = +(rank[i] * nodes.length).toFixed(3)));
 
   const uses: Record<string, Record<string, number>> = {};
@@ -230,7 +190,8 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
     docs: inScope.filter((f) => /\.(md|mdx|rst|adoc)$/i.test(f) && !/(^|\/)(CHANGELOG|LICENSE)/i.test(f) && f.split("/").length <= 3).slice(0, 80),
     entryCandidates: nodes.filter((f) => ENTRY_NAMES.test(f)).slice(0, 60),
     unimported: nodes.filter((f) => !files[f].inbound && (files[f].lang === "typescript" || files[f].lang === "javascript" || files[f].lang === "python" || files[f].lang === "go")).sort((a, b) => files[b].loc - files[a].loc).slice(0, 40),
-    moduleCycles: [...new Set(cycles)],
+    moduleCycles: cycles(moduleGraph),
+    fileCycles: cycles(runtime).length,
   };
 
   yield* writeJSON(atlas.facts("files.json"), files);

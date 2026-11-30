@@ -1,0 +1,75 @@
+import type { Entry, FileEdge, Files, Ref, Units } from "./facts.ts";
+import type { Digraph } from "./digraph.ts";
+
+export const EDGES = {
+  needs: "needs", wires: "wires in", runs: "runs", provides: "provides", "provided-by": "is provided by", ref: "uses", import: "imports",
+  package: "imports package", member: "has member", "ref-type": "uses the type", "import-type": "imports types from", "package-type": "imports types from package",
+} as const;
+export type EdgeKind = keyof typeof EDGES;
+export const EDGE_RANK = Object.fromEntries(Object.keys(EDGES).map((k, i) => [k, i])) as Record<EdgeKind, number>;
+export const typeOnly = (k: EdgeKind) => k.endsWith("-type");
+export const follows = (k: EdgeKind, types: boolean) => k !== "provides" && (types || !typeOnly(k));
+export const declName = (id: string) => id.split("#")[1] ?? id;
+
+export interface Endpoint { id: string; file?: string; node?: string; external?: string; package?: string; export?: string }
+export interface Edge { from: Endpoint; to: Endpoint; kind: EdgeKind; file: string; line: number; count?: number; names?: string[] }
+
+interface EdgeFacts {
+  graph: { decls: Record<string, { file: string; start: number }>; refs: Ref[] };
+  units: Units | null;
+  entries: Entry[];
+  fileEdges: Pick<FileEdge, "from" | "to" | "typeOnly" | "line" | "names">[];
+}
+
+export function depEdges({ graph, units, entries, fileEdges }: EdgeFacts): Edge[] {
+  const edges: Edge[] = [];
+  const file = (f: string): Endpoint => ({ id: f, file: f });
+  const mod = Object.fromEntries((units?.externals ?? []).map((x) => [x.name, x.module]));
+  const unit = (id: string): Endpoint => (id.startsWith("external:") ? { id, external: id.slice(9), package: mod[id.slice(9)] } : { id, file: id.split("#")[0], node: id });
+  for (const e of fileEdges) edges.push({ from: file(e.from), to: file(e.to), kind: e.typeOnly ? "import-type" : "import", file: e.from, line: e.line, names: e.names });
+  for (const r of graph.refs) {
+    const a = graph.decls[r.from], b = graph.decls[r.to];
+    if (a && b) edges.push({ from: unit(r.from), to: unit(r.to), kind: r.kind === "type" ? "ref-type" : "ref", file: a.file, line: r.line, count: r.count });
+  }
+  if (units) {
+    const layers = new Map(units.layers.map((L) => [L.id, L]));
+    for (const u of units.uses) edges.push({ from: unit(u.from), to: unit(u.to), kind: "needs", file: u.file, line: u.line, count: u.count });
+    for (const L of units.layers) {
+      const parent = L.id.replace(/\.[^.#/]+$/, "");
+      if (parent !== L.id && (graph.decls[parent] || layers.has(parent))) edges.push({ from: unit(parent), to: unit(L.id), kind: "member", file: L.file, line: L.start });
+      for (const c of L.composes) edges.push({ from: unit(L.id), to: unit(c), kind: "wires", file: L.file, line: L.start });
+      for (const p of L.provides) edges.push({ from: unit(L.id), to: unit(p), kind: "provides", file: L.file, line: L.start });
+    }
+    for (const s of units.services) for (const p of s.providedBy) {
+      const at = layers.get(p) ?? graph.decls[p];
+      edges.push({ from: unit(s.id), to: unit(p), kind: "provided-by", file: at?.file ?? p.split("#")[0], line: at?.start ?? 1 });
+    }
+  }
+  for (const e of entries) edges.push({ from: { id: `entry:${e.kind}:${e.file}:${e.line}`, file: e.file }, to: unit(e.unit), kind: "runs", file: e.file, line: e.line });
+  return edges;
+}
+
+export function packageEdges(files: Files): Edge[] {
+  const edges: Edge[] = [];
+  for (const [f, r] of Object.entries(files)) {
+    const byName = new Map<string, Edge>();
+    for (const i of r.imports) {
+      if (!i.external) continue;
+      const kind = i.typeOnly ? "package-type" : "package";
+      for (const name of i.names?.length ? i.names : [undefined]) {
+        const k = `${i.spec}#${name ?? ""}`;
+        const e = byName.get(k);
+        if (e) { if (kind === "package") e.kind = kind; }
+        else byName.set(k, { from: { id: f, file: f }, to: { id: `package:${k}`, package: i.spec, ...(name && { export: name }) }, kind, file: f, line: i.line ?? 1 });
+      }
+    }
+    edges.push(...byName.values());
+  }
+  return edges;
+}
+
+export function importGraph(files: Record<string, { test?: boolean }>, fileEdges: Pick<FileEdge, "from" | "to" | "typeOnly">[], { types }: { types: boolean }): Digraph {
+  const g: Digraph = {};
+  for (const e of fileEdges) if (!files[e.from]?.test && (types || !e.typeOnly)) (g[e.from] ??= []).push(e.to);
+  return g;
+}
