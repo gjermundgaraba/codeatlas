@@ -36,7 +36,7 @@ const snapshot = (atlas: Atlas, rev: string, dir: string) => Effect.gen(function
   yield* makeDirectory(factsDir);
   const a: Atlas = { ...atlas, target: repo, git: gitIn(repo), facts: (...p: string[]) => path.join(factsDir, ...p), build: (...p: string[]) => path.join(dir, "build", ...p) };
   const { files } = yield* analyzeGraph(a);
-  yield* writeOwners(a, atlas.config.model ?? {}, files);
+  yield* writeOwners(a, files);
   const facts = yield* loadFacts(a);
   return { a, rev, ...facts, rules: ruleFacts(facts) };
 });

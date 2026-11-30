@@ -16,6 +16,7 @@ after(() => f?.cleanup());
 const setConfig = (fn) => {
   const p = path.join(f.dir, "atlas.json");
   const c = JSON.parse(fs.readFileSync(p, "utf8"));
+  c.model ??= {};
   fn(c);
   fs.writeFileSync(p, JSON.stringify(c, null, 1));
 };
@@ -32,8 +33,7 @@ test("a fresh atlas builds before any agent stage and analyze preserves hand edi
   const cli = f.atlas("query", "path", "handleRequest", "saveOrder", "--json");
   assert.equal(cli.code, 0, cli.out);
   assert.deepEqual(answer.json, JSON.parse(cli.out));
-  const files = JSON.parse(f.read("facts/files.json"));
-  const owners = Object.entries(JSON.parse(f.read("facts/model-map.json"))).filter(([p]) => !files[p].test).map(([, c]) => c);
+  const owners = Object.values(JSON.parse(f.read("facts/model-map.json")));
   const m = f.atlas("query", "matrix", "--level", "component", "--json");
   assert.equal(m.code, 0, m.out);
   assert.deepEqual(JSON.parse(m.out).rows.map((r) => r.key).sort(), [...new Set(owners)].sort());
@@ -57,7 +57,7 @@ test("reflexion warnings fold into one count line", () => {
 test("container titles reach the model from atlas.json, and the first matching component rule wins", () => {
   const original = f.read("atlas.json");
   setConfig((c) => {
-    c.model.containers.find((x) => x.id === "store").title = "Backend";
+    c.model.containers = [{ id: "store", title: "Backend", paths: ["packages/store/"] }, { id: "api", title: "packages/api", paths: ["packages/api/"] }];
     c.model.components = [
       { container: "store", id: "orders", title: "Orders", paths: ["^packages/store/src/orders\\.ts$"] },
       { container: "store", id: "storage", title: "Storage", paths: ["^packages/store/src/"] },
@@ -520,7 +520,7 @@ test("the component views analyze writes stay within the view budget for a dense
   f.git("add", ".");
   f.git("commit", "-qm", "hub");
   setConfig((c) => {
-    c.model.containers.push({ id: "hub", title: "packages/hub", paths: ["packages/hub/"] });
+    c.model.containers = ["store", "api", "hub"].map((id) => ({ id, title: `packages/${id}`, paths: [`packages/${id}/`] }));
     c.model.components = mods.map((i) => ({ container: "hub", id: `m${i}`, title: `m${i}`, paths: [`^packages/hub/src/m${i}/`] }));
   });
   const a = f.atlas("analyze");

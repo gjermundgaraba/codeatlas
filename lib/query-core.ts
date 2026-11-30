@@ -129,7 +129,7 @@ const STRUCTURAL = new Set<EdgeKind>(["ref", "ref-type", "import", "import-type"
 type LevelSpec = { label: string; available: (ix: Index) => boolean; owner: (ix: Index) => (n: Node) => string | undefined; edge: (e: Edge, ix: Index) => boolean };
 export const LEVELS = {
   module: { label: "Modules", available: () => true, owner: (ix) => (n) => (n.file ? ix.files[n.file]?.module : undefined), edge: (e) => STRUCTURAL.has(e.kind) },
-  component: { label: "Components", available: (ix) => Object.keys(ix.owner).length > 0, owner: (ix) => (n) => (n.file ? ix.owner[n.file] : undefined), edge: (e) => STRUCTURAL.has(e.kind) },
+  component: { label: "Components", available: () => true, owner: (ix) => (n) => (n.file ? ix.owner[n.file] : undefined), edge: (e) => STRUCTURAL.has(e.kind) },
   unit: { label: "Effect services", available: (ix) => !!ix.units?.services.length, owner: (ix) => (n) => ix.unitOwners.get(n.id), edge: (e, ix) => STRUCTURAL.has(e.kind) || (e.kind === "needs" && ix.nodes.get(e.to)?.kind === "External") },
 } satisfies Record<string, LevelSpec>;
 export type Level = keyof typeof LEVELS;

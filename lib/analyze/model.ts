@@ -1,30 +1,18 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { exists, listFiles, readEntries, readJSON, readText, writeJSON, writeText, type Atlas } from "../io.ts";
-import { citation, q, type AtlasConfig, type ComponentRule, type Container } from "../util.ts";
-import type { FileEdge, Files, Modules } from "../facts.ts";
+import { citation, q, type ComponentRule, type Container } from "../util.ts";
+import type { FileEdge, Files } from "../facts.ts";
 import { generatedSpec, ident, unitsModel } from "./units-model.ts";
 
-type ModelConfig = NonNullable<AtlasConfig["model"]>;
 interface Comp { id: string; container: string; members: string[]; loc: number; rule: ComponentRule | undefined; module: string | null }
 const PAGE_WIDTH_VIEW = { nodes: 5, edgesPerNode: 1.5 };
 
 export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   const files: Files = yield* readJSON(atlas.facts("files.json"));
-  const modules: Modules = yield* readJSON(atlas.facts("modules.json"));
   const edges: FileEdge[] = yield* readJSON(atlas.facts("edges.json"));
-  const model = atlas.config.model ?? {};
-  let containers = model.containers ?? [];
-  if (!containers.length) {
-    const pkgs = [...new Set(Object.values(modules).map((m) => m.package))].sort();
-    containers = pkgs.map((p) => ({
-      id: containerId(p),
-      title: p === "." ? atlas.config.name : p,
-      paths: [p === "." ? "" : p + "/"],
-    })).sort((a, b) => b.paths[0].length - a.paths[0].length);
-    yield* writeJSON(path.join(atlas.dir, "atlas.json"), { ...atlas.config, model: { ...model, containers } });
-  }
-  const cfg = { ...model, containers };
+  const { containers, owner, unmatched, ruleOf } = yield* writeOwners(atlas, files);
+  const cfg = { ...atlas.config.model, containers };
 
   const dir = atlas.content("model");
   const sys = path.join(dir, "system.c4");
@@ -36,7 +24,6 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   const handFiles = (yield* listFiles(dir, ".c4")).filter((f) => path.basename(f) !== "components.generated.c4");
   const handC4 = yield* Effect.forEach(handFiles, readText);
 
-  const { owner, unmatched, ruleOf } = yield* writeOwners(atlas, cfg, files);
   const comp: Record<string, Comp> = {};
   for (const [f, key] of Object.entries(owner)) {
     const r = files[f];
@@ -117,8 +104,14 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   return { components: Object.keys(comp).length, relations, unmatched, units: units && ("stats" in units ? units.stats : { note: units.note }) };
 });
 
-export const writeOwners = (atlas: Atlas, cfg: ModelConfig, files: Files) => Effect.gen(function* () {
-  const containerOf = (mod: string) => (cfg.containers ?? []).find((c) => c.paths.some((p) => mod === p.replace(/\/$/, "") || mod.startsWith(p)));
+export const writeOwners = (atlas: Atlas, files: Files) => Effect.gen(function* () {
+  const cfg = atlas.config.model ?? {};
+  const containers = cfg.containers ?? [...new Set(Object.values(files).map((r) => r.package))].sort().map((p) => ({
+    id: containerId(p),
+    title: p === "." ? atlas.config.name : p,
+    paths: [p === "." ? "" : p + "/"],
+  })).sort((a, b) => b.paths[0].length - a.paths[0].length);
+  const containerOf = (mod: string) => containers.find((c) => c.paths.some((p) => mod === p.replace(/\/$/, "") || mod.startsWith(p)));
   const rules = (cfg.components ?? []).map((r) => ({ ...r, res: r.paths.map((p) => new RegExp(p)) }));
   const owner: Record<string, string> = {}, unmatched: string[] = [], ruleOf: Record<string, ComponentRule> = {};
   for (const [f, r] of Object.entries(files)) {
@@ -130,11 +123,11 @@ export const writeOwners = (atlas: Atlas, cfg: ModelConfig, files: Files) => Eff
     if (rules.length && !r.test) unmatched.push(f);
   }
   yield* writeJSON(atlas.facts("model-map.json"), owner);
-  return { owner, unmatched, ruleOf };
+  return { containers, owner, unmatched, ruleOf };
 });
 
 const containerId = (pkg: string) => ident(pkg === "." ? "root" : pkg.split("/").pop()!);
-const componentKey = (container: string, module: string) => `${container}.${ident(module.split("/").pop()!) || "root"}`;
+const componentKey = (container: string, module: string) => `${container}.${ident(module.split("/").pop()!)}`;
 
 
 function containerBlock(c: Container, evidence: string) {

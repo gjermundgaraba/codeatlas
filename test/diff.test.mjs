@@ -7,6 +7,8 @@ import { makeFixture } from "./fixture.mjs";
 let f, r, out;
 before(() => {
   f = makeFixture();
+  const config = JSON.parse(f.read("atlas.json"));
+  f.write("atlas.json", JSON.stringify({ ...config, model: { containers: [{ id: "store", title: "Store", paths: ["packages/store/"] }, { id: "api", title: "API", paths: ["packages/api/"] }] } }));
   assert.equal(f.atlas("analyze").code, 0);
   f.write("content/pages/orders.md", "# Orders\n\nsaveOrder pushes the order. ⟦packages/store/src/orders.ts#L3-L4⟧\n\nIt closes here. ⟦packages/store/src/orders.ts#L6⟧\n\nhealth says ok. ⟦packages/api/src/health.ts#L1-L3⟧\n");
   const c = f.atlas("check", "--no-model");
@@ -28,7 +30,7 @@ test("names the new dependency between components, with the import line behind i
   assert.deepEqual(r.edgesAdded.map((e) => [e.from, e.to, e.file, e.line]), [["store.src", "store.audit", "packages/store/src/orders.ts", 2]]);
   assert.deepEqual(r.edgesRemoved, []);
   assert.equal(r.components.find((c) => c.id === "store.audit").change, "added");
-  assert.ok(r.review.find((g) => g.component === "(no component)").files.includes("packages/billing/src/invoice.ts"), "a new package outside the containers has no component");
+  assert.ok(r.review.find((g) => g.component === "(no component)").files.includes("packages/billing/src/invoice.ts"), "a new package outside the configured containers has no component");
   assert.ok(r.neighbors.includes("api.src") === false, "api.src changed (health.ts deleted), so it is touched, not a neighbor");
 });
 
