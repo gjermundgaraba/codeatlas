@@ -163,7 +163,6 @@ function starterSystem(atlas: Atlas, inv: Inventory) {
 //   source is one of: config (Dockerfile, compose, k8s, Terraform, CI), static (import graph, grep),
 //   runtime (traces, logs), docs (README, ADR, AGENTS.md), inferred.
 // - evidence names repo paths, optionally path:line; every named path must exist.
-// - source 'inferred' should say what would confirm it.
 // Deployment/config files found: ${inv.deploy.slice(0, 12).join(", ") || "none"}
 
 specification {
