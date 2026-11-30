@@ -1,8 +1,8 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { loadFacts, exists, listFiles, readJSON, readJSONL, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Facts, type Io, type Lines } from "./io.ts";
-import { CITE_RE, citedRange, hash16, overBudget } from "./util.ts";
-import { CHARTS, CLAIM_KINDS, EMBED_RE, VERDICTS, citationGroups, uncitedEndings, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type ClaimKind, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
+import { CITE_RE, citedRange, hash16, overBudget, plural } from "./util.ts";
+import { CHARTS, EMBED_RE, VERDICTS, citationGroups, uncitedEndings, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type ClaimKind, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
 import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
 import { parseRules, ruleFacts, runRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./query.ts";
@@ -168,8 +168,10 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const names = callsElsewhere(calls, uses, r.ranges, new Set(hits));
       if (names) problems.push(`${r.where}: its evidence calls or names ${names}, not code in ${r.target}; cite the line that calls into ${r.target}`);
     }
+    let modelViews = 0;
     for (const v of Object.values<any>(model.views ?? {})) {
       if (!v.sourcePath) continue;
+      modelViews++;
       const where = `${at[`view ${v.id}`]}: model view ${v.id}`;
       const over = overBudget(v._type, (v.nodes ?? []).filter((n: any) => !n.children?.length).length, (v.edges ?? []).length);
       if (over) problems.push(`${where}: ${over}, not counting the parent boxes LikeC4 draws around included elements (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
@@ -179,7 +181,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
         problems.push(`${where}: edge ${e.source} -> ${e.target} merges ${e.relations.length} relations (${titles.slice(0, 3).map((t) => `'${t}'`).join(", ")}${titles.length > 3 ? ", …" : ""}) and reads [...]; say what they carry in one title in the view: include ${e.source} -> ${e.target} with { title '…' }`);
       }
     }
-    return { items: items.length, views: Object.values<any>(model.views ?? {}).filter((v) => v.sourcePath).length };
+    return { items: items.length, views: modelViews };
   });
 
   const modelEmbeds = pages.flatMap((p) => pageEmbeds(p.body).filter((e) => e.kind === "model").map((e) => ({ at: `${p.slug}:${e.li + 1 + p.bodyOffset}`, view: e.arg })));
@@ -223,8 +225,15 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   }
 
   yield* writeJSONL(atlas.build("claims.jsonl"), claims.map((c) => ({ head, ...c })));
-  const claimsIn = Object.fromEntries(CLAIM_KINDS.map((k) => [k, claims.filter((c) => c.kind === k).length])) as Record<ClaimKind, number>;
-  return { head, claims: claimsIn, sources: { pages: pages.length, rules: rules !== null, walkthroughs: walkthroughs.length, views: views.size }, unverified, todos, problems, model: modelStats, modelSkipped: model ? null : modelEmbeds.map((e) => `${e.at} model:${e.view}`), audits, rules };
+  const where: Record<ClaimKind, string | null> = {
+    page: pages.length ? plural(pages.length, "page") : null,
+    rules: rules && "rules.md",
+    walkthrough: walkthroughs.length ? plural(walkthroughs.length, "walkthrough") : null,
+    view: diagrams.length ? plural(diagrams.length, "view") : null,
+    model: modelStats && `the model (${plural(modelStats.items, "item")}, ${plural(modelStats.views, "view")})`,
+  };
+  const sources = Object.entries(where).flatMap(([kind, at]) => (at ? [{ at, claims: claims.filter((c) => c.kind === kind).length }] : []));
+  return { head, claims: claims.length, sources, unverified, todos, problems, model: modelStats, modelSkipped: model ? null : modelEmbeds.map((e) => `${e.at} model:${e.view}`), audits, rules };
 });
 
 interface Use { file: string; line: number; to: string }

@@ -172,12 +172,12 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   return { head, weakRule, strict, counts, declared: declared.length, unchecked, levels, warnings, problems, bound: [...bound] };
 }
 
-export const describeReflexion = (r: Pick<Reflexion, "counts" | "weakRule">) => REFLEXION_LEVELS.flatMap((l) => {
+export const describeReflexion = (r: Reflexion) => REFLEXION_LEVELS.flatMap((l) => {
   const c = r.counts[l];
   const weak = c.weakDivergence ? ` (${c.weakDivergence} weak${r.weakRule === "allow" ? ", not warned" : ""})` : "";
   const found = [c.divergence ? plural(c.divergence, "divergence") + weak : "", c.absence ? plural(c.absence, "absence") : ""].filter(Boolean);
   return found.length ? [`${l}: ${found.join(", ")}`] : [];
-}).join("; ") || "no divergences or absences";
+}).join("; ");
 
 export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { level?: ReflexionLevelId; cls?: ReflexionClass; evidence?: number } = {}) {
   const L: string[] = [];

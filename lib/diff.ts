@@ -1,5 +1,6 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
+import { plural } from "./util.ts";
 import { loadFacts, exec, exists, gitIn, makeDirectory, makeTempDirectory, readJSON, readJSONL, readText, writeJSON, type Atlas } from "./io.ts";
 import type { Claim } from "./content.ts";
 import { analyzeGraph } from "./analyze/graph.ts";
@@ -174,22 +175,21 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   return result;
 });
 
-export const n = (x: number, w: string, plural = w + "s") => `${x} ${x === 1 ? w : plural}`;
 export const lineTotals = (r: Change) => ({ plus: r.files.reduce((a, f) => a + f.added, 0), minus: r.files.reduce((a, f) => a + f.removed, 0) });
 
 export function diffText(r: Change) {
   const L: string[] = [];
   const { plus, minus } = lineTotals(r);
-  L.push(`diff ${r.base.slice(0, 8)}..${r.head.slice(0, 8)}: ${n(r.commits, "commit")}, ${n(r.files.length, "file")} (+${plus} −${minus}), ${n(r.decls.length, "declaration")} changed, ${n(r.components.length, "component")} touched`);
-  for (const c of r.components) L.push(`  ${c.change.padEnd(7)} ${c.id}  ${n(c.files, "file")} +${c.added} −${c.removed}`);
+  L.push(`diff ${r.base.slice(0, 8)}..${r.head.slice(0, 8)}: ${plural(r.commits, "commit")}, ${plural(r.files.length, "file")} (+${plus} −${minus}), ${plural(r.decls.length, "declaration")} changed, ${plural(r.components.length, "component")} touched`);
+  for (const c of r.components) L.push(`  ${c.change.padEnd(7)} ${c.id}  ${plural(c.files, "file")} +${c.added} −${c.removed}`);
   for (const e of r.edgesAdded) L.push(`  new dependency ${e.from} -> ${e.to}  (${e.file}:${e.line})`);
   for (const e of r.edgesRemoved) L.push(`  removed dependency ${e.from} -> ${e.to}`);
-  L.push(`blast: ${n(r.blast.files, "other file")} reach the change, in ${n(Object.keys(r.blast.components).length, "component")}; ${n(r.blast.entries.length, "entry point")}${r.blast.entries.length ? ": " + r.blast.entries.slice(0, 6).map((e) => e.label).join(", ") : ""}`);
+  L.push(`blast: ${plural(r.blast.files, "other file")} reach the change, in ${plural(Object.keys(r.blast.components).length, "component")}; ${plural(r.blast.entries.length, "entry point")}${r.blast.entries.length ? ": " + r.blast.entries.slice(0, 6).map((e) => e.label).join(", ") : ""}`);
   const k = r.risks;
   for (const c of k.newCycles) L.push(`risk: new cycle ${c.join(" <-> ")}`);
   for (const v of k.rulesBroken ?? []) L.push(`risk: rule ${v.rule} newly broken: ${v.what}`);
   for (const d of k.divergences ?? []) L.push(`risk: new divergence (${d.level}) ${d.from} -> ${d.to}`);
   for (const m of k.missingPartners.slice(0, 10)) L.push(`risk: ${m.changed} changed without ${m.partner} (together in ${m.degree}% of their commits${m.imports ? "" : ", no import between them"})`);
-  if (k.staleClaims?.length) L.push(`atlas: ${n(k.staleClaims.length, "claim")} cite lines this change edits`);
+  if (k.staleClaims?.length) L.push(`atlas: ${plural(k.staleClaims.length, "claim")} cite lines this change edits`);
   return L.join("\n");
 }

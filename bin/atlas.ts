@@ -194,16 +194,15 @@ const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argu
 }))).pipe(described("what a change (<base>..<head>) does to the architecture, with no agent: touched components, new and removed dependencies, blast radius, new cycles, rules and divergences, missing co-change partners -> facts/changes/<id>.json and build/changes/<id>.html"));
 
 function report(r: CheckResult, warnings: boolean) {
-  const s = r.sources, c = r.claims;
-  const across = [`${c.page} in ${plural(s.pages, "page")}`, ...(s.rules ? [`${c.rules} in rules.md`] : []), `${c.walkthrough} in ${plural(s.walkthroughs, "walkthrough")}`, `${c.view} in ${plural(s.views, "view")}`, ...(r.model ? [`${c.model} in the model (${plural(r.model.items, "item")}, ${plural(r.model.views, "view")})`] : [])];
-  console.log(`check @ ${r.head.slice(0, 8)}: ${plural(Object.values(c).reduce((a, b) => a + b, 0), "claim")}: ${across.join(", ")}`);
+  console.log(`check @ ${r.head.slice(0, 8)}: ${plural(r.claims, "claim")}${r.sources.length ? `: ${r.sources.map((s) => `${s.claims} in ${s.at}`).join(", ")}` : ""}`);
   if (r.modelSkipped) console.log(`model: not checked (--no-model): model evidence, reflexion and ${r.modelSkipped.length} model: embeds${r.modelSkipped.length ? ` (${r.modelSkipped.join(", ")})` : ""}`);
   if (r.audits.length) console.log(`audits: ${describeAudits(r.audits)}`);
   if (r.unverified) console.log(`UNVERIFIED markers: ${r.unverified}`);
   if (r.todos.length) console.log(`TODO markers: ${r.todos.length} (${r.todos.join(", ")})`);
   if (r.rules) console.log(`rules: ${r.rules.rules} (${describeRules(r.rules)}); details in build/rules.json and \`atlas rules\``);
   const rx = r.model?.reflexion;
-  if (rx) console.log(`reflexion: ${describeReflexion(rx)}; \`atlas reflexion\`${warnings ? "" : " or --warnings"} lists them`);
+  const found = rx && describeReflexion(rx);
+  if (found) console.log(`reflexion: ${found}; \`atlas reflexion\` lists them`);
   if (warnings) for (const x of rx?.warnings ?? []) console.log("warning: " + x.text);
   console.log(r.problems.length ? `${r.problems.length} problems:` : "no problems");
   for (const p of r.problems.slice(0, 60)) console.log("  " + p);
