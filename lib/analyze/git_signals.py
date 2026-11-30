@@ -4,8 +4,6 @@ A stand-in for code-maat's `revisions`, `coupling` and `entity-ownership` that n
 Coupling degree = shared revisions / mean revisions of the pair (code-maat's definition).
 A test file counts as a change to the file it tests when that file exists (x.test.ts -> x.ts,
 x_test.go -> x.go, tests/test_x.py -> x.py), so a feature and its test are one entity.
-
-Usage: python3 -I git_signals.py <repo> <facts_dir> [months]
 """
 import collections
 import json

@@ -124,10 +124,6 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   return { components: Object.keys(comp).length, relations, unmatched, units: units && ("stats" in units ? units.stats : { note: units.note }), generatedContainers: missing.map((c) => c.id), staleContainers: stale };
 });
 
-/** Which model element owns each code file: atlas.json `model.components` rules first (regex on file
- *  paths, first match wins; a rule without an id assigns files to the container itself), then one
- *  component per module inside the container whose path prefix matches. `atlas diff` applies the same
- *  mapping to the files of another revision. */
 export function fileOwners(cfg: ModelConfig, files: Record<string, { module: string; test: boolean }>) {
   const containerOf = (mod: string) => (cfg.containers ?? []).find((c) => c.paths.some((p) => mod === p.replace(/\/$/, "") || mod.startsWith(p)));
   const rules = (cfg.components ?? []).map((r) => ({ ...r, res: r.paths.map((p) => new RegExp(p)) }));

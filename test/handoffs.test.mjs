@@ -48,13 +48,20 @@ test("reflexion warnings fold into one count line", () => {
   assert.match(f.atlas("check", "--warnings").out, /warning: reflexion divergence \(container\): system\.api -> system\.store/);
 });
 
-test("renaming a container and component in atlas.json keeps the model valid", () => {
+test("renaming a container keeps the model valid and the first matching component rule wins", () => {
   const original = f.read("atlas.json");
   setConfig((c) => {
     c.model.containers.find((x) => x.id === "store").id = "backend";
-    c.model.components = [{ container: "backend", id: "orders", title: "Orders", paths: ["^packages/store/src/"] }];
+    c.model.components = [
+      { container: "backend", id: "orders", title: "Orders", paths: ["^packages/store/src/orders\\.ts$"] },
+      { container: "backend", id: "storage", title: "Storage", paths: ["^packages/store/src/"] },
+    ];
   });
   const a = f.atlas("analyze");
+  assert.equal(a.code, 0, a.out);
+  const owners = JSON.parse(f.read("facts/model-map.json"));
+  assert.equal(owners["packages/store/src/orders.ts"], "backend.orders");
+  assert.equal(owners["packages/store/src/db.ts"], "backend.storage");
   assert.match(a.out, /containers backend are in atlas.json but not in the hand-owned/);
   assert.match(a.out, /containers store are declared in the hand-owned .c4 files but not in atlas.json/);
   assert.match(f.read("content/model/components.generated.c4"), /extend system \{\n\s+backend = container 'packages\/store'/);
