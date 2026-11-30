@@ -1,23 +1,3 @@
-"""Python adapter, from the stdlib ast: each file's definitions and imports (facts/files.json) and its call
-sites (facts/calls.json, schema in calls.ts), with one module resolver for both.
-
-Usage: python3 -I python.py <repo> <listing.json>   (listing: {"files": [...], "tests": [...]}; prints JSON {files, calls})
-
-Call sites, and what they leave out:
-  scopes    module functions and classes (`path#name`), methods (`path#Class.method`), nested functions, and
-            `path#(main)` for an `if __name__ == "__main__":` block
-  sites     call      a call or reference to an in-repo function, class (its __init__) or method: names defined in
-                      the file, names imported from in-repo modules, `module.name` for an imported in-repo module,
-                      and `self.m()` / `cls.m()` / `super().m()` through the class and its in-repo bases
-            dynamic   `self.m()` where in-repo subclasses override m, so the object decides which one runs
-            sql       `.execute*()` with a string literal, as `sql`; calls.ts classifies it with the TypeScript rule
-            external  a call into a third-party package, or into a stdlib module that reaches another system
-                      (subprocess, socket, http, urllib, sqlite3, smtplib, ...)
-  entries   `__main__` blocks, [project.scripts] targets, and functions decorated as routes (`@app.get("/x")`,
-            `@app.route`) or commands (`@click.command`, `@group.command`), each spanning the code it runs
-  Not resolved: calls on objects whose class is not known from a constructor in the same function, and
-  callbacks registered with libraries (reported only when the decorator marks an entry).
-"""
 import ast
 import json
 import os
@@ -64,7 +44,6 @@ def resolve(name):
 
 
 def import_base(f, n):
-    """The absolute module a `from ... import` in file f names, resolving relative levels from f's module."""
     if not n.level:
         return n.module or ""
     mod = filemod.get(f, "")
