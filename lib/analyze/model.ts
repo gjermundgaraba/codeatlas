@@ -251,7 +251,8 @@ function groupComponents(cid: string, ids: string[], drawn: Record<string, numbe
     left.delete(seed);
     while (g.length < PAGE_WIDTH_VIEW.nodes) {
       const room = PAGE_WIDTH_VIEW.edgesPerNode * (g.length + 1) - e;
-      const next = ids.filter((x) => !g.includes(x)).map((x): [string, number, number] => [x, weight(x, g), edges(x, g)]).filter(([, n, de]) => n > 0 && de <= room).sort((a, b) => Number(left.has(b[0])) - Number(left.has(a[0])) || b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+      const undrawnFirst = (a: string, b: string) => Number(left.has(b)) - Number(left.has(a));
+      const next = ids.filter((x) => !g.includes(x)).map((x): [string, number, number] => [x, weight(x, g), edges(x, g)]).filter(([, n, de]) => n > 0 && de <= room).sort((a, b) => undrawnFirst(a[0], b[0]) || b[1] - a[1] || a[0].localeCompare(b[0]))[0];
       if (!next) break;
       g.push(next[0]);
       e += next[2];
