@@ -1,9 +1,7 @@
 import type ts from "typescript";
-import { FUNCTION_PARAMETER_MEMBER, callTargets, paramTargets, type Bind, type Calls, type Cond, type Entry, type Scope, type Site, type Units } from "../facts.ts";
+import { FUNCTION_PARAMETER_MEMBER, callTargets, paramTargets, type Bind, type Calls, type Cond, type Entry, type Guard, type Scope, type Site, type Units } from "../facts.ts";
 import type { TsContext } from "./ts.ts";
 import { serviceLookup } from "./effect.ts";
-
-interface Guard { field: string; values: string[]; is: boolean }
 
 type Binding =
   | { kind: "service"; service: string }
@@ -155,10 +153,10 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
   };
   const defined = new Map<ts.Node, { system: string; handlers: string[]; text: string; name?: string }>();
   const definedMembers = new Map<ts.Node, { key: string; scope: string; fn: ts.Node }[]>();
-  const picksOf = (members: { key: string; scope: string; fn: ts.Node }[]) => {
+  const nextOf = (members: { key: string; scope: string; fn: ts.Node }[]) => {
     const scopeOfKey = new Map(members.map((m) => [m.key, m.scope]));
-    const picks: Record<string, Guard[][]> = {};
-    for (const { fn } of members) {
+    const next: { from: string; fn: ts.Node; at: ts.Node; to: string; when: Guard[] }[] = [];
+    for (const { fn, scope } of members) {
       if (!isFn(fn)) continue;
       const p = fn.parameters[0]?.name;
       const param = p && ts.isIdentifier(p) ? p.text : null;
@@ -190,13 +188,25 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
         }
         return out;
       };
+      const handedOn = (lit: ts.Node): boolean => {
+        let c: ts.Node = lit, up: any = lit.parent;
+        while (ts.isParenthesizedExpression(up) || ts.isAsExpression(up) || ts.isSatisfiesExpression(up) || (ts.isConditionalExpression(up) && c !== up.condition)) { c = up; up = up.parent; }
+        return ((ts.isPropertyAssignment(up) || ts.isVariableDeclaration(up)) && up.initializer === c) || ts.isReturnStatement(up) || (ts.isArrowFunction(up) && up.body === c);
+      };
+      const pick = (lit: ts.Node, at: ts.Node) => {
+        const to = ts.isStringLiteralLike(lit) && handedOn(lit) ? scopeOfKey.get(lit.text) : undefined;
+        if (to && to !== scope && !next.some((x) => x.from === scope && x.to === to && x.at === at)) next.push({ from: scope, fn, at, to, when: guards(at) });
+      };
+      const literals = (n: ts.Node, at: ts.Node): void => { pick(n, at); ts.forEachChild(n, (c) => literals(c, at)); };
       const find = (n: ts.Node): void => {
-        if (ts.isStringLiteralLike(n) && scopeOfKey.has(n.text)) (picks[scopeOfKey.get(n.text)!] ??= []).push(guards(n));
+        const d = ts.isIdentifier(n) ? sym(n)?.valueDeclaration : undefined;
+        if (d && ts.isVariableDeclaration(d) && (d.pos < fn.pos || d.end > fn.end) && d.initializer && !containsFn(d.initializer) && ctx.fileSet.has(rel(d.getSourceFile().fileName))) literals(d.initializer, n);
+        pick(n, n);
         ts.forEachChild(n, find);
       };
       ts.forEachChild(fn, find);
     }
-    return picks;
+    return next;
   };
   const libraryTyped = (obj: ts.Node) => {
     const p = outer(obj);
@@ -317,7 +327,6 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
       } else visit(st, null);
     }
   }
-  const picksIn = new Map<string, Record<string, Guard[][]>>();
 
   const keyAt = (n: ts.Node) => `${rel(n.getSourceFile().fileName)}:${lineOf(n.getSourceFile(), n.getStart())}`;
   const yieldedBinding = (y: ts.Node | undefined, at: ts.Node): Binding | null => {
@@ -442,7 +451,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     const fragment = d && ts.isVariableDeclaration(d) && d.initializer && ts.isTaggedTemplateExpression(d.initializer) ? d.initializer.template : undefined;
     return (fragment ? sqlText(fragment) : "?") + span.literal.text;
   }).join("");
-  const sites: Site[] = [], binds: Calls["binds"] = {}, inputs = new Map<Site, Record<string, string>>();
+  const sites: Site[] = [], binds: Calls["binds"] = {}, inputs = new Map<Site, Record<string, string>>(), definitions = new Set<string>();
   const condOf = (n: ts.Node, scopeNode: ts.Node): Cond | undefined => {
     for (let c: ts.Node = n, p: any = n.parent; p && p !== scopeNode; c = p, p = p.parent) {
       const sf = p.getSourceFile();
@@ -469,6 +478,12 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
       if ((ts.isCallExpression(call) || ts.isNewExpression(call)) && call.arguments?.includes(n as ts.Expression))
         inputs.set(site, Object.fromEntries(call.arguments.map(unwrap).filter(ts.isObjectLiteralExpression).flatMap((o: ts.ObjectLiteralExpression) => o.properties.flatMap((x) => ts.isPropertyAssignment(x) && nameOf(x.name) && ts.isStringLiteralLike(x.initializer) ? [[nameOf(x.name)!, x.initializer.text]] : []))));
     };
+    const define = (at: ts.Node, handedTo: ts.Node, owner: string, scopeNode: ts.Node) => {
+      const definition = defined.get(handedTo)!;
+      add(at, owner, scopeNode, { via: "define", ...definition });
+      definitions.add(owner);
+      for (const x of nextOf(definedMembers.get(handedTo)!)) add(x.at, x.from, x.fn, { via: "next", to: x.to, system: definition.system, ...(x.when.length ? { when: x.when } : {}) });
+    };
     const visit = (n: any, scope: string | null, scopeNode: ts.Node) => {
       if (scopeOfNode.has(n)) { scope = scopeOfNode.get(n)!; scopeNode = n; }
       if (ts.isImportDeclaration(n) || ts.isExportDeclaration(n) || ts.isTypeNode(n) || ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n)) return;
@@ -481,7 +496,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
           ((ifaceImpls[contract] ??= {})[FUNCTION_PARAMETER_MEMBER] ??= []).push(scope!);
         const callee = unwrap(n.expression);
         const definition = defined.get(n);
-        if (definition) { add(callee, owner, scopeNode, { via: "define", ...definition }); picksIn.set(owner, picksOf(definedMembers.get(n)!)); }
+        if (definition) define(callee, n, owner, scopeNode);
         const tcall = ts.isIdentifier(callee) ? declTarget(callee) : ts.isPropertyAccessExpression(callee) ? declTarget(callee.name) : null;
         const args: Bind["args"] = [];
         if (tcall) (n.arguments ?? []).forEach((a: any, i: number) => {
@@ -525,7 +540,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
           }
         }
       } else if (ts.isObjectLiteralExpression(n) && defined.has(n)) {
-        add(n, owner, scopeNode, { via: "define", ...defined.get(n)! });
+        define(n, n, owner, scopeNode);
       } else if (ts.isTaggedTemplateExpression(n)) {
         const r = rootOf(n.tag);
         const b = r && ts.isIdentifier(r) ? bindingOf(r) : null;
@@ -565,10 +580,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     const { param, member } = sites[i];
     if (param && !paramTargets(binds, param, member!).length) sites.splice(i, 1);
   }
-  for (const [site, input] of inputs) {
-    const rulesOut = callTargets(impls, site).flatMap((t) => Object.entries(picksIn.get(t) ?? {}).filter(([, picks]) => picks.every((when) => when.some((x) => x.field in input && x.values.includes(input[x.field]) !== x.is))).map(([h]) => h));
-    if (rulesOut.length) site.rulesOut = rulesOut;
-  }
+  for (const [site, input] of inputs) if (Object.keys(input).length && callTargets(impls, site).some((t) => definitions.has(t))) site.input = input;
   return { scopes, sites, impls, ifaceImpls, entries, binds };
 }
 

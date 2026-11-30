@@ -3,13 +3,13 @@ import * as Effect from "effect/Effect";
 import { loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
 import { AtlasError, fail } from "./util.ts";
 import type { CallEntry, Calls, Cond, Files, Scope, Site, Units } from "./facts.ts";
-import { CONTEXT_RE, FUNCTION_PARAMETER_MEMBER, callTargets, paramTargets, type Bind } from "./facts.ts";
+import { CONTEXT_RE, FUNCTION_PARAMETER_MEMBER, callTargets, contradicts, paramTargets, type Bind } from "./facts.ts";
 
 interface Reader { e: CallEntry; at: string; hops: number }
 interface Stop { kind: string; site: Site; system?: string; note?: string; tables?: { writes: string[]; reads: string[] }; table?: string; readers?: Reader[] }
 interface Via {
   kind: string; site?: Site; entry?: CallEntry; named?: string; service?: string; member?: string; layer?: string;
-  alternatives?: string[]; system?: string; registered?: Site[]; iface?: string; candidates?: number; table?: string; readAt?: string; others?: string[];
+  alternatives?: string[]; system?: string; registered?: Site[]; iface?: string; candidates?: number; table?: string; readAt?: string; others?: string[]; input?: Record<string, string>;
 }
 interface TraceNode {
   scope: string; file: string; start: number; end: number; via: Via | undefined; depth: number; kids: TraceNode[]; stops: Stop[]; keys: Site[]; hit: boolean;
@@ -58,6 +58,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   for (const s of sites) {
     for (const t of callTargets(impls, s)) addCaller(t, s);
     if (s.via === "register" || s.via === "define") for (const h of s.handlers!) addCaller(h, s);
+    if (s.via === "next") addCaller(s.to!, s);
     if (s.via === "dynamic") for (const t of dispatchTargets(s)) addCaller(t, s);
   }
   const bound = new Map<string, string[]>();
@@ -83,6 +84,8 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     return [...found].map(([e, hops]) => ({ e, hops }));
   };
 
+  const namedBy = new Map<string, Site[]>();
+  for (const s of sites) if (s.via === "next") (namedBy.get(s.to!) ?? namedBy.set(s.to!, []).get(s.to!)!).push(s);
   const registrationsByBinding = new Map<string, Site[]>();
   for (const s of sites) if (s.via === "register" && s.bind) (registrationsByBinding.get(s.bind) ?? registrationsByBinding.set(s.bind, []).get(s.bind)!).push(s);
   const start = resolveStart(calls, entryArg);
@@ -90,6 +93,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const viaNamed = (opts.via ?? "").split(",").map((v) => v.trim()).filter(Boolean).map((v) => { const xs = findScopes(calls, v); if (!xs.length) fail(`--via "${v}" matches no declaration`); return { v, xs }; });
   const viaScopes = new Set(viaNamed.flatMap((x) => x.xs));
   const followTargets = (s: Site): string[] => s.via === "call" || s.via === "service" ? callTargets(impls, s)
+    : s.via === "next" ? [s.to!]
     : s.via === "dynamic" ? dispatchTargets(s)
     : s.via === "define" ? s.handlers!
     : s.via === "external" && s.bind ? (registrationsByBinding.get(s.bind) ?? []).flatMap((r) => r.handlers!) : [];
@@ -102,6 +106,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     }
     for (const x of seen) leadsToVia.set(x, (leadsToVia.get(x) ?? 0) + 1);
   }
+  const ruledOut = (h: string, input: Record<string, string> | undefined) => !!input && !leadsToVia.has(h) && !!namedBy.get(h)?.every((x) => contradicts(x.when ?? [], input));
   const throughVia = (n: TraceNode) => { for (let p: TraceNode | undefined = n; p; p = p.parent) if (viaScopes.has(p.scope)) return true; return false; };
 
   let visited = new Set<string>();
@@ -173,9 +178,15 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
         for (const t of go) follow(t, s, { kind: "dynamic", iface: s.iface!, member: s.member!, candidates: cand.length }, cand.length > 1 ? { kind: "dynamic", test: s.text, line: s.line } : undefined);
       } else if (s.via === "register") node.stops.push({ kind: "register", system: s.system, site: s, note: `\`${s.text}\` hands ${s.handlers!.map(shortId).join(", ")} to ${s.system}, which calls it later` });
       else if (s.via === "define") {
-        const rulesOut = node.via?.site?.rulesOut ?? [];
-        node.stops.push({ kind: "callback", system: s.system, site: s, note: `\`${s.text}\` hands ${s.handlers!.map(shortId).join(", ")} to ${s.system}, which calls ${s.handlers!.length > 1 ? "them" : "it"} later${rulesOut.length ? `; the input handed over at ${node.via!.site!.file}:${node.via!.site!.line} rules out ${rulesOut.map(shortId).join(", ")}, which the definition picks only for other values of it` : ""}${!rulesOut.length && s.handlers!.length > 1 ? "; which one runs depends on the input" : ""}` });
-        for (const h of viaFirst(s.handlers!.filter((h) => !rulesOut.includes(h) || leadsToVia.has(h)))) follow(h, s, { kind: "define", system: s.system! }, rulesOut.length ? undefined : { kind: "callback", test: s.system, line: s.line });
+        const input = node.via?.site?.input, out = s.handlers!.filter((h) => ruledOut(h, input));
+        node.stops.push({ kind: "callback", system: s.system, site: s, note: `\`${s.text}\` hands ${s.handlers!.map(shortId).join(", ")} to ${s.system}, which calls them later, each one going on to the function it names next${out.length ? `; the input handed over at ${node.via!.site!.file}:${node.via!.site!.line} rules out ${out.map(shortId).join(", ")}, which the definition picks only for other values of it` : ""}${!out.length && s.handlers!.length > 1 ? "; which one runs depends on the input" : ""}` });
+        for (const h of viaFirst(s.handlers!.filter((h) => !out.includes(h)))) follow(h, s, { kind: "define", system: s.system!, input }, out.length || s.handlers!.length < 2 ? undefined : { kind: "callback", test: s.system, line: s.line });
+      } else if (s.via === "next") {
+        const input = node.via?.input;
+        if (input && contradicts(s.when ?? [], input) && !leadsToVia.has(s.to!)) continue;
+        node.stops.push({ kind: "callback", system: s.system, site: s, note: `\`${s.text}\` names ${shortId(s.to!)} as the function to run next; ${s.system} calls it later` });
+        const decided = !!input && !!s.when?.length && s.when.every((g) => g.field in input);
+        follow(s.to!, decided ? { ...s, cond: undefined } : s, { kind: "next", system: s.system!, input });
       }
     }
     node.kids.sort((a, b) => order.get(a.from!)! - order.get(b.from!)!);
@@ -288,9 +299,10 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     const c = n.via?.site?.cond?.kind;
     return n.depth * 2 + (c ? (ERROR_BRANCH.has(c) ? 3 : 1) : 0) - (n.stops.some((s) => BOUND.has(s.kind) || s.kind === "store") ? 1 : 0);
   };
-  const chosen = new Set<TraceNode>(), shown = new Set<string>();
+  const chosen = new Set<TraceNode>(pathEnds), shown = new Set([...pathEnds].map((n) => n.scope));
+  let room = Math.max(3, maxSteps);
   for (const [n] of cands.map((n, i) => [n, i] as const).sort((a, b) => score(a[0]) - score(b[0]) || a[1] - b[1])) {
-    if (pathEnds.has(n) || (chosen.size < Math.max(3, maxSteps) && !shown.has(n.scope))) { chosen.add(n); shown.add(n.scope); }
+    if (room > 0 && !shown.has(n.scope)) { chosen.add(n); shown.add(n.scope); room--; }
   }
   const below = (n: TraceNode): boolean => n.kids.some((k) => chosen.has(k) || below(k));
   const all: StepRec[] = [];
@@ -329,7 +341,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     : s.site.via === "sql" ? s.site.writes![0]
     : s.site.via === "external" && !/transaction/i.test(s.site.text) && !CONTEXT_RE.test(s.site.system!) ? s.site.system : undefined;
   const fromOf = (n: TraceNode) => n.via?.kind === "queue" ? n.via.table!
-    : n.via?.kind === "define" || n.via?.kind === "callback" ? n.via.system!
+    : n.via?.kind === "define" || n.via?.kind === "callback" || n.via?.kind === "next" ? n.via.system!
     : n.parent ? unitOf(n.parent) : undefined;
   const toOf = (n: TraceNode) => n.crossed ?? n.stops.map(handOff).find((x) => x && x !== fromOf(n)) ?? unitOf(n);
   const node = (r: StepRec): Step => {
@@ -496,6 +508,7 @@ function describeVia(v: Via | undefined, through: string[] | undefined) {
   if (!v) return "";
   if (v.kind === "entry") return v.entry ? `entry point: ${v.entry!.kind} ${v.entry!.label}` : "start";
   if (v.kind === "service") return `\`${v.site!.text}\` on service ${shortId(v.service!)}, implemented by ${v.layer ? `layer ${shortId(v.layer)}` : "this code"}${v.alternatives ? ` (one of ${v.alternatives.length} implementations)` : ""} (${v.site!.file}:${v.site!.line})${thr}`;
+  if (v.kind === "next") return `run next by ${v.system}, named by \`${v.site!.text}\` (${v.site!.file}:${v.site!.line})${thr}`;
   if (v.kind === "define") return `handed to ${v.system} by \`${v.site!.text}\` (${v.site!.file}:${v.site!.line}), which calls it later${thr}`;
   if (v.kind === "callback") return `called back by ${v.system} from \`${v.site!.text}\` (${v.site!.file}:${v.site!.line}), registered by ${v.registered!.map((r) => `\`${r.text}\` at ${r.file}:${r.line}`).join(", ")}${thr}`;
   if (v.kind === "dynamic") return `\`${v.site!.text}\` through interface ${v.iface}, ${v.candidates === 1 ? "whose only implementation in the repository is this" : `one of ${v.candidates} candidate implementations`} (${v.site!.file}:${v.site!.line})${thr}`;
