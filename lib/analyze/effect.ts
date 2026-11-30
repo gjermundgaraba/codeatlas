@@ -10,11 +10,8 @@ const PROVIDE = new Set(["effect", "scoped", "succeed", "sync", "effectDiscard",
 const ROUTE_RE = /^(HttpRouter|HttpApiEndpoint|Router)\.(add|get|post|put|patch|del|delete|all|route|head|options)$/;
 
 export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTest: (f: string) => boolean | undefined; entryCalls?: readonly { call: string; kind?: string }[] }) {
-  const { ts, checker, sources, decls, declOfNode, symbolTarget, lineOf } = ctx;
+  const { ts, sources, decls, declOfNode, symbolTarget, lineOf, sym, text, calleeText } = ctx;
   const services: Record<string, ServiceBuild> = {}, layers: Record<string, LayerBuild> = {}, externals: Record<string, { name: string; module: string; requiredBy: Set<string> }> = {}, entries: Entry[] = [], uses = new Map<string, Use>();
-  const sym = (n: ts.Node) => { try { return checker.getSymbolAtLocation(n); } catch { return undefined; } };
-  const text = (n: ts.Node) => n.getText().replace(/\s+/g, "");
-  const calleeText = (call: ts.CallExpression) => text(call.expression).replace(/<.*>$/, "");
 
   const effectServiceClasses = new Set<ts.Node>();
   for (const [f, sf] of sources) {

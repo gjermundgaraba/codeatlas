@@ -18,7 +18,7 @@ const DEFAULT_EXCLUDE = [
   /(^|\/)(node_modules|vendor|third_party|dist|build|out|target|\.next|coverage|__pycache__)\//,
   /\.min\.(js|css)$/, /(^|\/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock|Cargo\.lock|go\.sum|poetry\.lock|uv\.lock)$/,
 ];
-export const TEST_RE = /(^|\/)(tests?|__tests__|spec|specs|testdata|fixtures?|e2e)\/|\.(test|spec|stories|story)\.[a-z]+$|_test\.(go|py)$|(^|\/)test_[^/]+\.py$|(^|\/)conftest\.py$|(^|\/)(testing|test-?utils?|test-?helpers?)\.[a-z]+$/;
+const TEST_RE = /(^|\/)(tests?|__tests__|spec|specs|testdata|fixtures?|e2e)\/|\.(test|spec|stories|story)\.[a-z]+$|_test\.(go|py)$|(^|\/)test_[^/]+\.py$|(^|\/)conftest\.py$|(^|\/)(testing|test-?utils?|test-?helpers?)\.[a-z]+$/;
 const MANIFESTS = /(^|\/)(package\.json|pyproject\.toml|setup\.py|setup\.cfg|go\.mod|Cargo\.toml|pom\.xml|build\.gradle(\.kts)?|[^/]+\.csproj|mix\.exs|Gemfile|composer\.json|deno\.json)$/;
 const RULE_FILES = /(^|\/)(\.importlinter|importlinter\.ini|\.dependency-cruiser\.[cm]?js(on)?|tach\.toml|nx\.json|project\.json|\.depguard\.ya?ml|deny\.toml|archunit\.properties|CODEOWNERS|\.github\/CODEOWNERS|AGENTS\.md|CLAUDE\.md|ARCHITECTURE\.md|CONTRIBUTING\.md|\.cursor\/rules\/[^/]+|\.github\/copilot-instructions\.md|docs\/adr\/[^/]+|docs\/decisions\/[^/]+)$/i;
 const CI_FILES = /^(\.github\/workflows\/[^/]+\.ya?ml|\.gitlab-ci\.yml|\.circleci\/config\.yml|Jenkinsfile|azure-pipelines\.yml|\.buildkite\/.*)$/;

@@ -38,8 +38,8 @@ export const buildSite = (atlas: Atlas, { model = true } = {}) =>
     yield* writeText(path.join(out, "assets", "site.js"), siteScript());
 
     const input = yield* loadSite(atlas, out, model);
-    const cited = input.claims.flatMap((c) => (c.evidence ?? []).flatMap((e) => ("path" in e && e.path ? [e.path] : [])));
-    const lines = yield* loadLines(atlas.git, input.head, [...Object.keys(input.graphFacts.files), ...cited, ...input.agentFiles.keys()]);
+    const cited = input.claims.flatMap((c) => c.evidence.flatMap((e) => (e.path ? [e.path] : [])));
+    const lines = yield* loadLines(atlas.at(input.head), [...Object.keys(input.graphFacts.files), ...cited, ...input.agentFiles.keys()]);
     const site = renderSite(atlas, input, lines);
     yield* Effect.forEach(site.files, ([rel, html]) => writeText(path.join(out, rel), html), { concurrency: 16, discard: true });
     yield* input.explore.write(site.shell, lines, out);
@@ -163,8 +163,7 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
     if (kind === "chart") return chart(arg, facts, caption);
     if (kind === "eval") return evalTable(evals[arg], arg);
     if (kind === "agentfile") return agentDiff(arg);
-    if (kind === "query") return explore.embed(arg, caption, up, (p, a, b) => { const k = evidencePayload(ev, p, a, b, ""); return [k, ev[k]]; }, lines);
-    return `<p class="marker">unknown embed ${esc(kind)}:${esc(arg)}</p>`;
+    return explore.embed(arg, caption, up, (p, a, b) => { const k = evidencePayload(ev, p, a, b, ""); return [k, ev[k]]; }, lines);
   };
   const diagramFigure = (dg: ReturnType<typeof parseDiagram>, caption: string, ev: CitedMap) => {
     const d = dg.spec;
@@ -294,7 +293,7 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
   {
     const ev: CitedMap = {};
     const rows = claims.map((c) => {
-      const cites = (c.evidence ?? []).filter((e): e is Extract<Evidence, { start: number }> => !!e.path).map((e) => { const k = evidencePayload(ev, e.path, e.start, e.end, ""); ev[k].sha = e.sha256 ?? ""; return `<a class="cite" tabindex="0" href="${esc(ev[k].gh)}" data-k="${esc(k)}">${esc(path.posix.basename(e.path))}#L${e.start}${e.end !== e.start ? `-L${e.end}` : ""}</a>`; }).join(" ") || esc(c.evidenceText ?? "");
+      const cites = c.evidence.filter((e): e is Extract<Evidence, { start: number }> => !!e.path).map((e) => { const k = evidencePayload(ev, e.path, e.start, e.end, ""); ev[k].sha = e.sha256 ?? ""; return `<a class="cite" tabindex="0" href="${esc(ev[k].gh)}" data-k="${esc(k)}">${esc(path.posix.basename(e.path))}#L${e.start}${e.end !== e.start ? `-L${e.end}` : ""}</a>`; }).join(" ") || esc(c.evidenceText ?? "");
       const stale = refresh?.stale.some((s: Claim) => s.id === c.id);
       const pageHref = c.kind === "page" ? `${c.page}.html` : c.kind === "walkthrough" ? `walkthroughs/${c.page.split("/")[1]}.html` : "architecture.html";
       return `<tr><td><a href="${pageHref}">${esc(c.id)}</a></td><td>${esc(c.claim.slice(0, 300))}${c.audit?.note ? `<div class="ui-caption">${esc(c.audit.note)}</div>` : ""}</td><td>${cites}</td><td>${badge(c)}${stale ? ' <span class="marker">stale</span>' : ""}</td></tr>`;

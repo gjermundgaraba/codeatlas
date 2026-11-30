@@ -9,7 +9,7 @@ import { ruleFacts, runRules, type EvidenceRow } from "./rules.ts";
 import type { FileEdge, Files } from "./facts.ts";
 import { reflexion } from "./reflexion.ts";
 
-export const COUPLING_MIN = 50;
+const COUPLING_MIN = 50;
 const LIMIT = 40;
 
 type Snapshot = Effect.Success<ReturnType<typeof snapshot>>;
@@ -185,7 +185,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   return result;
 });
 
-export const n = (x: number, w: string) => `${x} ${w}${x === 1 ? "" : "s"}`;
+export const n = (x: number, w: string, plural = w + "s") => `${x} ${x === 1 ? w : plural}`;
 export const lineTotals = (r: Change) => ({ plus: r.files.reduce((a, f) => a + f.added, 0), minus: r.files.reduce((a, f) => a + f.removed, 0) });
 
 export function diffText(r: Change) {

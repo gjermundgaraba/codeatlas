@@ -1,8 +1,5 @@
 import path from "node:path";
-import * as Effect from "effect/Effect";
-import { exists, readText, remove, writeJSON, type Atlas, type Io } from "./io.ts";
-import { CITE_RE, esc, hash16, type CitedMap } from "./util.ts";
-import { citationGroups, markdownLines, type Claim, type Evidence } from "./content.ts";
+import { CITE_RE, esc, type CitedMap } from "./util.ts";
 import { scc } from "./query-core.ts";
 import type { Files } from "./facts.ts";
 import type { Facts } from "./io.ts";
@@ -21,7 +18,7 @@ interface Compiled {
 }
 export interface EvidenceRow { file: string; line: number; kind: string; what: string }
 interface Violation { from: string; to: string; count: number; evidence: EvidenceRow[]; members?: string[]; cycle?: string[]; reason?: string }
-export interface RuleResult {
+interface RuleResult {
   id: string; line: number; statement: string; reason: string; block: string; type: string | null; checked: number;
   violations: Violation[]; exceptions: Violation[]; unusedExceptions: { from: string; to: string; reason: string; line: number }[]; errors: string[];
   edgesLabel?: string; status?: string;
@@ -54,7 +51,7 @@ function globBody(g: string) {
 const globRe = (g: string) => (/[*?]/.test(g) ? new RegExp(`^${globBody(g)}$`) : new RegExp(`^${reEsc(g.replace(/\/$/, ""))}(?:/.*)?$`));
 const exactRe = (g: string) => new RegExp(`^${globBody(g)}$`);
 
-export function parseRules(text: string) {
+function parseRules(text: string) {
   const rules: RuleSection[] = [], problems: string[] = [];
   let cur: RuleSection | null = null, fence: Block | null = null, para: { line: number; text: string[] } | null = null;
   const endPara = () => {
@@ -118,7 +115,7 @@ function parseSide(text: string, errors: string[]): Side {
   return { pos: sels.filter((s) => !s.neg), neg: sels.filter((s) => s.neg), all: sels };
 }
 
-export function compileRule(block: Block | null | undefined) {
+function compileRule(block: Block | null | undefined) {
   const c: Compiled = { type: null, edges: null, level: "file", tests: false, except: [], errors: [] };
   for (const { text, line } of block?.lines ?? []) {
     if (!text.trim() || /^\s*#/.test(text)) continue;
@@ -159,7 +156,7 @@ export function compileRule(block: Block | null | undefined) {
   return c;
 }
 
-export type RuleFacts = ReturnType<typeof ruleFacts>;
+type RuleFacts = ReturnType<typeof ruleFacts>;
 export function ruleFacts({ files, graph, units, fileEdges, owner }: Pick<Facts, "files" | "graph" | "units" | "fileEdges" | "owner">) {
   const edges: DepEdge[] = [];
   const importLine = (f: string, hit: (i: Files[string]["imports"][number]) => boolean) => files[f]?.imports.find(hit)?.line ?? 1;
@@ -316,26 +313,6 @@ export function runRules(facts: RuleFacts, head: string, text: string, { only }:
   const summary = { rules: results.length, holds: count("holds"), excepted: count("holds with exceptions"), exceptions: results.reduce((n, r) => n + r.exceptions.length, 0), violated: count("violated"), invalid: count("invalid") };
   return { head, facts: { edges: facts.edges.length, declarations: facts.decls, units: facts.units }, summary, rules: results, problems, parseProblems: parsed.problems, source: text };
 }
-
-export const checkRules = (atlas: Atlas, facts: Io<Facts>, { citations, problems, claims }: { citations: (items: RegExpExecArray[], where: string) => Io<Evidence[]>; problems: string[]; claims: Claim[] }) =>
-  Effect.gen(function* () {
-    const f = atlas.content("rules.md");
-    if (!(yield* exists(f))) { yield* remove(atlas.build("rules.json")); return null; }
-    const text = yield* readText(f);
-    let n = 0;
-    for (const [i, { line, prose }] of markdownLines(text).entries()) {
-      if (!prose) continue;
-      for (const g of citationGroups(line)) {
-        const evidence = yield* citations(g.items, `rules.md:${i + 1}`);
-        claims.push({ id: `invariants#${++n}`, key: hash16("invariants\n" + g.claim), kind: "page", page: "invariants", line: i + 1, claim: g.claim, evidence });
-      }
-    }
-    const loaded = yield* facts;
-    const r = runRules(ruleFacts(loaded), loaded.head, text);
-    problems.push(...r.problems);
-    yield* writeJSON(atlas.build("rules.json"), r);
-    return r.summary;
-  });
 
 const STATUS_BADGE: Record<string, string> = { holds: "confirmed", "holds with exceptions": "partial", violated: "wrong", invalid: "unsupported" };
 

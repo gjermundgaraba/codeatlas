@@ -143,10 +143,11 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
     return null;
   };
   const isInside = (node: ts.Node, outer: ts.Node) => node.pos >= outer.pos && node.end <= outer.end;
-  const symbolTarget = (sym: ts.Symbol | undefined) => {
-    if (!sym) return null;
-    if (sym.flags & ts.SymbolFlags.Alias) { try { sym = checker.getAliasedSymbol(sym); } catch { return null; } }
-    const d = sym.valueDeclaration ?? sym.declarations?.[0];
+  const sym = (n: ts.Node) => checker.getSymbolAtLocation(n);
+  const aliased = (s: ts.Symbol | undefined) => (s && s.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(s) : s);
+  const symbolTarget = (s: ts.Symbol | undefined) => {
+    const t = aliased(s);
+    const d = t?.valueDeclaration ?? t?.declarations?.[0];
     if (!d) return null;
     const f = rel(d.getSourceFile().fileName);
     if (!fileSet.has(f)) return null;
@@ -187,6 +188,8 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
       visit(stmt, declOfNode.get(stmt) ?? null);
     }
   }
-  const ctx = { ts, checker, sources, decls, declOfNode, symbolTarget, lineOf, rel, fileSet, resolve };
+  const text = (n: ts.Node) => n.getText().replace(/\s+/g, "");
+  const calleeText = (call: ts.CallExpression) => text(call.expression).replace(/<.*>$/, "");
+  const ctx = { ts, checker, sources, decls, declOfNode, symbolTarget, lineOf, rel, fileSet, resolve, sym, aliased, text, calleeText };
   return { ctx, decls, refs: [...refs.values()], parseErrors: jsFiles.filter((f) => files[f].parseError).length, tsconfigs: tsconfigs.length };
 }

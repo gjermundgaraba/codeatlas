@@ -48,13 +48,20 @@ test("reflexion warnings fold into one count line", () => {
   assert.match(f.atlas("check", "--warnings").out, /warning: reflexion divergence \(container\): system\.api -> system\.store/);
 });
 
-test("renaming a container and component in atlas.json keeps the model valid", () => {
+test("renaming a container keeps the model valid and the first matching component rule wins", () => {
   const original = f.read("atlas.json");
   setConfig((c) => {
     c.model.containers.find((x) => x.id === "store").id = "backend";
-    c.model.components = [{ container: "backend", id: "orders", title: "Orders", paths: ["^packages/store/src/"] }];
+    c.model.components = [
+      { container: "backend", id: "orders", title: "Orders", paths: ["^packages/store/src/orders\\.ts$"] },
+      { container: "backend", id: "storage", title: "Storage", paths: ["^packages/store/src/"] },
+    ];
   });
   const a = f.atlas("analyze");
+  assert.equal(a.code, 0, a.out);
+  const owners = JSON.parse(f.read("facts/model-map.json"));
+  assert.equal(owners["packages/store/src/orders.ts"], "backend.orders");
+  assert.equal(owners["packages/store/src/db.ts"], "backend.storage");
   assert.match(a.out, /containers backend are in atlas.json but not in the hand-owned/);
   assert.match(a.out, /containers store are declared in the hand-owned .c4 files but not in atlas.json/);
   assert.match(f.read("content/model/components.generated.c4"), /extend system \{\n\s+backend = container 'packages\/store'/);
@@ -169,9 +176,9 @@ export function batchOrder(body: string) { return [auditOrder(), handleRequest(b
 
 test("atlas flow --to tries each queue reader on its own, whichever order the readers come in", () => {
   const file = "packages/api/src/server.ts";
-  const scope = (name) => ({ id: `${file}#${name}`, file, name, start: 1, end: 6, kind: "function", fn: true });
+  const scope = (name) => ({ id: `${file}#${name}`, file, name, start: 1, end: 6, fn: true });
   const call = (from, to) => ({ scope: `${file}#${from}`, file, line: 2, end: 2, text: `${to}()`, via: "call", to: `${file}#${to}` });
-  const sql = (from, op) => ({ scope: `${file}#${from}`, file, line: 3, end: 3, text: "db.query()", via: "sql", system: "postgres", op, from: "jobs", writes: op === "select" ? [] : ["jobs"], reads: op === "insert" ? [] : ["jobs"], ordered: op === "select" });
+  const sql = (from, op) => ({ scope: `${file}#${from}`, file, line: 3, end: 3, text: "db.query()", via: "sql", system: "postgres", from: "jobs", writes: op === "select" ? [] : ["jobs"], reads: op === "insert" ? [] : ["jobs"], ordered: op === "select" });
   const entry = (name) => ({ kind: "worker", label: name, file, line: 1, end: 6, unit: `${file}#${name}` });
   const readers = { deep: [sql("deepWorker", "select"), sql("deepWorker", "update"), call("deepWorker", "middle"), call("middle", "shared")], near: [sql("nearWorker", "select"), sql("nearWorker", "update"), call("nearWorker", "shared")] };
   const facts = (order) => JSON.stringify({

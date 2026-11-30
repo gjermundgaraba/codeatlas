@@ -15,7 +15,7 @@ export interface Claim {
 
 const KINDS = ["overview", "guide", "wiki", "flow", "decision", "eval", "agents", "note"];
 
-export type PageMeta = Record<string, any>;
+type PageMeta = Record<string, any>;
 export type Page = ReturnType<typeof parsePage>;
 export const loadPages = (atlas: Atlas) =>
   Effect.flatMap(listFiles(atlas.content("pages"), ".md"), (files) =>

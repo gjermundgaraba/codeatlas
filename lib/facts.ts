@@ -39,17 +39,17 @@ export interface Use { from: string; to: string; count: number; file: string; li
 export interface Units { framework: string; services: Service[]; layers: Layer[]; externals: External[]; uses: Use[] }
 
 export interface Cond { kind: string; test?: string; line: number }
-export interface Scope { id: string; file: string; name: string; start: number; end: number; kind: string; parent?: string; fn?: true; inline?: boolean; callable?: boolean; implements?: string }
+export interface Scope { id: string; file: string; name: string; start: number; end: number; parent?: string; fn?: true; inline?: boolean }
 export const FUNCTION_PARAMETER_MEMBER = "()";
 export interface Site {
   scope: string; file: string; line: number; end: number; text: string; via: string; cond?: Cond;
   to?: string; ref?: boolean; service?: string; member?: string; system?: string; bind?: string; store?: boolean;
   handlers?: string[]; iface?: string; ifaceKey?: string; decl?: string;
-  op?: string; from?: string; writes?: string[]; reads?: string[]; keyword?: string; ordered?: boolean;
+  from?: string; writes?: string[]; reads?: string[]; keyword?: string; ordered?: boolean;
 }
 export interface Calls { scopes: Record<string, Scope>; sites: Site[]; impls: Record<string, Record<string, string[]>>; ifaceImpls: Record<string, Record<string, string[]>>; entries: CallEntry[] }
 
-export interface ModuleRecord { package: string; files: number; testFiles: number; loc: number; langs: Record<string, number>; inbound: number; outbound: number }
+interface ModuleRecord { package: string; files: number; testFiles: number; loc: number; langs: Record<string, number>; inbound: number; outbound: number }
 export type Modules = Record<string, ModuleRecord>;
 export interface ModuleEdge { from: string; to: string; imports: number; example: string }
 

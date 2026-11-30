@@ -1,6 +1,6 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { exists, loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
+import { loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
 import { AtlasError, fail } from "./util.ts";
 import type { CallEntry, Calls, Cond, Files, Scope, Site, Units } from "./facts.ts";
 import { FUNCTION_PARAMETER_MEMBER } from "./facts.ts";
@@ -13,9 +13,9 @@ interface Via {
 }
 interface TraceNode {
   scope: string; file: string; start: number; end: number; via: Via | undefined; depth: number; kids: TraceNode[]; stops: Stop[]; keys: Site[]; hit: boolean;
-  reentries?: { site: Site; to: string; kind: string }[]; deeper?: boolean; parent?: TraceNode; from?: Site; entry?: CallEntry; crossed?: boolean; through?: string[];
+  reentries?: { site: Site; to: string; kind: string }[]; parent?: TraceNode; from?: Site; crossed?: boolean; through?: string[];
 }
-interface Start { scope: string; entry?: CallEntry; range?: Span; named?: string }
+interface Start { scope: string; entry?: CallEntry; named?: string }
 type Span = [number, number];
 interface StepRec { n: TraceNode; branch: boolean; parentStep: StepRec | null; hops: TraceNode[]; json?: Step }
 interface Step {
@@ -32,10 +32,10 @@ export type Flow = Effect.Success<ReturnType<typeof flow>>;
 export const flow = (atlas: Atlas, entryArg: string, opts: FlowOpts = {}) => Effect.gen(function* () {
   const calls: Calls | null = yield* readJSON(atlas.facts("calls.json"), null);
   if (!calls) return yield* new AtlasError({ message: "no facts/calls.json: call-level facts exist for TypeScript/JavaScript and Python; run `atlas analyze`, or trace this flow by hand with `atlas brief walkthrough`" });
-  const units: Units = yield* readJSON(atlas.facts("units.json"), { services: [], layers: [] });
+  const units: Units = yield* readJSON(atlas.facts("units.json"), { framework: "", services: [], layers: [], externals: [], uses: [] });
   const head = (yield* readText(atlas.facts("head.txt"))).trim();
   const traced = trace(calls, units, yield* readJSON(atlas.facts("files.json"), {}), head, entryArg, opts);
-  return traced.skeleton(yield* loadLines(atlas.git, head, traced.files));
+  return traced.skeleton(yield* loadLines(atlas.at(head), traced.files));
 });
 
 function trace(calls: Calls, units: Units, files: Files, head: string, entryArg: string, opts: FlowOpts) {
@@ -59,7 +59,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     if (s.via === "call") addCaller(s.to!, s);
     if (s.via === "service") for (const t of impls[s.service!]?.[s.member!] ?? []) addCaller(t, s);
     if (s.via === "register" || s.via === "define") for (const h of s.handlers!) addCaller(h, s);
-    if (s.via === "dynamic") for (const t of calls.ifaceImpls?.[s.ifaceKey!]?.[s.member!] ?? []) addCaller(t, s);
+    if (s.via === "dynamic") for (const t of calls.ifaceImpls[s.ifaceKey!]?.[s.member!] ?? []) addCaller(t, s);
   }
   const bound = new Map<string, string[]>();
   for (const s of sites) if (s.via === "register" && s.bind) (bound.get(s.bind) ?? bound.set(s.bind, []).get(s.bind)!).push(...s.handlers!);
@@ -89,7 +89,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const viaNamed = (opts.via ?? "").split(",").map((v) => v.trim()).filter(Boolean).map((v) => { const xs = findScopes(calls, v); if (!xs.length) fail(`--via "${v}" matches no declaration`); return { v, xs }; });
   const viaScopes = new Set(viaNamed.flatMap((x) => x.xs));
   const followTargets = (s: Site): string[] => s.via === "call" ? [s.to!] : s.via === "service" ? impls[s.service!]?.[s.member!] ?? []
-    : s.via === "dynamic" ? calls.ifaceImpls?.[s.ifaceKey!]?.[s.member!] ?? []
+    : s.via === "dynamic" ? calls.ifaceImpls[s.ifaceKey!]?.[s.member!] ?? []
     : s.via === "define" ? s.handlers!
     : s.via === "external" && s.bind ? (registrationsByBinding.get(s.bind) ?? []).flatMap((r) => r.handlers!) : [];
   const leadsToVia = new Map<string, number>();
@@ -118,7 +118,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     if (node.hit || !sc || budget-- <= 0) return node;
     const follow = (to: string, s: Site, how: Via) => {
       if (visited.has(to)) { (node.reentries ??= []).push({ site: s, to, kind: how.kind }); return; }
-      if (depth >= maxDepth) { node.deeper = true; return; }
+      if (depth >= maxDepth) return;
       const k = visit(to, { ...how, site: s }, depth + 1, undefined, node);
       node.kids.push(k);
       k.from = s;
@@ -127,7 +127,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     const pref = (s: Site) => Math.max(0, ...followTargets(s).map((t) => leadsToVia.get(t) ?? 0));
     for (const s of [...own].sort((a, b) => pref(b) - pref(a))) {
       if (range && (s.line < range[0] || s.line > range[1])) continue;
-      if (target?.sites?.(s)) { node.stops.push({ kind: "target", site: s }); node.hit = true; continue; }
+      if (target?.sites(s)) { node.stops.push({ kind: "target", site: s }); node.hit = true; continue; }
       if (s.via === "call") { if (!enclosing(scopeId).includes(s.to!)) follow(s.to!, s, { kind: "call" }); else if (s.ref) (node.reentries ??= []).push({ site: s, to: s.to!, kind: "enclosing" }); }
       else if (s.via === "service") {
         if (s.service!.startsWith("external:")) { if (STOP_SERVICE.test(s.service!)) node.stops.push({ kind: /sql|db|database/i.test(s.service!) ? "store" : "external", system: s.service!.slice(9), site: s }); continue; }
@@ -148,7 +148,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
           for (const h of hs) follow(h, { ...s, cond: { kind: "callback", test: s.text, line: s.line } }, { kind: "callback", system: s.system!, registered: regs.filter((r) => r.handlers!.includes(h)) });
         }
       } else if (s.via === "dynamic") {
-        const cand = (calls.ifaceImpls?.[s.ifaceKey!]?.[s.member!] ?? []).filter((x) => scopes[x]);
+        const cand = (calls.ifaceImpls[s.ifaceKey!]?.[s.member!] ?? []).filter((x) => scopes[x]);
         const named = cand.filter((t) => leadsToVia.has(t));
         const near = cand.length > 1 && !named.length ? nearest(cand, node) : null;
         const go = near ? [near.id] : cand.length > 1 ? named : cand;
@@ -166,7 +166,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   };
   const layerAbove = (id: string) => enclosing(id).find((x) => layerOf.has(x));
   const walkNodes = (n: TraceNode, f: (n: TraceNode) => void): void => { f(n); n.kids.forEach((k) => walkNodes(k, f)); };
-  const trace = (scope: string, via: Via, range: Span | undefined, entry: CallEntry | undefined) => { budget = 800; const r = visit(scope, via, 0, range); r.entry = entry; return r; };
+  const trace = (scope: string, via: Via) => { budget = 800; return visit(scope, via, 0, via.entry && [via.entry.line, via.entry.end]); };
 
   const byReader = (x: Reader, y: Reader) => (leadsToVia.get(y.e.unit) ?? 0) - (leadsToVia.get(x.e.unit) ?? 0) || +(x.e.kind === "background") - +(y.e.kind === "background") || x.hops - y.hops || nearness(y.e.file) - nearness(x.e.file);
   const writers = new Map<string, Set<CallEntry>>();
@@ -191,7 +191,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const isLast = hi === hops.length - 1;
   const toTarget = isLast && !!target;
   visited = new Set();
-  const root = trace(h.scope, hi ? { kind: "then", entry: h.entry, named: h.named } : { kind: "entry", entry: h.entry }, h.range, h.entry);
+  const root = trace(h.scope, hi ? { kind: "then", entry: h.entry, named: h.named } : { kind: "entry", entry: h.entry });
   annotateQueues(root);
   const first = segments.length;
   segments.push(root);
@@ -206,7 +206,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     let pick: { q: (typeof queues)[number]; tr: TraceNode; visited: Set<string> } | null = null;
     for (const { q, r } of tries) {
       visited = new Set(before);
-      const tr = trace(r.e.unit, { kind: "queue", table: q.st.table, entry: r.e, site: q.st.site, readAt: r.at, others: q.st.readers!.filter((x) => x !== r).map((x) => `${x.e.kind} ${x.e.label}`) }, [r.e.line, r.e.end], r.e);
+      const tr = trace(r.e.unit, { kind: "queue", table: q.st.table, entry: r.e, site: q.st.site, readAt: r.at, others: q.st.readers!.filter((x) => x !== r).map((x) => `${x.e.kind} ${x.e.label}`) });
       if (!pick || reached(tr)) pick = { q, tr, visited };
       if (reached(tr)) break;
     }
@@ -247,7 +247,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     n.keys = [...n.kids.map((k) => k.from!), ...n.stops.map((s) => s.site), ...handedOn].filter(Boolean).sort((a, b) => a.line - b.line).filter((s, i, a) => a.findIndex((x) => x.line === s.line && x.text === s.text) === i);
   });
 
-  const BOUND = new Set(["queue", "callback", "dynamic", "unresolved", "handoff"]);
+  const BOUND = new Set(["queue", "callback", "dynamic", "unresolved"]);
   const cands: TraceNode[] = [];
   segments.forEach((s) => walkNodes(s, (n) => cands.push(n)));
   const spine = new Set<TraceNode>();
@@ -298,7 +298,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const node = (r: StepRec): Step => {
     const n = r.n;
     const L = read(n.file) ?? [];
-    const ent = n.entry;
+    const ent = n.via?.entry;
     const entrySpan: Span[] = ent ? [[ent.line, Math.min(ent.end, ent.line + 2)]] : [];
     const whole = !ent && n.end - n.start <= 24 && n.keys.length < 3;
     const head: Span[] = entrySpan.length ? [] : whole ? [[n.start, n.end]] : [[n.start, n.keys.length ? n.start : Math.min(n.end, n.start + 6)]];
@@ -389,14 +389,14 @@ function resolveStart(calls: Calls, q: string): Start {
     const files = [...new Set([...es.filter((e) => inFile(e.file)).map((e) => e.file), ...scopes.map((s) => s.file)])];
     if (files.length > 1) fail(`"${fl[1]}" matches several files; use one of:\n  ${files.join("\n  ")}`);
     const inner = [
-      ...es.filter((e) => inFile(e.file) && e.line <= at && at <= e.end).map((e) => ({ size: e.end - e.line, hit: { scope: e.unit, entry: e, range: [e.line, e.end] } as Start })),
+      ...es.filter((e) => inFile(e.file) && e.line <= at && at <= e.end).map((e) => ({ size: e.end - e.line, hit: { scope: e.unit, entry: e } as Start })),
       ...scopes.filter((s) => s.start <= at && at <= s.end).map((s) => ({ size: s.end - s.start, hit: { scope: s.id } as Start })),
     ].sort((a, b) => a.size - b.size || +!!b.hit.entry - +!!a.hit.entry)[0];
     if (inner) return inner.hit;
   }
   let e = pick(es.filter((e) => e.label.toLowerCase() === low || `${e.kind} ${e.label}`.toLowerCase() === low));
   e ??= pick(es.filter((e) => e.label.toLowerCase().includes(low) || e.unit.split("#")[1] === q));
-  if (e) return { scope: e.unit, entry: e, range: [e.line, e.end] };
+  if (e) return { scope: e.unit, entry: e };
   const sc = findScopes(calls, q);
   if (sc.length === 1) return { scope: sc[0] };
   if (sc.length > 1) fail(`"${q}" is ambiguous; use one of:\n  ${sc.slice(0, 20).join("\n  ")}`);
@@ -413,14 +413,14 @@ function findScopes(calls: Calls, q: string) {
   return Object.entries(calls.impls).filter(([id]) => id.split("#")[1] === service).flatMap(([, members]) => members[member.join(".")] ?? []);
 }
 function resolveTarget(calls: Calls, units: Units, q: string) {
-  const ext = units.externals?.find((x) => x.name === q || x.name.split(".").pop() === q);
+  const ext = units.externals.find((x) => x.name === q || x.name.split(".").pop() === q);
   const scopesHit = new Set(findScopes(calls, q));
-  const svc = units.services?.find((s) => s.name === q || s.id === q);
+  const svc = units.services.find((s) => s.name === q || s.id === q);
   if (svc) for (const ims of Object.values(calls.impls[svc.id] ?? {})) for (const i of ims) scopesHit.add(i);
   const table = q.replace(/^table:/, "");
   const call = (s: Site) => s.via !== "call" && (s.text === q || String(s.text).endsWith("." + q));
   const sitePred = (s: Site) => call(s) || (ext && (s.service === `external:${ext.name}` || s.system === ext.name)) || (s.via === "sql" && (s.writes!.includes(table) || s.reads!.includes(table))) || (s.via === "external" && s.system === q) || (svc && s.service === svc.id);
-  if (!scopesHit.size && !ext && !svc && !calls.sites.some((s) => s.via === "sql" && (s.writes!.includes(table) || s.reads!.includes(table))) && !calls.sites.some((s) => s.system === q || call(s))) fail(`--to "${q}" matches no declaration, service, external system or table`);
+  if (!scopesHit.size && !calls.sites.some(sitePred)) fail(`--to "${q}" matches no declaration, service, external system or table`);
   return { scopes: scopesHit, sites: sitePred };
 }
 
@@ -494,9 +494,8 @@ function render(segments: TraceNode[], start: Start, boundaries: { step: string;
   return out.join("\n");
 }
 
-export const writeFlow = (atlas: Atlas, r: Flow, opts: { out?: string; force?: boolean }) => Effect.gen(function* () {
+export const writeFlow = (atlas: Atlas, r: Flow, opts: { out?: string }) => Effect.gen(function* () {
   const out = path.resolve(opts.out ?? atlas.content("..", "work", "flows", `${r.id}.json`));
-  if ((yield* exists(out)) && !opts.force) return yield* new AtlasError({ message: `${out} exists; pass --force to replace it` });
   yield* writeJSON(out, r.walkthrough);
   return out;
 });

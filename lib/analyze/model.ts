@@ -6,8 +6,7 @@ import type { FileEdge, Files, Modules } from "../facts.ts";
 import { generatedSpec, unitsModel } from "./units-model.ts";
 
 type ModelConfig = NonNullable<AtlasConfig["model"]>;
-interface Comp { id: string; container: string; members: string[]; loc: number; rule: Rule | undefined; module: string | null }
-type Rule = ComponentRule & { res: RegExp[] };
+interface Comp { id: string; container: string; members: string[]; loc: number; rule: ComponentRule | undefined; module: string | null }
 const q = (s: unknown) => String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 export const ident = (s: string) => (s.replace(/[^A-Za-z0-9]+(.)?/g, (_: string, c: string | undefined) => (c ? c.toUpperCase() : "")).replace(/^[^A-Za-z]+/, "") || "x").replace(/^./, (c: string) => c.toLowerCase());
 
@@ -39,12 +38,12 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   const missing = cfg.containers.filter((c) => !declared.has(c.id));
   const stale = [...declared].filter((id) => !cfg.containers.some((c) => c.id === id));
 
-  const { owner, unmatched } = fileOwners(cfg, files);
+  const { owner, unmatched, ruleOf } = fileOwners(cfg, files);
   const comp: Record<string, Comp> = {};
   for (const [f, key] of Object.entries(owner)) {
     const r = files[f];
     if (r.test || !key.includes(".")) continue;
-    const rule = ruleOf(cfg, f);
+    const rule = ruleOf[f];
     const [container, id] = key.split(".");
     const c = (comp[key] ??= { id, container, members: [], loc: 0, rule, module: rule ? null : r.module });
     c.members.push(f);
@@ -53,7 +52,7 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   yield* writeJSON(atlas.facts("model-map.json"), owner);
   const pairs: Record<string, { from: string; to: string; imports: string[]; names: Record<string, number> }> = {};
   for (const e of edges) {
-    if (files[e.from]?.test) continue;
+    if (files[e.from].test) continue;
     const a = owner[e.from], b = owner[e.to];
     if (!a || !b || a === b) continue;
     const k = `${a} -> ${b}`;
@@ -62,7 +61,7 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
     for (const n of e.names) if (n !== "*" && n !== "default") p.names[n] = (p.names[n] ?? 0) + 1;
   }
   const units = cfg.componentsFrom === "units"
-    ? unitsModel(atlas.config, { units: yield* readJSON(atlas.facts("units.json"), null), entries: yield* readEntries(atlas), graph: yield* readJSON(atlas.facts("graph.json"), { decls: {}, refs: [] }), owner, comp, files, q, ident })
+    ? unitsModel(atlas.config, { units: yield* readJSON(atlas.facts("units.json"), null), entries: yield* readEntries(atlas), graph: yield* readJSON(atlas.facts("graph.json")), owner, comp, files, q, ident })
     : null;
   const unitsOn = units?.children ? units : null;
   const L = [
@@ -125,34 +124,24 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   return { components: Object.keys(comp).length, relations, unmatched, units: units && ("stats" in units ? units.stats : { note: units.note }), generatedContainers: missing.map((c) => c.id), staleContainers: stale };
 });
 
-/** Which model element owns each code file: atlas.json `model.components` rules first (regex on file
- *  paths, first match wins; a rule without an id assigns files to the container itself), then one
- *  component per module inside the container whose path prefix matches. `atlas diff` applies the same
- *  mapping to the files of another revision. */
 export function fileOwners(cfg: ModelConfig, files: Record<string, { module: string; test: boolean }>) {
-  const containerOf = (mod: string) => (cfg.containers ?? []).find((c) => c.paths.some((p) => mod === p.replace(/\/$/, "") || mod.startsWith(p) || p === ""));
-  const hasRules = (cfg.components ?? []).length > 0;
-  const owner: Record<string, string> = {}, unmatched: string[] = [];
+  const containerOf = (mod: string) => (cfg.containers ?? []).find((c) => c.paths.some((p) => mod === p.replace(/\/$/, "") || mod.startsWith(p)));
+  const rules = (cfg.components ?? []).map((r) => ({ ...r, res: r.paths.map((p) => new RegExp(p)) }));
+  const owner: Record<string, string> = {}, unmatched: string[] = [], ruleOf: Record<string, ComponentRule> = {};
   for (const [f, r] of Object.entries(files)) {
-    const rule = ruleOf(cfg, f);
-    if (rule) { owner[f] = rule.id ? `${rule.container}.${rule.id}` : rule.container; continue; }
+    const rule = rules.find((x) => x.res.some((re) => re.test(f)));
+    if (rule) { ruleOf[f] = rule; owner[f] = rule.id ? `${rule.container}.${rule.id}` : rule.container; continue; }
     const c = containerOf(r.module);
     if (!c) { if (!r.test) unmatched.push(f); continue; }
     owner[f] = componentKey(c.id, r.module);
-    if (hasRules && !r.test) unmatched.push(f);
+    if (rules.length && !r.test) unmatched.push(f);
   }
-  return { owner, unmatched };
+  return { owner, unmatched, ruleOf };
 }
 
 export const containerId = (pkg: string) => ident(pkg === "." ? "root" : pkg.split("/").pop()!);
 export const componentKey = (container: string, module: string) => `${container}.${ident(module.split("/").pop()!) || "root"}`;
 
-const ruleCache = new WeakMap<readonly ComponentRule[], Rule[]>();
-function ruleOf(cfg: ModelConfig, f: string) {
-  const list = cfg.components ?? [];
-  if (!ruleCache.has(list)) ruleCache.set(list, list.map((r) => ({ ...r, res: r.paths.map((p) => new RegExp(p)) })));
-  return ruleCache.get(list)!.find((x) => x.res.some((re) => re.test(f)));
-}
 
 function declaredContainers(handC4: string[]) {
   const ids = new Set<string>();

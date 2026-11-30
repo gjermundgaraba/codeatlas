@@ -1,7 +1,7 @@
 
 import type { Decl, Def, Entry, FileEdge, FileRecord, Graph, Layer, Service, Units } from "./facts.ts";
 
-export type IndexFile = Pick<FileRecord, "module" | "test" | "loc"> & { defs: Pick<Def, "name" | "start">[] };
+type IndexFile = Pick<FileRecord, "module" | "test" | "loc"> & { defs: Pick<Def, "name" | "start">[] };
 export interface IndexFacts {
   graph: { decls: Record<string, Omit<Decl, "exported">>; refs: Graph["refs"] } | null;
   units?: Units | null;
@@ -15,8 +15,8 @@ export interface Node {
   id: string; label: string; file?: string; line?: number; end?: number; kind?: string; test?: boolean; module?: string;
   layer?: Layer; service?: Service;
 }
-export type EdgeKind = "ref" | "type" | "member" | "composes" | "provides" | "provided-by" | "yields" | "runs";
-export interface Edge { from: string; to: string; kind: EdgeKind; file?: string | undefined; line?: number | undefined; count?: number | undefined; names?: string[] }
+type EdgeKind = "ref" | "type" | "member" | "composes" | "provides" | "provided-by" | "yields" | "runs";
+interface Edge { from: string; to: string; kind: EdgeKind; file?: string | undefined; line?: number | undefined; count?: number | undefined; names?: string[] }
 export type Index = ReturnType<typeof buildIndex>;
 export type QueryOpts = { types?: unknown; tests?: unknown; depth?: unknown; limit?: unknown };
 export type Params = Record<string, string | undefined>;
