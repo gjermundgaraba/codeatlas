@@ -42,8 +42,12 @@ export function analyzeTs({ target, files, jsFiles, tracked, packageDirs }: { ta
   const inPackage = (p: string): [string, string] | null => {
     const inModules = p.match(/\/node_modules\/(?!.*\/node_modules\/)(.*)$/)?.[1];
     if (inModules !== undefined) { const name = packageOf(inModules), dir = packageDirs.get(name); return dir === undefined ? null : [dir, inModules.slice(name.length)]; }
-    const f = rel(p), dir = [...packageDirs.values()].find((d) => /^dist(\/|$)/.test(d === "." ? f : f.slice(d.length + 1)) && (d === "." || f.startsWith(d + "/")));
-    return dir === undefined ? null : [dir, "/" + (dir === "." ? f : f.slice(dir.length + 1))];
+    const f = rel(p);
+    for (const dir of packageDirs.values()) {
+      const inPkg = dir === "." ? "/" + f : f.slice(dir.length);
+      if ((dir === "." || f.startsWith(dir + "/")) && /^\/dist(\/|$)/.test(inPkg)) return [dir, inPkg];
+    }
+    return null;
   };
   const linked = (p: string) => {
     const at = inPackage(p);
