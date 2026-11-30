@@ -1,5 +1,3 @@
-/* Design tokens and the subset of Amp's view kit (.ui-*) that atlas pages and views use.
-   Views in content/views/*.html can use these tokens and classes and render the same in Amp and here. */
 :root {
 	--background: #ffffff; --foreground: #18181b; --muted-foreground: #6b6b74;
 	--border: rgb(0 0 0 / 0.1); --grid: rgb(0 0 0 / 0.05); --card: rgb(0 0 0 / 0.025); --muted: rgb(0 0 0 / 0.06);

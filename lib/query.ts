@@ -5,8 +5,6 @@ import { QUESTION, answerText, ask, buildIndex, levels, matrix, matrixText, type
 
 export interface QueryFlags extends QueryOpts, Partial<Record<QuestionArg, string>> { level?: string }
 
-/** CLI arguments to the named parameters of a question: positional in order, or as flags named like
- *  the `query:` embed parameters (`--thing`, `--to`), so `path A --to B` works as `path A B` does. */
 function paramsFrom(cmd: string, args: string[], opts: QueryFlags): Params {
   if (cmd === "map") return { focus: opts.focus ?? args.join(" ") };
   const pos = [...args];
