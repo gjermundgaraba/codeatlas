@@ -116,10 +116,10 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     const node: TraceNode = { scope: scopeId, file: sc?.file!, start: sc?.start!, end: sc?.end!, via, depth, kids: [], stops: [], keys: [], hit: isHit(scopeId), parent };
     visited.add(scopeId);
     if (node.hit || !sc || budget-- <= 0) return node;
-    const follow = (to: string, s: Site, how: Via) => {
+    const follow = (to: string, s: Site, how: Via, cond?: Cond) => {
       if (visited.has(to)) { (node.reentries ??= []).push({ site: s, to, kind: how.kind }); return; }
       if (depth >= maxDepth) return;
-      const k = visit(to, { ...how, site: s }, depth + 1, undefined, node);
+      const k = visit(to, { ...how, site: cond ? { ...s, cond } : s }, depth + 1, undefined, node);
       node.kids.push(k);
       k.from = s;
     };
@@ -145,7 +145,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
         const hs = [...new Set(regs.flatMap((r) => r.handlers!))].filter((h) => !enclosing(scopeId).includes(h));
         if (hs.length) {
           node.stops.push({ kind: "callback", system: s.system, site: s, note: `\`${s.text}\` hands control to ${s.system}, which calls back the handlers registered on the same client: ${regs.slice(0, 4).map((r) => `\`${r.text}\` → ${shortId(r.handlers![0])} (${r.file}:${r.line})`).join(", ")}${regs.length > 4 ? ", …" : ""}; which one runs depends on the input` });
-          for (const h of hs) follow(h, { ...s, cond: { kind: "callback", test: s.text, line: s.line } }, { kind: "callback", system: s.system!, registered: regs.filter((r) => r.handlers!.includes(h)) });
+          for (const h of hs) follow(h, s, { kind: "callback", system: s.system!, registered: regs.filter((r) => r.handlers!.includes(h)) }, { kind: "callback", test: s.text, line: s.line });
         }
       } else if (s.via === "dynamic") {
         const cand = (calls.ifaceImpls[s.ifaceKey!]?.[s.member!] ?? []).filter((x) => scopes[x]);
@@ -153,15 +153,15 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
         const near = cand.length > 1 && !named.length ? nearest(cand, node) : null;
         const go = near ? [near.id] : cand.length > 1 ? named : cand;
         node.stops.push({ kind: "dynamic", site: s, note: `\`${s.text}\` calls ${s.iface}${s.member === FUNCTION_PARAMETER_MEMBER ? "" : `.${s.member}`} (declared at ${s.decl}), which is bound at runtime; ${!cand.length ? "nothing in the repository is bound to it" : cand.length === 1 ? `the only candidate in the repository, ${shortId(cand[0])}, is followed` : `${cand.length} candidates (${cand.slice(0, 4).map(shortId).join(", ")}); followed: ${go.map(shortId).join(", ")}, ${!near ? "named with --via" : near.passed ? "passed in by the code on this path" : "nearest the code this flow has run; name another with --via"}`}` });
-        for (const t of go) follow(t, cand.length > 1 ? { ...s, cond: { kind: "dynamic", test: s.text, line: s.line } } : s, { kind: "dynamic", iface: s.iface!, member: s.member!, candidates: cand.length });
+        for (const t of go) follow(t, s, { kind: "dynamic", iface: s.iface!, member: s.member!, candidates: cand.length }, cand.length > 1 ? { kind: "dynamic", test: s.text, line: s.line } : undefined);
       } else if (s.via === "register") node.stops.push({ kind: "register", system: s.system, site: s, note: `\`${s.text}\` hands ${s.handlers!.map(shortId).join(", ")} to ${s.system}, which calls it later` });
       else if (s.via === "define") {
         node.stops.push({ kind: "callback", system: s.system, site: s, note: `\`${s.text}\` hands ${s.handlers!.map(shortId).join(", ")} to ${s.system}, which calls ${s.handlers!.length > 1 ? "them" : "it"} later${s.handlers!.length > 1 ? "; which one runs depends on the input" : ""}` });
-        for (const h of s.handlers!) follow(h, { ...s, cond: { kind: "callback", test: s.system, line: s.line } }, { kind: "define", system: s.system! });
+        for (const h of s.handlers!) follow(h, s, { kind: "define", system: s.system! }, { kind: "callback", test: s.system, line: s.line });
       }
     }
-    node.kids.sort((a, b) => a.from!.line - b.from!.line);
-    node.stops.sort((a, b) => a.site.line - b.site.line);
+    node.kids.sort((a, b) => order.get(a.from!)! - order.get(b.from!)!);
+    node.stops.sort((a, b) => order.get(a.site)! - order.get(b.site)!);
     return node;
   };
   const layerAbove = (id: string) => enclosing(id).find((x) => layerOf.has(x));
@@ -244,7 +244,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   walkNodes({ kids: segments } as TraceNode, (n) => {
     if (!n.scope) return;
     const handedOn = (n.reentries ?? []).filter((r) => r.kind !== "call" || writing.has(r.to)).map((r) => r.site);
-    n.keys = [...n.kids.map((k) => k.from!), ...n.stops.map((s) => s.site), ...handedOn].filter(Boolean).sort((a, b) => a.line - b.line).filter((s, i, a) => a.findIndex((x) => x.line === s.line && x.text === s.text) === i);
+    n.keys = [...n.kids.map((k) => k.from!), ...n.stops.map((s) => s.site), ...handedOn].filter(Boolean).sort((a, b) => order.get(a)! - order.get(b)!).filter((s, i, a) => a.findIndex((x) => x.line === s.line && x.text === s.text) === i);
   });
 
   const BOUND = new Set(["queue", "callback", "dynamic", "unresolved"]);

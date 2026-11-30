@@ -236,6 +236,17 @@ for f, tree in trees.items():
             sites.append({"scope": owner, "file": f, "line": node.lineno, "end": node.end_lineno or node.lineno,
                           "text": ast.unparse(node).split("\n")[0][:80], **s, "cond": cond})
 
+        for c in ast.iter_child_nodes(n):
+            st = stack
+            if isinstance(n, ast.If) and c is not n.test:
+                st = stack + [("if" if c in n.body else "else", ast.unparse(n.test)[:80], n.lineno)]
+            elif isinstance(n, ast.ExceptHandler):
+                st = stack + [("catch", "", n.lineno)]
+            elif isinstance(n, ast.BoolOp) and c is not n.values[0]:
+                st = stack + [("&&" if isinstance(n.op, ast.And) else "||", ast.unparse(n.values[0])[:80], n.lineno)]
+            elif isinstance(n, ast.IfExp) and c is not n.test:
+                st = stack + [("if" if c is n.body else "else", ast.unparse(n.test)[:80], n.lineno)]
+            visit(c, scope, cls, st)
         if isinstance(n, ast.Call):
             fn = n.func
             if isinstance(fn, ast.Name):
@@ -277,17 +288,6 @@ for f, tree in trees.items():
                     q = sql_of(n.args[0].value)
                     if q:
                         add(n, via="sql", system="sql", **q, text=q["keyword"])
-        for c in ast.iter_child_nodes(n):
-            st = stack
-            if isinstance(n, ast.If) and c is not n.test:
-                st = stack + [("if" if c in n.body else "else", ast.unparse(n.test)[:80], n.lineno)]
-            elif isinstance(n, ast.ExceptHandler):
-                st = stack + [("catch", "", n.lineno)]
-            elif isinstance(n, ast.BoolOp) and c is not n.values[0]:
-                st = stack + [("&&" if isinstance(n.op, ast.And) else "||", ast.unparse(n.values[0])[:80], n.lineno)]
-            elif isinstance(n, ast.IfExp) and c is not n.test:
-                st = stack + [("if" if c is n.body else "else", ast.unparse(n.test)[:80], n.lineno)]
-            visit(c, scope, cls, st)
 
     visit(tree, None, None, [])
 

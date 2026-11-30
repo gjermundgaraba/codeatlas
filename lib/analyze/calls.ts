@@ -437,9 +437,9 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
       if (scopeOfNode.has(n)) { scope = scopeOfNode.get(n)!; scopeNode = n; }
       if (ts.isImportDeclaration(n) || ts.isExportDeclaration(n) || ts.isTypeNode(n) || ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n)) return;
       const owner = scope ?? topLevel;
-      const call = ts.isCallExpression(n) || ts.isNewExpression(n);
-      if (call) {
-        ts.forEachChild(n, (c: ts.Node) => visit(c, scope, scopeNode));
+      const handedOver: ts.Node[] = ts.isCallExpression(n) || ts.isNewExpression(n) ? (n.arguments ?? []).filter((a: ts.Node) => containsFn(a) || ts.isIdentifier(unwrap(a)) || ts.isPropertyAccessExpression(unwrap(a))) : [];
+      ts.forEachChild(n, (c: ts.Node) => { if (!handedOver.includes(c)) visit(c, scope, scopeNode); });
+      if (ts.isCallExpression(n) || ts.isNewExpression(n)) {
         const contract = ts.isVariableDeclaration(scopeNode) && unwrap(scopeNode.initializer) === n ? contractOf(n)?.id : null;
         if (contract && Object.keys(ifaceImpls[contract] ?? {}).every((m) => m === FUNCTION_PARAMETER_MEMBER) && (n.arguments ?? []).some((a: ts.Node) => containsFn(a)))
           ((ifaceImpls[contract] ??= {})[FUNCTION_PARAMETER_MEMBER] ??= []).push(scope!);
@@ -502,7 +502,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
         const t = scopeTarget(n);
         if (t && t !== owner) add(n, owner, scopeNode, { via: "call", to: t, ref: true, text: n.text });
       }
-      if (!call) ts.forEachChild(n, (c: ts.Node) => visit(c, scope, scopeNode));
+      for (const c of handedOver) visit(c, scope, scopeNode);
     };
     visit(sf, null, sf);
   }

@@ -516,3 +516,38 @@ export const runJobs = Effect.gen(function* () {
   f.write("atlas.json", original);
   assert.equal(f.atlas("analyze").code, 0);
 });
+
+test("atlas flow lists the inner call of a nested call first, in TypeScript and Python", () => {
+  f.writeRepo("packages/api/src/nested.ts", `function clean(b: string) {
+  return b.trim();
+}
+
+function store(b: string) {
+  return b;
+}
+
+export function submitNested(body: string) {
+  return store(
+    clean(body));
+}
+`);
+  f.writeRepo("packages/py/nested.py", `def scrub(b):
+    return b
+
+
+def keep(b):
+    return b
+
+
+def submit_nested(body):
+    return keep(scrub(body))
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "nested");
+  assert.equal(f.atlas("analyze").code, 0);
+  for (const [entry, want] of [["submitNested", ["submitNested", "clean", "store"]], ["submit_nested", ["submit_nested", "scrub", "keep"]]]) {
+    const r = f.atlas("flow", entry, "--json");
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]), want, r.out);
+  }
+});
