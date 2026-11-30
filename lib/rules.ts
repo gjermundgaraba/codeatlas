@@ -201,7 +201,7 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
   const at = (line: number) => position(parsed.draft, line);
 
   const short = (id: string | undefined) => (id ? declName(id) : null);
-  const target = (ep: Endpoint) => ep.file ?? ep.id;
+  const target = (ep: Endpoint) => ep.file ?? (ep.package ? `package:${ep.package}` : ep.id);
   const describe = (e: Edge) => {
     const to = short(e.to.node) ?? e.to.external ?? (e.to.package ? e.to.package + (e.to.export ? `#${e.to.export}` : "") : e.to.file);
     return `${short(e.from.node) ?? path.posix.basename(e.from.file!)} ${EDGES[e.kind]} ${to}`;
@@ -246,7 +246,8 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
     }
     for (const g of groups.values()) {
       const ex = c.except.find(({ match: m }) => m.kind === "edge" && g.edges.some((e) => side(m.from, e.from) && side(m.to, e.to)));
-      const v: Violation = { from: g.from, to: g.to, count: g.edges.length, evidence: evidence(g.edges) };
+      const ids = new Set(g.edges.map((e) => e.to.id));
+      const v: Violation = { from: g.from, to: ids.size === 1 && !g.edges[0]!.to.file ? [...ids][0]! : g.to, count: g.edges.length, evidence: evidence(g.edges) };
       (ex ? ex.exception.excused : res.violations).push(v);
     }
     return finish(res, errs);

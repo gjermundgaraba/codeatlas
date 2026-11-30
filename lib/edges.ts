@@ -65,10 +65,10 @@ export function packageEdges(files: Files, graph: Pick<Graph, "decls" | "package
       if (!i.external) continue;
       const kind = i.typeOnly ? "package-type" : "package";
       for (const name of i.names?.length ? i.names : [undefined]) {
-        const k = `${i.spec}#${name ?? ""}`;
-        const e = byName.get(k);
+        const id = `package:${i.spec}${name ? `#${name}` : ""}`;
+        const e = byName.get(id);
         if (e) { if (kind === "package") e.kind = kind; }
-        else byName.set(k, { from: { id: f, file: f }, to: { id: `package:${i.spec}${name ? `#${name}` : ""}`, package: i.spec, ...(name && { export: name }) }, kind, file: f, line: i.line ?? 1 });
+        else byName.set(id, { from: { id: f, file: f }, to: { id, package: i.spec, ...(name && { export: name }) }, kind, file: f, line: i.line ?? 1 });
       }
     }
     edges.push(...byName.values());

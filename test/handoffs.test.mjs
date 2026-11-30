@@ -122,6 +122,12 @@ test("a declared relation from an element nested in a component is checked as th
       evidence '⟦packages/api/src/server.ts#L5⟧'
     }
   }
+  system.api -> system.store 'saves orders over HTTP' {
+    #runtime
+    metadata {
+      evidence '⟦packages/api/src/server.ts#L5⟧'
+    }
+  }
   system.store -> system.api 'calls back over HTTP' {
     #runtime
     metadata {
@@ -136,7 +142,8 @@ test("a declared relation from an element nested in a component is checked as th
 }
 `);
   const r = JSON.parse(f.atlas("reflexion", "--json").out);
-  assert.deepEqual(r.unchecked.map((u) => `${u.from} -> ${u.to}`).sort(), ["payments -> system.api", "system.api.src.handler -> system.api.cache", "system.store -> system.api"], "a store nested in a container is not the container, code never depends out of a bound element, and imports can't show a #runtime relation");
+  assert.deepEqual(r.unchecked.map((u) => `${u.from} -> ${u.to}`).sort(), ["payments -> system.api", "system.api -> system.store", "system.api.src.handler -> system.api.cache", "system.store -> system.api"], "a store nested in a container is not the container, code never depends out of a bound element, and imports can't show a #runtime relation");
+  assert.ok(!r.levels.container.some((x) => x.class === "absence"), "a #runtime relation with no code behind it is no absence");
   const row = r.levels.container.find((x) => x.from === "system.api" && x.to === "system.store");
   assert.equal(row.class, "convergence");
   assert.deepEqual(row.byKind, { ref: 1 });
@@ -1062,7 +1069,7 @@ export const Main = Layer.effectDiscard(Effect.gen(function* () { yield* Api; })
 test("rule sides: package globs select imports, not Effect services, a rule must examine an edge but its forbidden side need not be reached, and exception sides are selectors", () => {
   f.writeRepo("packages/api/src/schema.ts", `import { Schema } from "effect/Schema";\nexport const Id = Schema.String;\n`);
   f.writeRepo("packages/api/src/ids.ts", `import { Struct } from "effect/Schema";\nexport const Ids = Struct;\n`);
-  f.writeRepo("packages/api/src/status.ts", `import { Effect } from "effect";\nimport { HttpClient } from "@effect/platform/HttpClient";\nexport const status = Effect.gen(function* () {\n  const http = yield* HttpClient;\n  return yield* http.get("https://status");\n});\n`);
+  f.writeRepo("packages/api/src/status.ts", `import { Effect, Schedule } from "effect";\nimport { HttpClient } from "@effect/platform/HttpClient";\nexport const status = Effect.gen(function* () {\n  const http = yield* HttpClient;\n  return yield* Effect.retry(http.get("https://status"), Schedule.once);\n});\n`);
   f.writeRepo("packages/store/src/testing.ts", `export const fakeOrder = { id: "t" };\n`);
   f.writeRepo("packages/store/src/test-orders.ts", `import { fakeOrder } from "./testing.js";\nexport const orders = [fakeOrder];\n`);
   f.writeRepo("packages/api/src/server.test.ts", `import { saveOrder } from "../../store/src/orders.js";\nimport { orders } from "../../store/src/test-orders.js";\nsaveOrder(orders[0]);\n`);
@@ -1077,6 +1084,7 @@ test("rule sides: package globs select imports, not Effect services, a rule must
   const testSupport = f.atlas("rules", "--try", "forbid: path:packages/** -> path:packages/store/src/testing.ts, path:packages/store/src/test-orders.ts");
   assert.match(testSupport.out, /try: HOLDS  \(\d+ edges examined, \d+ from test files skipped/, testSupport.out);
   assert.equal(f.atlas("query", "why", "api.src", "store.src").out, f.atlas("query", "why", "component:api.src", "component:store.src").out);
+  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/src/status.ts -> package:effect").out, /violation: packages\/api\/src\/status\.ts -> package:effect  \(2 edges\)$/m, "a package-level rule names the package");
   const named = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:effect/Schema#Struct");
   assert.match(named.out, /violation: packages\/api\/src\/ids\.ts -> package:effect\/Schema#Struct$/m, named.out);
   assert.doesNotMatch(named.out, /schema\.ts/, named.out);
