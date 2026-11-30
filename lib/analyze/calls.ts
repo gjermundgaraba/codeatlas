@@ -18,6 +18,7 @@ const DATA_METHOD = /^(map|filter|join|find|findIndex|forEach|reduce|some|every|
 const HANDLER = /^(catch\w*|orElse\w*|on(Error|Failure|Interrupt|Exit)|tapError\w*|tapCause\w*|ensuring|retry\w*|ifFailure|whenFalse)$/;
 
 const isStoreName = (s: string) => STORE.test(s);
+const HOLDS_FN = /^(Effect\.(gen|fn\w*)|Action\.\w+|\w+\.implement)$/;
 
 const sqlOf = (q: string) => {
   const kw = q.match(/\b(INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|SELECT|WITH|CREATE|REPLACE\s+INTO)\b/i);
@@ -221,7 +222,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
       let here = parent;
       if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer && (!parent || containsFn(n.initializer))) {
         const v = unwrap(n.initializer);
-        const holdsFn = isFn(v) || (ts.isCallExpression(v) && !ts.isAwaitExpression(n.initializer) && /^(Effect\.(gen|fn\w*)|Action\.\w+|\w+\.implement)$/.test(calleeText(v)));
+        const holdsFn = isFn(v) || (ts.isCallExpression(v) && !ts.isAwaitExpression(n.initializer) && HOLDS_FN.test(calleeText(v)));
         here = addScope(n, n.name.text, parent, parent && !holdsFn ? { inline: true } : {});
       }
       else if (ts.isFunctionDeclaration(n) && n.name) here = addScope(n, n.name.text, parent);
@@ -418,7 +419,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
       if (scopeOfNode.has(n)) { scope = scopeOfNode.get(n)!; scopeNode = n; }
       if (ts.isImportDeclaration(n) || ts.isExportDeclaration(n) || ts.isTypeNode(n) || ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n)) return;
       const owner = scope ?? topLevel;
-      const handedOver: ts.Node[] = ts.isCallExpression(n) || ts.isNewExpression(n) ? (n.arguments ?? []).filter((a: ts.Node) => containsFn(a) || ts.isIdentifier(unwrap(a)) || ts.isPropertyAccessExpression(unwrap(a))) : [];
+      const handedOver: ts.Node[] = ts.isCallExpression(n) || ts.isNewExpression(n) ? (n.arguments ?? []).filter((a: ts.Node) => { const v = unwrap(a); return isFn(v) || ts.isIdentifier(v) || (ts.isCallExpression(v) && HOLDS_FN.test(calleeText(v))); }) : [];
       ts.forEachChild(n, (c: ts.Node) => { if (!handedOver.includes(c)) visit(c, scope, scopeNode); });
       if (ts.isCallExpression(n) || ts.isNewExpression(n)) {
         const contract = ts.isVariableDeclaration(scopeNode) && unwrap(scopeNode.initializer) === n ? contractOf(n)?.id : null;
@@ -511,7 +512,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
   return { scopes, sites, impls, ifaceImpls, entries };
 }
 
-export type PythonCalls = Omit<Calls, "sites"> & { sites: (Site & { sql?: string })[] };
+export type PythonCalls = Omit<Calls, "sites" | "impls"> & { sites: (Site & { sql?: string })[] };
 
 export const withPythonCalls = (calls: Calls | null, py: PythonCalls): Calls => {
   const sites = py.sites.flatMap(({ sql, ...s }): Site[] => {
@@ -519,6 +520,6 @@ export const withPythonCalls = (calls: Calls | null, py: PythonCalls): Calls => 
     const q = sqlOf(sql);
     return q ? [{ ...s, ...q, text: q.keyword }] : [];
   });
-  if (!calls) return { ...py, sites };
+  if (!calls) return { ...py, impls: {}, sites };
   return { ...calls, scopes: { ...calls.scopes, ...py.scopes }, sites: [...calls.sites, ...sites], ifaceImpls: { ...calls.ifaceImpls, ...py.ifaceImpls }, entries: [...calls.entries, ...py.entries] };
 };

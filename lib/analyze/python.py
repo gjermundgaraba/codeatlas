@@ -84,7 +84,7 @@ def file_facts(f, tree):
         elif isinstance(n, ast.ImportFrom):
             base = import_base(f, n)
             names = [a.name for a in n.names]
-            targets = {resolve(f"{base}.{nm}") if f"{base}.{nm}" in modmap else resolve(base) for nm in names}
+            targets = {modmap[f"{base}.{nm}"] if f"{base}.{nm}" in modmap else resolve(base) for nm in names}
             targets.discard(None)
             spec = ("." * n.level) + (n.module or "")
             for t in sorted(targets):
@@ -256,8 +256,7 @@ for f, tree in trees.items():
             sites.append({"scope": owner, "file": f, "line": node.lineno, "end": node.end_lineno or node.lineno,
                           "text": ast.unparse(node).split("\n")[0][:80], **s, "cond": cond})
 
-        handed_over = [c for c in [*n.args, *n.keywords] if isinstance(getattr(c, "value", c), (ast.Name, ast.Attribute))
-                       or any(isinstance(x, ast.Lambda) for x in ast.walk(c))] if isinstance(n, ast.Call) else []
+        handed_over = [c for c in [*n.args, *n.keywords] if isinstance(c.value if isinstance(c, ast.keyword) else c, ast.Lambda)] if isinstance(n, ast.Call) else []
         for c in ast.iter_child_nodes(n):
             if c in handed_over:
                 continue
@@ -332,4 +331,4 @@ for s in sites:
         key = f"{s['file']}#{s['iface']}"
         s["ifaceKey"] = key
         iface_impls.setdefault(key, {})[s["member"]] = s.pop("candidates")
-print(json.dumps({"files": file_out, "calls": {"scopes": scopes, "sites": sites, "impls": {}, "ifaceImpls": iface_impls, "entries": entries}}))
+print(json.dumps({"files": file_out, "calls": {"scopes": scopes, "sites": sites, "ifaceImpls": iface_impls, "entries": entries}}))

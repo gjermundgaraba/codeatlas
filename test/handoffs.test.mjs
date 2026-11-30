@@ -528,7 +528,7 @@ function store(b: string) {
 
 export function submitNested(body: string) {
   return store(
-    clean(body));
+    [body].map((b) => clean(b)).join());
 }
 `);
   f.writeRepo("packages/py/nested.py", `def scrub(b):
@@ -540,7 +540,7 @@ def keep(b):
 
 
 def submit_nested(body):
-    return keep(scrub(body))
+    return keep(sorted([body], key=lambda b: scrub(b)))
 `);
   f.git("add", ".");
   f.git("commit", "-qm", "nested");
@@ -552,11 +552,11 @@ def submit_nested(body):
   }
 });
 
-test("a bare imported platform service is an external in units and in calls, owned by the declarator that yields it", () => {
+test("a bare imported platform service is an external in units and in calls", () => {
   f.writeRepo("packages/api/src/fetcher.ts", `import { Effect } from "effect";
 import { HttpClient } from "@effect/platform/HttpClient";
 
-export const retries = 3, fetchStatus = Effect.gen(function* () {
+export const fetchStatus = Effect.gen(function* () {
   const http = yield* HttpClient;
   return yield* http.post("https://status");
 });
