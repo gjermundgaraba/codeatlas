@@ -47,8 +47,10 @@ export interface Site {
   to?: string; ref?: boolean; service?: string; member?: string; system?: string; bind?: string; store?: boolean;
   handlers?: string[]; name?: string; iface?: string; ifaceKey?: string; param?: Param; decl?: string;
   from?: string; writes?: string[]; reads?: string[]; keyword?: string; ordered?: boolean;
-  rulesOut?: string[];
+  input?: Record<string, string>; when?: Guard[];
 }
+export interface Guard { field: string; values: string[]; is: boolean }
+export const contradicts = (when: Guard[], input: Record<string, string>) => when.some((g) => g.field in input && g.values.includes(input[g.field]) !== g.is);
 export interface Param { fn: string; i: number }
 export interface Bind { scope: string; file: string; line: number; args: (Record<string, string> | null)[] }
 export const paramTargets = (binds: Calls["binds"], p: Param, member: string) => (binds[p.fn] ?? []).flatMap((b) => b.args[p.i]?.[member] ?? []);
