@@ -1,9 +1,3 @@
-"""Candidate components: Leiden clusters on imports, co-change, and both, scored against the module layout.
-
-Agentic LLM recovery tends to mirror folders, so disagreements between clusters and modules are the
-findings worth explaining. Needs igraph, leidenalg and scikit-learn; run through:
-  uv run -q --with igraph --with leidenalg --with scikit-learn python -I cluster.py <facts_dir>
-"""
 import collections
 import json
 import math
