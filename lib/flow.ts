@@ -380,11 +380,13 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
       if (!route.at(-1)?.cond) route.forEach((p) => spine.add(p));
     });
   }
+  const ahead = (n: TraceNode) => [...n.kids.filter((k) => spine.has(k)).map((k) => k.via.site), ...n.stops.filter((s) => s.kind === "target").map((s) => s.site)];
   const choices = new Set<string>();
   const spineScopes = new Set([...spine].map((n) => n.scope));
   for (const seg of reachingHops) walkNodes(seg, (n) => {
     if (!spine.has(n)) return;
     if (n.cond && "site" in n.via) choices.add(`${nameOf(n.scope)}, ${condText(n.cond)} of ${n.via.site.file}`);
+    for (const s of ahead(n)) for (const g of s.unless ?? []) choices.add(`${nameOf(n.scope)}, when not ${g.test}, which returns early before \`${s.text}\` (line ${g.line}) of ${s.file}`);
     const others = [...callersInTrace.get(n.scope) ?? []].filter((c) => !spineScopes.has(c));
     if (n.parent && others.length) choices.add(`${nameOf(n.scope)}, reached from ${nameOf(n.parent.scope)}; the trace also reaches it from ${others.slice(0, 3).map(nameOf).join(", ")}`);
   });
@@ -468,7 +470,8 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     const onward = new Set<Site>(n.kids.filter((k) => chosen.has(k) || below(k)).map((k) => k.via.site));
     const ranked = n.keys.toSorted((a, b) => +!onward.has(a) - +!onward.has(b) || condRank(a.cond) - condRank(b.cond));
     const keyed = ranked.filter((s) => s.file === n.file).slice(0, 5).map((s): Span => [s.line, Math.min(s.end, s.line + 6)]);
-    const spans: Span[] = [...entrySpan, ...head, ...handedOver, ...keyed];
+    const passed = ahead(n).flatMap((s) => s.unless ?? []).map((g): Span => [g.line, Math.min(g.end, g.line + 3)]);
+    const spans: Span[] = [...entrySpan, ...head, ...handedOver, ...keyed, ...passed];
     const lines = merge(spans, 3);
     const expect: string[] = [];
     for (const s of [...(ent ? [{ line: ent.line, text: ent.label.split("(")[0].split(" ")[0] }] : []), ...ranked]) {

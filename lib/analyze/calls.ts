@@ -1,5 +1,5 @@
 import type ts from "typescript";
-import { FUNCTION_PARAMETER_MEMBER, callTargets, paramTargets, type Bind, type CallEntry, type Calls, type Cond, type Guard, type Param, type Scope, type At, type Site, type SiteBody } from "../facts.ts";
+import { FUNCTION_PARAMETER_MEMBER, callTargets, paramTargets, type Bind, type CallEntry, type Calls, type Cond, type EarlyExit, type Guard, type Param, type Scope, type At, type Site, type SiteBody } from "../facts.ts";
 import type { TsContext } from "./ts.ts";
 
 export type ServiceRef = { kind: "service"; id: string } | { kind: "external"; name: string; module: string };
@@ -245,11 +245,24 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     const d = ts2?.declarations?.find((x): x is ts.InterfaceDeclaration | ts.TypeAliasDeclaration => ts.isInterfaceDeclaration(x) || ts.isTypeAliasDeclaration(x));
     return d ? ifaceKey(d) : null;
   };
+  const memberValueDecl = (p: ts.ObjectLiteralElementLike) => {
+    const v = ts.isPropertyAssignment(p) ? unwrap(p.initializer) : undefined;
+    return ts.isShorthandPropertyAssignment(p) ? checker.getShorthandAssignmentValueSymbol(p)?.valueDeclaration : v && ts.isIdentifier(v) ? aliased(sym(v))?.valueDeclaration : undefined;
+  };
+  const serviceMemberValues = new Set<ts.Node>();
+  for (const [f, sf] of sources) if (!isTest(f)) {
+    const find = (n: ts.Node): void => {
+      if (ts.isObjectLiteralExpression(n) && n.properties.some((p) => ts.isShorthandPropertyAssignment(p) || ts.isPropertyAssignment(p) && ts.isIdentifier(unwrap(p.initializer))) && implOf(n)?.kind === "service")
+        for (const p of n.properties) { const d = memberValueDecl(p); if (d && ts.isVariableDeclaration(d)) serviceMemberValues.add(d); }
+      ts.forEachChild(n, find);
+    };
+    find(sf);
+  }
   for (const [f, sf] of sources) {
     if (isTest(f)) continue;
     const visit = (n: any, parent: string | null) => {
       let here = parent;
-      if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer && (!parent || containsFn(n.initializer))) {
+      if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer && (!parent || containsFn(n.initializer) || serviceMemberValues.has(n))) {
         const v = unwrap(n.initializer);
         const holdsFn = isFn(v) || (ts.isCallExpression(v) && !ts.isAwaitExpression(n.initializer) && fw.holdsFn.test(calleeText(v)));
         here = addScope(n, n.name.text, parent, parent && !holdsFn ? { inline: true } : {});
@@ -279,7 +292,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
         const owner = implOf(n.parent);
         const svc = owner?.kind === "service" ? owner.id : null;
         const v = unwrap(n.initializer);
-        if (svc) byMember(impls, svc, nameOf(n.name)!).push({ callee: ts.isCallExpression(v) ? unwrap(v.expression) : v });
+        if (svc) byMember(impls, svc, nameOf(n.name)!).push(ts.isIdentifier(v) ? { callee: v } : (here = addScope(n, nameOf(n.name)!, parent)));
       } else if (ts.isShorthandPropertyAssignment(n) && parent) {
         const owner = implOf(n.parent);
         const svc = owner?.kind === "service" ? owner.id : null;
@@ -510,12 +523,24 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     if (arm && (arm.parent as ts.ObjectLiteralExpression).properties.filter((p) => ts.isMethodDeclaration(p) || (ts.isPropertyAssignment(p) && isFn(unwrap(p.initializer)))).length > 1) return { kind: "case", test: nameOf(arm.name)!, line: lineOf(arm.getSourceFile(), arm.getStart()) };
     return undefined;
   };
+  const exitsBefore = (n: ts.Node): EarlyExit[] => {
+    const out: EarlyExit[] = [];
+    for (let c: ts.Node = n, p: any = n.parent; p && !isFn(p); c = p, p = p.parent) {
+      if (!ts.isBlock(p) && !ts.isSourceFile(p) && !ts.isCaseOrDefaultClause(p)) continue;
+      const sf = p.getSourceFile();
+      for (const st of p.statements.filter((st: ts.Statement) => st.end <= c.pos))
+        if (ts.isIfStatement(st) && !st.elseStatement && exits(st.thenStatement)) out.push({ test: st.expression.getText().replace(/\s+/g, " ").slice(0, 80), line: lineOf(sf, st.getStart(sf)), end: lineOf(sf, st.getEnd()) });
+    }
+    return out.sort((a, b) => a.line - b.line);
+  };
   for (const [f, sf] of sources) {
     if (isTest(f)) continue;
     const topLevel = topLevelOf(f);
     const add = (n: ts.Node, scope: string, scopeNode: ts.Node, s: SiteBody & Partial<Pick<At, "text">>) => {
       const line = lineOf(sf, n.getStart(sf));
       const site: Site = { scope, file: f, line, end: lineOf(sf, n.getEnd()), text: n.getText().split("\n")[0].trim().slice(0, 80), ...s, cond: condOf(n, scopeNode) };
+      const unless = exitsBefore(n);
+      if (unless.length) site.unless = unless;
       sites.push(site);
       const call = outer(n);
       if ((site.via === "call" || site.via === "service") && (ts.isCallExpression(call) || ts.isNewExpression(call)) && call.arguments?.includes(n as ts.Expression))
@@ -615,7 +640,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     return f && sf ? [{ kind: "main", label: `${name} (bin)`, file: f, line: 1, end: lineOf(sf, sf.getEnd()), unit: topLevelOf(f) }] : [];
   }));
   const entries = [...given, ...bins, ...called].filter((e, i, all) => all.findIndex((x) => x.file === e.file && x.line === e.line) === i);
-  for (const m of Object.values(impls)) for (const [k, v] of Object.entries(m)) m[k] = [...new Set(v.map((x) => (typeof x === "string" ? x : x.node ? scopeOfNode.get(x.node) : scopeTarget(ts.isPropertyAccessExpression(x.callee) ? x.callee.name : x.callee))).filter((x): x is string => !!x))];
+  for (const m of Object.values(impls)) for (const [k, v] of Object.entries(m)) m[k] = [...new Set(v.map((x) => (typeof x === "string" ? x : x.node ? scopeOfNode.get(x.node) : scopeTarget(x.callee))).filter((x): x is string => !!x))];
   for (const m of Object.values(ifaceImpls)) for (const k of Object.keys(m)) m[k] = [...new Set(m[k])];
   const contractName = (key: string) => scopes[key.slice(CONTRACT_DISPATCH_PREFIX.length)].name;
   for (const [key, members] of Object.entries(ifaceImpls)) if (key.startsWith(CONTRACT_DISPATCH_PREFIX))
