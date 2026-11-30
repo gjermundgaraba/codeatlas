@@ -39,7 +39,7 @@ export function generatedSpec(handC4: string[]) {
   }
   return [
     ...["component", "external"].filter((k) => !handKinds.has(k)).map((k) => (k === "external" ? "  element external {\n    style {\n      color muted\n    }\n  }" : `  element ${k}`)),
-    ...["generated", "unit", "entry", "wiring", "imports", ...ENTRY_KINDS].filter((t) => !handTags.has(t)).map((t) => `  tag ${t}`),
+    ...["generated", "runtime", "unit", "entry", "wiring", "imports", ...ENTRY_KINDS].filter((t) => !handTags.has(t)).map((t) => `  tag ${t}`),
   ];
 }
 

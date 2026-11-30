@@ -201,7 +201,7 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
   const at = (line: number) => position(parsed.draft, line);
 
   const short = (id: string | undefined) => (id ? declName(id) : null);
-  const target = (ep: Endpoint) => ep.file ?? (ep.external ? `external:${ep.external}` : `package:${ep.package}`);
+  const target = (ep: Endpoint) => ep.file ?? ep.id;
   const describe = (e: Edge) => {
     const to = short(e.to.node) ?? e.to.external ?? (e.to.package ? e.to.package + (e.to.export ? `#${e.to.export}` : "") : e.to.file);
     return `${short(e.from.node) ?? path.posix.basename(e.from.file!)} ${EDGES[e.kind]} ${to}`;

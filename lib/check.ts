@@ -218,15 +218,17 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const norm = (t: unknown) => String(t ?? "").replace(/[`*_]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
   const byText = new Map(claims.map((c) => [`${c.page}\n${norm(c.claim)}`, c]));
   const audits: Audit[] = [];
-  for (const f of yield* listFiles(atlas.content("audits"), ".jsonl")) {
-    for (const row of yield* readJSONL(f)) {
-      const page = row.page ?? String(row.id ?? "").split("#")[0];
-      const c = byKey.get(row.key) ?? (row.text ? byText.get(`${page}\n${norm(row.text)}`) : undefined) ?? (row.text ? undefined : byId.get(row.id));
-      if (!c && !row.fixed) { problems.push(`${path.basename(f)}: audit row ${row.id ?? row.key} matches no current claim (claim text changed? re-audit it)`); continue; }
-      if (!VERDICTS.includes(row.verdict)) { problems.push(`${path.basename(f)}: ${row.id}: verdict must be one of ${VERDICTS.join(", ")}`); continue; }
-      audits.push({ page: c?.page ?? page, claim: c?.id, verdict: row.verdict, note: row.note, by: row.by ?? path.basename(f, ".jsonl"), fixed: row.fixed });
-      if (row.verdict === "wrong" && !row.fixed) problems.push(`${c?.id ?? row.id}: audited wrong and not marked fixed: ${row.note ?? ""}`);
-    }
+  const rows = (yield* Effect.forEach(yield* listFiles(atlas.content("audits"), ".jsonl"), (f) => Effect.map(readJSONL(f), (rs) => rs.map((row) => ({ f, row }))))).flat();
+  const superseded = new Set(rows.map(({ row }) => row.supersedes).filter(Boolean));
+  for (const { f, row } of rows) {
+    const ref = row.key ?? row.id;
+    if (superseded.has(ref)) continue;
+    const page = row.page ?? String(row.id ?? "").split("#")[0];
+    const c = byKey.get(row.key) ?? (row.text ? byText.get(`${page}\n${norm(row.text)}`) : undefined) ?? (row.text ? undefined : byId.get(row.id));
+    if (!c && !row.fixed) { problems.push(`${path.basename(f)}: audit row ${row.id ?? ref} matches no current claim; re-audit the claim with a row for its current text and "supersedes": "${ref}", or mark this row fixed`); continue; }
+    if (!VERDICTS.includes(row.verdict)) { problems.push(`${path.basename(f)}: ${row.id}: verdict must be one of ${VERDICTS.join(", ")}`); continue; }
+    audits.push({ page: c?.page ?? page, claim: c?.id, verdict: row.verdict, note: row.note, by: row.by ?? path.basename(f, ".jsonl"), fixed: row.fixed });
+    if (row.verdict === "wrong" && !row.fixed) problems.push(`${c?.id ?? row.id}: audited wrong and not marked fixed: ${row.note ?? ""}`);
   }
 
   yield* writeJSONL(atlas.build("claims.jsonl"), claims.map((c) => ({ head, ...c })));

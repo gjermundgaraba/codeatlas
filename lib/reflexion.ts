@@ -111,6 +111,7 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     const bad = [
       !mapped(d.from) && (bound.has(d.from) ? `${d.from} is bound, and the code shows dependencies into a bound element, never out of it` : `${d.from} is neither mapped to code nor bound`),
       !checkable(d.to) && `${d.to} is neither mapped to code nor bound in reflexion.bind or model.externals`,
+      r.tags?.includes("runtime") && "it is tagged #runtime: it runs outside imports, such as over HTTP or a queue, so the code's dependencies can't show it",
     ].filter(Boolean);
     if (bad.length) unchecked.push({ ...d, from, to, reason: bad.join("; ") });
     else declared.push(d);
@@ -182,11 +183,11 @@ export const describeReflexion = (r: Reflexion) => REFLEXION_LEVELS.flatMap((l) 
 
 export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { level?: ReflexionLevelId; cls?: ReflexionClass; evidence?: number } = {}) {
   const L: string[] = [];
-  L.push(`reflexion @ ${r.head.slice(0, 8)}: ${r.declared} declared relations checked against the code, ${r.unchecked.length} not checkable; weak edges ${r.weakRule === "allow" ? "count as present, weak divergences do not warn" : "warn"}`);
+  L.push(`reflexion @ ${r.head.slice(0, 8)}: ${r.declared} declared relations checked against the code, ${r.unchecked.length} not checkable; weak edges ${r.weakRule === "allow" ? "count as present, weak divergences do not warn" : "warn"}${cls ? "" : "; --class convergence lists the convergences"}`);
   for (const l of level ? [level] : REFLEXION_LEVELS.filter((x) => r.levels[x].length)) {
     const c = r.counts[l];
     L.push(`\n${l} level: ${c.convergence} convergences, ${c.divergence} divergences (${c.weakDivergence} weak), ${c.absence} absences`);
-    for (const row of r.levels[l].filter((x) => !cls || x.class === cls)) {
+    for (const row of r.levels[l].filter((x) => (cls ? x.class === cls : x.class !== "convergence"))) {
       const kinds = Object.entries(row.byKind).map(([k, n]) => `${EDGES[k as EdgeKind]} ×${n}`).join(", ");
       const why = row.declared.length ? `declared '${row.declared[0].title}'` : row.via.length ? `allowed by ${row.via[0].from} -> ${row.via[0].to}` : "not declared";
       L.push(`  ${row.class.padEnd(11)} ${row.from} -> ${row.to}  [${why}]${row.total ? `  ${kinds}${row.weak ? "  WEAK" : ""}` : ""}`);

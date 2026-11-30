@@ -122,6 +122,12 @@ test("a declared relation from an element nested in a component is checked as th
       evidence '⟦packages/api/src/server.ts#L5⟧'
     }
   }
+  system.store -> system.api 'calls back over HTTP' {
+    #runtime
+    metadata {
+      evidence '⟦packages/api/src/server.ts#L3⟧'
+    }
+  }
   system.api.src.handler -> system.api.cache 'caches orders' {
     metadata {
       evidence '⟦packages/api/src/server.ts#L5⟧'
@@ -130,10 +136,11 @@ test("a declared relation from an element nested in a component is checked as th
 }
 `);
   const r = JSON.parse(f.atlas("reflexion", "--json").out);
-  assert.deepEqual(r.unchecked.map((u) => `${u.from} -> ${u.to}`).sort(), ["payments -> system.api", "system.api.src.handler -> system.api.cache"], "a store nested in a container is not the container, and code never depends out of a bound element");
+  assert.deepEqual(r.unchecked.map((u) => `${u.from} -> ${u.to}`).sort(), ["payments -> system.api", "system.api.src.handler -> system.api.cache", "system.store -> system.api"], "a store nested in a container is not the container, code never depends out of a bound element, and imports can't show a #runtime relation");
   const row = r.levels.container.find((x) => x.from === "system.api" && x.to === "system.store");
   assert.equal(row.class, "convergence");
   assert.deepEqual(row.byKind, { ref: 1 });
+  assert.doesNotMatch(f.atlas("reflexion").out, /^\s+convergence /m, "the text lists convergences only when asked");
   fs.rmSync(path.join(f.dir, "content/model/intent.c4"));
   f.write("atlas.json", original);
 });
@@ -149,6 +156,11 @@ test("a claim audited wrong or partial, then rewritten and marked fixed, passes 
 
   f.write("content/pages/overview.md", "# Overview\n\nThe API passes each order to `saveOrder`, which keeps it in an in-memory array. ⟦packages/api/src/server.ts#L3-L6⟧\n");
   assert.match(f.atlas("check").out, /matches no current claim/, "an unfixed row for a changed claim still needs a re-audit");
+  const reaudit = { id: claim.id, supersedes: row.key, text: "The API passes each order to `saveOrder`, which keeps it in an in-memory array.", verdict: "confirmed" };
+  f.write("content/audits/v1.jsonl", [row, reaudit].map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const reaudited = f.atlas("check");
+  assert.equal(reaudited.code, 0, reaudited.out);
+  assert.match(reaudited.out, /audits: 1 audited \(1 confirmed\)/, "a re-audit replaces the stale row it supersedes");
   for (const verdict of ["wrong", "partial"]) {
     f.write("content/audits/v1.jsonl", JSON.stringify({ ...row, verdict, fixed: true }) + "\n");
     const fixed = f.atlas("check");
@@ -776,9 +788,9 @@ export class Greeter extends Context.Service<Greeter, { readonly hi: () => strin
 }
 `);
   assert.doesNotMatch(f.atlas("reflexion", "--level", "container").out, /system\.store -> system\.api/, "code that names a service declared beside it does not depend on the provider's container");
-  const rx = f.atlas("reflexion", "--level", "unit");
-  assert.match(rx.out, /convergence system\.api\.src\.greeter -> greetings  \[declared 'waves'\]/);
-  assert.match(rx.out, /convergence system\.api\.src\.ledger -> system\.store\.src\.clock  \[declared 'stamps entries'\]/);
+  const rx = f.atlas("reflexion", "--level", "unit"), held = f.atlas("reflexion", "--level", "unit", "--class", "convergence");
+  assert.match(held.out, /convergence system\.api\.src\.greeter -> greetings  \[declared 'waves'\]/);
+  assert.match(held.out, /convergence system\.api\.src\.ledger -> system\.store\.src\.clock  \[declared 'stamps entries'\]/);
   assert.match(rx.out, /absence     system\.api\.src\.greeter -> system\.store\.src\.clock  \[declared 'greets on time'\]/, "a unit's declaration is not met by its folder siblings' code");
   fs.rmSync(path.join(f.dir, "content/model/clock.c4"));
   f.write("atlas.json", original);
@@ -1066,7 +1078,7 @@ test("rule sides: package globs select imports, not Effect services, a rule must
   assert.match(testSupport.out, /try: HOLDS  \(\d+ edges examined, \d+ from test files skipped/, testSupport.out);
   assert.equal(f.atlas("query", "why", "api.src", "store.src").out, f.atlas("query", "why", "component:api.src", "component:store.src").out);
   const named = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:effect/Schema#Struct");
-  assert.match(named.out, /violation: packages\/api\/src\/ids\.ts -> package:effect\/Schema/, named.out);
+  assert.match(named.out, /violation: packages\/api\/src\/ids\.ts -> package:effect\/Schema#Struct$/m, named.out);
   assert.doesNotMatch(named.out, /schema\.ts/, named.out);
   const testsOnly = f.atlas("rules", "--try", "forbid: path:**/*.test.ts -> path:packages/store/**");
   assert.match(testsOnly.out, /error: [^\n]*examines no edge once its ! exclusions, tests: and edges: apply/);

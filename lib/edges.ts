@@ -68,7 +68,7 @@ export function packageEdges(files: Files, graph: Pick<Graph, "decls" | "package
         const k = `${i.spec}#${name ?? ""}`;
         const e = byName.get(k);
         if (e) { if (kind === "package") e.kind = kind; }
-        else byName.set(k, { from: { id: f, file: f }, to: { id: `package:${k}`, package: i.spec, ...(name && { export: name }) }, kind, file: f, line: i.line ?? 1 });
+        else byName.set(k, { from: { id: f, file: f }, to: { id: `package:${i.spec}${name ? `#${name}` : ""}`, package: i.spec, ...(name && { export: name }) }, kind, file: f, line: i.line ?? 1 });
       }
     }
     edges.push(...byName.values());

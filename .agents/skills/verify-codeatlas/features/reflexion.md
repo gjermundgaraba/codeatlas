@@ -26,7 +26,7 @@ Preconditions:
 
 - **Text.** Run `$A reflexion`. The container level reads `0 convergences, 1 divergences (0 weak), 0 absences` with `divergence  system.api -> system.store  [not declared]  uses ×1` and evidence at `packages/api/src/server.ts:5` (the import on `:1` is carried by that reference); the component level shows `system.api.src -> system.store.src` the same way.
 - **Filter.** Run `$A reflexion --level component --class divergence --evidence 1`. After the header, only the component level prints, with its one evidence line.
-- **Converge.** Write `content/model/intent.c4` as below. `$A reflexion` reads `1 convergences, 0 divergences` at both levels, with `[declared 'saves orders']` and `[allowed by system.api -> system.store]`, and `$A check` prints no `reflexion:` line. Delete the file.
+- **Converge.** Write `content/model/intent.c4` as below. `$A reflexion` lists no rows, and `$A reflexion --class convergence` reads `1 convergences, 0 divergences` at both levels, with `[declared 'saves orders']` and `[allowed by system.api -> system.store]`, and `$A check` prints no `reflexion:` line. Delete the file.
 
   ```c4
   model {
@@ -39,6 +39,7 @@ Preconditions:
   ```
 
 - **Bound source.** Set `"reflexion": {"bind": [{"element": "payments", "imports": ["^stripe$"]}]}` in `atlas.json`, and write `content/model/intent.c4` with `payments = external 'Payments'` and `payments -> system.api 'confirms payments'`, each citing `⟦packages/api/src/server.ts#L5⟧`. `$A reflexion` reports no absence and lists `payments -> system.api 'confirms payments': payments is bound, and the code shows dependencies into a bound element, never out of it` under `not checkable:`. Delete the file and the setting.
+- **Runtime.** Declare `system.store -> system.api 'calls back over HTTP'` with `#runtime` and evidence `⟦packages/api/src/server.ts#L3⟧`. `$A reflexion` lists it under `not checkable:` as tagged #runtime, and no absence. Delete it.
 - **Unit level.** Set `"componentsFrom": "units"` under `model` in `atlas.json`, then commit two Effect services to `$REPO` in `packages/store/src` and one in `packages/api/src` that yields one of them, and run `$A analyze` in a new disposable atlas (the recipe commits). `facts/unit-map.json` maps each service's declarations to `<container>.<area>.<unit>`. Declare `system.api.src.<user> -> system.store.src.<used>` and `system.api.src.<other> -> system.store.src.<used>` for a third api service that yields nothing; `$A reflexion --level unit` shows the first as a convergence and the second as an absence.
 - **JSON.** Run `$A reflexion --json`. It parses, `levels.container` has one row with `"class":"divergence"`, and `unchecked` is `[]`.
 - **Page.** `$A build`, then open `reflexion.html`. It has images named `Reflexion arrows between containers` and `… components`, each with a `path.rx-arrow.divergence`, and the row `#rx-container-0` reads `api → store`. Click a point on the container arrow; the row gets class `sel` and its details open. Fill the `Filter rows` searchbox with `zzz`; the row hides, and with `store` it shows again.
