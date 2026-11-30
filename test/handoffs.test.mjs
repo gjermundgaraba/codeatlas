@@ -782,13 +782,19 @@ def submit_nested(body):
   }
 });
 
-test("a bare imported platform service is an external in units and in calls", () => {
+test("a bare imported platform service is an external in units and in calls, and atlas flow names a call through it by the route of the request it sends", () => {
   f.writeRepo("packages/api/src/fetcher.ts", `import { Effect } from "effect";
 import { HttpClient } from "@effect/platform/HttpClient";
+import * as HttpClientRequest from "@effect/platform/HttpClientRequest";
 
 export const fetchStatus = Effect.gen(function* () {
   const http = yield* HttpClient;
-  return yield* http.post("https://status");
+  const send = (id: string) => {
+    const request = HttpClientRequest.post(\`/status/\${id}\`).pipe(HttpClientRequest.acceptJson);
+    return http.execute(request);
+  };
+  yield* send("a");
+  return yield* http.get("https://status");
 });
 `);
   f.git("add", ".");
@@ -798,7 +804,9 @@ export const fetchStatus = Effect.gen(function* () {
   assert.deepEqual(http?.requiredBy, ["packages/api/src/fetcher.ts#fetchStatus"]);
   const r = f.atlas("flow", "fetchStatus", "--json");
   assert.equal(r.code, 0, r.out);
-  assert.ok(JSON.parse(r.out).steps[0].flow.stops.some((s) => s.startsWith("external: HttpClient `http.post`")), r.out);
+  const [root, send] = JSON.parse(r.out).steps;
+  assert.ok(root.flow.stops.some((s) => s.startsWith("external: HttpClient GET https://status `http.get`")), r.out);
+  assert.deepEqual([send?.from, send?.to], ["fetchStatus", "POST /status/*"], r.out);
 });
 
 test("atlas flow --to crosses a queue from the last write into it, with the boundary on that step, and keeps the outside call made before the target", () => {

@@ -29,8 +29,9 @@ const CONTRACT_DISPATCH_PREFIX = "contract:";
 const RUNTIME = /^(node:|react$|react-dom|@types\/|tslib$)/;
 const STORE = /sql|\bdb\b|database|redis|\bkv\b|mongo|prisma|drizzle|knex|kysely|postgres|\bpg\b|mysql|sqlite|dynamo|firestore|storage|cache/i;
 const CLIENT_TYPE = /(Client|Adapter|Harness|Runtime|Api|API|Sdk|SDK|Connection|Pool|Session|Conversation|Bus|Queue|Broker|Bot|Server|Socket|Transport|Store|Database|Db|Cache|Octokit|Agent)$/;
-const IN_PROCESS_METHOD = /^(map|filter|join|find|findIndex|forEach|reduce|some|every|includes|slice|splice|push|pop|shift|concat|sort|flat|flatMap|keys|values|entries|toString|trim|split|replace|startsWith|endsWith|indexOf|at|get|has|set|then|catch|finally|pipe|\$?(withT|t)ransaction)$/;
+const IN_PROCESS_METHOD = /^(map|filter|join|find|findIndex|forEach|reduce|some|every|includes|slice|splice|push|pop|shift|concat|sort|flat|flatMap|keys|values|entries|toString|trim|split|replace|startsWith|endsWith|indexOf|at|then|catch|finally|pipe|\$?(withT|t)ransaction)$/;
 const HANDLER = /^(catch\w*|onError|retry\w*)$/;
+const HTTP_VERB = /^(get|post|put|patch|delete|del|head|options)$/i;
 const SUBSET_TYPE = /^(Pick|Omit|Partial|Required|Readonly)$/;
 
 const isStoreName = (s: string) => STORE.test(s);
@@ -54,7 +55,7 @@ type PackageJson = { name?: string; bin?: string | Record<string, string> };
 export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], { isTest, entryCalls = [], packages }: { isTest: (f: string) => boolean | undefined; entryCalls?: EntryCalls | undefined; packages: readonly [string, PackageJson][] }): Calls {
   const { ts, checker, sources, decls, declOfNode, symbolTarget, lineOf, rel, sym, aliased, importOf, text, calleeText, isFn, unwrap, outer, returnedBy, stringOf } = ctx;
   const runtime = (spec: string) => RUNTIME.test(spec) || fw.runtime.test(spec);
-  const outside = (b: { client: string; key: string }, text: string): SiteBody & Pick<At, "text"> => ({ via: "external", system: b.client, bind: b.key, store: isStoreName(b.client) || undefined, text });
+  const outside = (b: { client: string; key: string }, text: string, route: string | undefined): SiteBody & Pick<At, "text"> => ({ via: "external", system: b.client, bind: b.key, store: isStoreName(b.client) || undefined, route, text });
   const containsFn = (n: any, d = 0): boolean => {
     n = unwrap(n);
     if (!n || d > 6) return false;
@@ -457,6 +458,27 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     return scopeOfDecl(t?.valueDeclaration ?? t?.declarations?.[0]);
   };
 
+  const routeOf = (verb: string, url: ts.Node | undefined) => {
+    const p = url && stringOf(url, "*");
+    return p && /^(\*?\/|\w+:\/\/)/.test(p) ? `${verb === "del" ? "DELETE" : verb.toUpperCase()} ${p}` : undefined;
+  };
+  const builtRoute = (e: ts.Node | undefined): string | undefined => {
+    e = unwrap(e);
+    if (!e) return undefined;
+    if (ts.isIdentifier(e)) { const d = aliased(sym(e))?.valueDeclaration; return d && ts.isVariableDeclaration(d) ? builtRoute(d.initializer) : undefined; }
+    if (ts.isPropertyAccessExpression(e)) return builtRoute(e.expression);
+    if (!ts.isCallExpression(e)) return undefined;
+    const callee = unwrap(e.expression);
+    return (ts.isPropertyAccessExpression(callee) && HTTP_VERB.test(callee.name.text) ? routeOf(callee.name.text, e.arguments[0]) : undefined) ?? builtRoute(callee);
+  };
+  const sentRoute = (call: ts.CallExpression | ts.NewExpression) => [call, ...(call.arguments ?? [])].map((x) => builtRoute(x)).find(Boolean);
+  const fetchRoute = (call: ts.CallExpression | ts.NewExpression) => {
+    const init = unwrap(call.arguments?.[1]);
+    const method = init && ts.isObjectLiteralExpression(init) ? init.properties.find((p): p is ts.PropertyAssignment | ts.ShorthandPropertyAssignment => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) && nameOf(p.name) === "method") : undefined;
+    const verb = !method ? "GET" : stringOf(ts.isPropertyAssignment(method) ? method.initializer : method.name, "");
+    return verb ? routeOf(verb, call.arguments?.[0]) : undefined;
+  };
+
   const sites: Site[] = [], called: CallEntry[] = [], binds: Calls["binds"] = {}, inputs = new Map<Site & { via: "call" | "service" }, Record<string, string>>(), definitions = new Set<string>();
   const exits = (st: ts.Statement): boolean => ts.isReturnStatement(st) || ts.isThrowStatement(st) || (ts.isBlock(st) && !!st.statements.length && exits(st.statements.at(-1)!));
   const condOf = (n: ts.Node, scopeNode: ts.Node): Cond | undefined => {
@@ -524,7 +546,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
           const pm = t ? null : paramMember(callee, FUNCTION_PARAMETER_MEMBER);
           if (t) add(callee, owner, scopeNode, { via: "call", to: t, text: callee.text });
           else if (pm) add(callee, owner, scopeNode, { via: "dynamic", ...pm, text: callee.text });
-          else if (callee.text === "fetch" && !sym(callee)?.declarations?.length) add(n, owner, scopeNode, { via: "external", system: "fetch (HTTP)", text: "fetch(" });
+          else if (callee.text === "fetch" && !sym(callee)?.declarations?.length) add(n, owner, scopeNode, { via: "external", system: "fetch (HTTP)", route: fetchRoute(n), text: "fetch(" });
         } else if (ts.isPropertyAccessExpression(callee)) {
           const t = scopeTarget(callee.name);
           const iface = t ? null : interfaceOf(callee.name);
@@ -549,7 +571,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
             const handlers = (n.arguments ?? []).flatMap((a: ts.Node) => { const x = rootOf(a); const id = x && ts.isIdentifier(x) ? scopeTarget(x) : null; return id && scopes[id]?.fn ? [id] : []; });
             add(callee, owner, scopeNode, handlers.length
               ? { via: "register", system: b.client, bind: b.key, handlers, member: callee.name.text, text: chain }
-              : outside(b, chain));
+              : outside(b, chain, sentRoute(n)));
           }
         }
       } else if (ts.isObjectLiteralExpression(n) && defined.has(n)) {
@@ -562,7 +584,10 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
       } else if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && !(ts.isCallExpression(n.parent) && unwrap(n.parent.expression) === n)) {
         const b = bindingOf(n.expression);
         if (b?.kind === "service") add(n, owner, scopeNode, { via: "service", service: b.service, member: n.name.text, text: n.getText() });
-        else if (b?.kind === "client" && !IN_PROCESS_METHOD.test(n.name.text) && (ts.isCallExpression(n.parent) && n.parent.arguments.includes(n)) && checker.getTypeAtLocation(n).getCallSignatures().length) add(n, owner, scopeNode, outside(b, n.getText()));
+        else if (b?.kind === "client" && !IN_PROCESS_METHOD.test(n.name.text) && ts.isCallExpression(n.parent) && n.parent.arguments.includes(n)) {
+          const route = sentRoute(n.parent);
+          if (route || checker.getTypeAtLocation(n).getCallSignatures().length) add(n, owner, scopeNode, outside(b, n.getText(), route));
+        }
       } else if (ts.isIdentifier(n) && n.parent && !(ts.isCallExpression(n.parent) && n.parent.expression === n) && !(ts.isNewExpression(n.parent) && n.parent.expression === n) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) && !("name" in n.parent && n.parent.name === n) && !ts.isPropertyAssignment(n.parent)) {
         const t = scopeTarget(n);
         if (t && t !== owner) add(n, owner, scopeNode, { via: "call", to: t, ref: true, text: n.text });
