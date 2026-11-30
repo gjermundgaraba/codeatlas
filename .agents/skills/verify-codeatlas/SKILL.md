@@ -23,6 +23,10 @@ Run it before the first drive and after any drive that fails unexpectedly; each 
 
 Run `npm test` for every change. It passing is necessary, not proof: it shows the handoffs and `check` cases it covers still hold, not that the change does what was asked.
 
+## Feature map
+
+[`features/README.md`](features/README.md) indexes the author-facing features, each with the recipe that drives it on the disposable atlas below. Drive every feature file a change touches, each of its entry points.
+
 ## A disposable atlas
 
 `test/fixture.mjs` builds a small TypeScript monorepo with git history and an initialized atlas for it in a fresh temp directory. Use it for CLI and site changes:
