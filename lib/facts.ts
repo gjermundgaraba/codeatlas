@@ -42,13 +42,21 @@ export interface Units { framework: string; services: Service[]; layers: Layer[]
 export interface Cond { kind: string; test?: string; line: number }
 export interface Scope { id: string; file: string; name: string; start: number; end: number; parent?: string; fn?: true; inline?: boolean }
 export const FUNCTION_PARAMETER_MEMBER = "()";
-export interface Site {
-  scope: string; file: string; line: number; end: number; text: string; via: string; cond?: Cond;
-  to?: string; ref?: boolean; service?: string; member?: string; system?: string; bind?: string; store?: boolean;
-  handlers?: string[]; name?: string; iface?: string; ifaceKey?: string; param?: Param; decl?: string;
-  from?: string; writes?: string[]; reads?: string[]; keyword?: string; ordered?: boolean;
-  input?: Record<string, string>; when?: Guard[];
-}
+export interface At { scope: string; file: string; line: number; end: number; text: string; cond?: Cond }
+export type Dispatch = { kind: "param"; param: Param } | { kind: "iface"; key: string };
+type SiteOf = {
+  call: { to: string; ref?: true; input?: Record<string, string> };
+  service: { service: string; member: string; input?: Record<string, string> };
+  dynamic: { iface: string; member: string; decl: string; dispatch: Dispatch };
+  external: { system: string; bind?: string; store?: true };
+  register: { system: string; bind: string; member: string; handlers: string[] };
+  define: { system: string; handlers: string[]; name?: string };
+  next: { to: string; system: string; when?: Guard[] };
+  sql: { system: string; writes: string[]; reads: string[]; from?: string; keyword: string; ordered: boolean };
+};
+export type SiteBody = { [V in keyof SiteOf]: { via: V } & SiteOf[V] }[keyof SiteOf];
+export type Site = At & SiteBody;
+export type SiteVia<V extends Site["via"]> = Extract<Site, { via: V }>;
 export interface Guard { field: string; values: string[]; is: boolean }
 export const contradicts = (when: Guard[], input: Record<string, string>) => when.some((g) => g.field in input && g.values.includes(input[g.field]) !== g.is);
 export interface Param { fn: string; i: number }
@@ -62,7 +70,7 @@ const bound = (binds: Calls["binds"], p: Param, member: string, seen: Set<string
   });
 export const paramTargets = (binds: Calls["binds"], p: Param, member: string) => bound(binds, p, member, new Set());
 export const boundTargets = (binds: Calls["binds"], v: string | Param) => typeof v === "string" ? [v] : paramTargets(binds, v, FUNCTION_PARAMETER_MEMBER);
-export const callTargets = (impls: Calls["impls"], s: Site): string[] => (s.via === "call" ? [s.to!] : s.via === "service" ? impls[s.service!]?.[s.member!] ?? [] : []);
+export const callTargets = (impls: Calls["impls"], s: Site): string[] => (s.via === "call" ? [s.to] : s.via === "service" ? impls[s.service]?.[s.member] ?? [] : []);
 export const scopeChain = (scopes: Calls["scopes"], id: string) => { const out: string[] = []; for (let p = scopes[id]; p; p = scopes[p.parent!]) out.push(p.id); return out; };
 export function findScopes(calls: Calls, q: string) {
   if (calls.scopes[q]) return [q];
@@ -71,7 +79,7 @@ export function findScopes(calls: Calls, q: string) {
   if (!xs.length) xs = all.filter((s) => s.name.split(".").pop() === q);
   if (!xs.length) xs = all.filter((s) => !s.parent && (s.file === q || s.file.endsWith("/" + q)));
   if (xs.length) return xs.map((s) => s.id);
-  const defined = calls.sites.filter((s) => s.via === "define" && s.name === q).flatMap((s) => s.handlers!);
+  const defined = calls.sites.filter((s) => s.via === "define").filter((s) => s.name === q).flatMap((s) => s.handlers);
   if (defined.length) return defined;
   const [service, ...member] = q.split(".");
   return Object.entries(calls.impls).filter(([id]) => id.split("#")[1] === service).flatMap(([, members]) => members[member.join(".")] ?? []);
