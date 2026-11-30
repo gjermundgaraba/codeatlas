@@ -50,9 +50,13 @@ test("a diagram edge without evidence, or to a missing node, fails check", () =>
   fs.rmSync(path.join(f.dir, "content/views/order.json"));
 });
 
-test("a view: embed must name an existing view", () => {
-  f.write("content/pages/orders.md", "# Orders\n\nThe API hands each order to the store. ⟦packages/api/src/server.ts#L3-L6⟧\n\n![Flow](view:nope)\n");
-  assert.match(f.atlas("check", "--no-model").out, /orders:5: view:nope has no content\/views\/nope\.json or \.html/);
+test("an embed must name an existing view, chart, eval or agent file", () => {
+  f.write("content/pages/orders.md", "# Orders\n\nThe API hands each order to the store. ⟦packages/api/src/server.ts#L3-L6⟧\n\n![Flow](view:nope)\n![Chart](chart:hotspotz)\n![Eval](eval:nope)\n![Draft](agentfile:NOPE.md)\n");
+  const out = f.atlas("check", "--no-model").out;
+  assert.match(out, /orders:5: view:nope has no content\/views\/nope\.json or \.html/);
+  assert.match(out, /orders:6: chart:hotspotz is not a chart/);
+  assert.match(out, /orders:7: eval:nope has no content\/evals\/nope\.json/);
+  assert.match(out, /orders:8: agentfile:NOPE\.md has no content\/agent-files\/NOPE\.md/);
 });
 
 test("pages draw diagrams and model views inline instead of linking them", () => {

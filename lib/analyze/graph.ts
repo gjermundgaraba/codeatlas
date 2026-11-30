@@ -10,6 +10,7 @@ import { analyzeGo } from "./go.ts";
 import { cycles, layerOrder, lift, pageRank } from "../digraph.ts";
 import { importGraph } from "../edges.ts";
 
+export const IMPORT_LANGS = ["typescript", "javascript", "python", "go"];
 
 const LANG: [RegExp, string][] = [
   [/\.(ts|tsx|mts|cts)$/, "typescript"], [/\.(js|jsx|mjs|cjs)$/, "javascript"], [/\.py$/, "python"], [/\.go$/, "go"],
@@ -191,7 +192,7 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
     deploy: inScope.filter((f) => DEPLOY_FILES.test(f)),
     docs: inScope.filter((f) => /\.(md|mdx|rst|adoc)$/i.test(f) && !/(^|\/)(CHANGELOG|LICENSE)/i.test(f) && f.split("/").length <= 3).slice(0, 80),
     entryCandidates: nodes.filter((f) => ENTRY_NAMES.test(f)).slice(0, 60),
-    unimported: nodes.filter((f) => !files[f].inbound && (files[f].lang === "typescript" || files[f].lang === "javascript" || files[f].lang === "python" || files[f].lang === "go")).sort((a, b) => files[b].loc - files[a].loc).slice(0, 40),
+    unimported: nodes.filter((f) => !files[f].inbound && IMPORT_LANGS.includes(files[f].lang)).sort((a, b) => files[b].loc - files[a].loc).slice(0, 40),
     moduleCycles: cycles(moduleGraph),
     fileCycles: cycles(runtime).length,
   };

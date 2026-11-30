@@ -7,7 +7,7 @@ import { gitSignals } from "./analyze/git-signals.ts";
 import { componentKey, containerId, fileOwners } from "./analyze/model.ts";
 import { cycles, layerOrder, lift } from "./digraph.ts";
 import { EDGES, depEdges, follows, importGraph } from "./edges.ts";
-import { ruleFacts, runRules, type EvidenceRow } from "./rules.ts";
+import { parseRules, ruleFacts, runRules, type EvidenceRow } from "./rules.ts";
 import type { FileEdge } from "./facts.ts";
 import { reflexion } from "./reflexion.ts";
 
@@ -131,7 +131,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const rulesFile = atlas.content("rules.md");
   if (yield* exists(rulesFile)) {
     const text = yield* readText(rulesFile);
-    const keys = (S: Snapshot) => new Map(runRules(S.rules, S.rev, text).rules.flatMap((r) => r.violations.map((v) => [`${r.id}\t${v.cycle ? v.cycle.join(" -> ") : `${v.from} -> ${v.to}`}`, { rule: r.id, statement: r.statement, ...v }])));
+    const keys = (S: Snapshot) => new Map(runRules(S.rules, S.rev, parseRules(text)).rules.flatMap((r) => r.violations.map((v) => [`${r.id}\t${v.cycle ? v.cycle.join(" -> ") : `${v.from} -> ${v.to}`}`, { rule: r.id, statement: r.statement, ...v }])));
     const kb = keys(B);
     rulesBroken = [...keys(H)].filter(([k]) => !kb.has(k)).map(([, v]) => ({ rule: v.rule, statement: v.statement, what: v.cycle ? `cycle ${v.cycle.join(" -> ")}` : `${v.from} -> ${v.to}`, evidence: v.evidence.slice(0, 3) }));
   }

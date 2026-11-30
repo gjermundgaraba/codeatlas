@@ -8,7 +8,7 @@ import { askQuestion, buildIndex, cliLine, exploreHref, levels, packFacts, parse
 import { AnswerView, citeSpan, type Cite } from "./answer-view.ts";
 
 type Register = (file: string, start: number, end: number) => [string, { gh: string; hl?: number }];
-export function exploreSite(atlas: Atlas, facts: Required<IndexFacts>, head: string) {
+export function exploreSite(atlas: Atlas, facts: IndexFacts, head: string) {
   const ix = buildIndex(facts);
   const css = (up: string) => `<link rel="stylesheet" href="${up}assets/explore.css">`;
 

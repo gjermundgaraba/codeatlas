@@ -3,13 +3,11 @@ import * as Effect from "effect/Effect";
 import { exists, listFiles, readEntries, readJSON, readText, writeJSON, writeText, type Atlas } from "../io.ts";
 import { type AtlasConfig, type ComponentRule, type Container } from "../util.ts";
 import type { FileEdge, Files, Modules } from "../facts.ts";
-import { generatedSpec, unitsModel } from "./units-model.ts";
+import { generatedSpec, ident, q, unitsModel } from "./units-model.ts";
 
 type ModelConfig = NonNullable<AtlasConfig["model"]>;
 interface Comp { id: string; container: string; members: string[]; loc: number; rule: ComponentRule | undefined; module: string | null }
 const PAGE_WIDTH_VIEW = { nodes: 5, edgesPerNode: 1.5 };
-const q = (s: unknown) => String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-export const ident = (s: string) => (s.replace(/[^A-Za-z0-9]+(.)?/g, (_: string, c: string | undefined) => (c ? c.toUpperCase() : "")).replace(/^[^A-Za-z]+/, "") || "x").replace(/^./, (c: string) => c.toLowerCase());
 
 export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   const files: Files = yield* readJSON(atlas.facts("files.json"));
@@ -58,7 +56,7 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
     for (const n of e.names) if (n !== "*" && n !== "default") p.names[n] = (p.names[n] ?? 0) + 1;
   }
   const units = cfg.componentsFrom === "units"
-    ? unitsModel(atlas.config, { units: yield* readJSON(atlas.facts("units.json"), null), entries: yield* readEntries(atlas), graph: yield* readJSON(atlas.facts("graph.json")), owner, comp, files, q, ident })
+    ? unitsModel(atlas.config, { units: yield* readJSON(atlas.facts("units.json"), null), entries: yield* readEntries(atlas), graph: yield* readJSON(atlas.facts("graph.json")), owner, comp, files })
     : null;
   const unitsOn = units?.children ? units : null;
   const L = [

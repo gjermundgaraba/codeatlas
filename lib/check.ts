@@ -2,9 +2,9 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import { loadFacts, exists, likec4, listFiles, readJSON, readJSONL, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
 import { hash16, overBudget } from "./util.ts";
-import { EMBED_RE, VERDICTS, citationGroups, loadDiagrams, loadPages, markdownLines, pageEmbeds, type Claim, type Evidence, type ParsedDiagram } from "./content.ts";
+import { CHARTS, EMBED_RE, VERDICTS, citationGroups, loadDiagrams, loadPages, markdownLines, pageEmbeds, type Claim, type Evidence, type ParsedDiagram } from "./content.ts";
 import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
-import { ruleFacts, runRules } from "./rules.ts";
+import { parseRules, ruleFacts, runRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./query.ts";
 import { exportModel, writeReflexion, type Reflexion } from "./reflexion.ts";
 
@@ -44,6 +44,15 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const slugs = new Set(pages.map((p) => p.slug));
   const walkthroughs = yield* listFiles(atlas.content("walkthroughs"), ".json");
   const walkthroughIds = new Set(walkthroughs.map((f) => path.basename(f, ".json")));
+  const evals = new Set((yield* listFiles(atlas.content("evals"), ".json")).map((f) => path.basename(f, ".json")));
+  const agentFiles = new Set((yield* listFiles(atlas.content("agent-files"))).map((f) => path.relative(atlas.content("agent-files"), f)));
+  const embedMissing: Record<string, (arg: string) => string | null> = {
+    view: (a) => [".json", ".html"].some((x) => views.has(a + x)) ? null : `has no content/views/${a}.json or .html`,
+    walkthrough: (a) => walkthroughIds.has(a) ? null : `has no content/walkthroughs/${a}.json`,
+    chart: (a) => (CHARTS as readonly string[]).includes(a) ? null : `is not a chart; use ${CHARTS.join(", ")}`,
+    eval: (a) => evals.has(a) ? null : `has no content/evals/${a}.json`,
+    agentfile: (a) => agentFiles.has(a) ? null : `has no content/agent-files/${a}`,
+  };
   const proseClaims = (slug: string, file: string, text: string, offset: number) => Effect.gen(function* () {
     let n = 0;
     for (const [li, { line, prose }] of markdownLines(text).entries()) {
@@ -51,8 +60,8 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const at = `${file}:${li + 1 + offset}`;
       if (/\bUNVERIFIED:/.test(line)) unverified++;
       for (const [, , kind, arg] of line.matchAll(EMBED_RE)) {
-        if (kind === "view" && ![".json", ".html"].some((x) => views.has(arg + x))) problems.push(`${at}: view:${arg} has no content/views/${arg}.json or .html`);
-        if (kind === "walkthrough" && !walkthroughIds.has(arg)) problems.push(`${at}: walkthrough:${arg} has no content/walkthroughs/${arg}.json`);
+        const missing = embedMissing[kind]?.(arg);
+        if (missing) problems.push(`${at}: ${kind}:${arg} ${missing}`);
       }
       for (const m of line.matchAll(/\[\[([a-z0-9][a-z0-9/-]*)\]\]/g)) if (!slugs.has(m[1])) problems.push(`${at}: dangling [[${m[1]}]]`);
       for (const g of citationGroups(line)) {
@@ -183,11 +192,9 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       if (exported) {
         modelStats = yield* checkModel(exported);
         for (const page of pages) for (const e of pageEmbeds(page.body)) if (e.kind === "model" && !exported.views?.[e.arg]) problems.push(`${page.slug}: model:${e.arg} is not a view in content/model`);
-        if (yield* exists(atlas.facts("model-map.json"))) {
-          const rx = yield* writeReflexion(atlas, exported, yield* facts);
-          reflexionWarnings = rx.warnings;
-          problems.push(...rx.problems);
-        }
+        const rx = yield* writeReflexion(atlas, exported, yield* facts);
+        reflexionWarnings = rx.warnings;
+        problems.push(...rx.problems);
       }
     }
   }
@@ -197,7 +204,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     const text = yield* readText(atlas.content("rules.md"));
     yield* proseClaims("invariants", "rules.md", text, 0);
     const loaded = yield* facts;
-    const r = runRules(ruleFacts(loaded), loaded.head, text);
+    const r = runRules(ruleFacts(loaded), loaded.head, parseRules(text));
     problems.push(...r.problems);
     yield* writeJSON(atlas.build("rules.json"), r);
     rules = r.summary;

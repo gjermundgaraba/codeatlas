@@ -25,7 +25,7 @@ export const query = (atlas: Atlas, cmd: string, args: string[], opts: QueryFlag
   return { text: answerText(ix, a), json: a.json };
 });
 
-export function checkQueryEmbeds(facts: Required<IndexFacts>, pages: Page[]) {
+export function checkQueryEmbeds(facts: IndexFacts, pages: Page[]) {
   const problems: string[] = [];
   let ix: Index | null = null;
   for (const page of pages) {

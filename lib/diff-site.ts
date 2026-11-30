@@ -97,20 +97,13 @@ ${diagram}${risks}${blast}${review}
   return { body, ev, cited };
 }
 
-export const CHANGE_CSS = `.change .intent { font-size: 15px; max-width: 76ch; } .change .risks { list-style: none; padding: 0; } .change .risks .ui-chip { white-space: nowrap; } .change .risks li { display: flex; gap: 8px; align-items: baseline; margin: 6px 0; }
-.change .entries { list-style: none; padding: 0; } .change .entries li { margin: 4px 0; }
-.change details.file { border-top: 1px solid var(--border); padding: 6px 0; } .change details.file summary { cursor: pointer; }
-.change .ui-chip[data-change="added"] { color: var(--success); } .change .ui-chip[data-change="removed"] { color: var(--destructive); }
-.change pre.hunk { font: 11px/16px var(--font-mono); overflow-x: auto; padding: 8px; background: var(--card); border-radius: 6px; }
-.change pre.hunk .add { color: var(--success); } .change pre.hunk .del { color: var(--destructive); } .change pre.hunk .at { color: var(--muted-foreground); }`;
-
 export const standalonePage = (atlas: Atlas, r: Change) =>
   Effect.gen(function* () {
   const { body, ev } = yield* changePage(atlas, r);
   const inline = (text: string) => text.replace(/<\/script/gi, "<\\/script");
-  const assets = Object.fromEntries(yield* Effect.forEach(["kit.css", "site.css"], (f) => Effect.map(readText(path.join(ROOT, "site/assets", f)), (t) => [f, inline(t)] as const)));
+  const assets = Object.fromEntries(yield* Effect.forEach(["kit.css", "site.css", "change.css"], (f) => Effect.map(readText(path.join(ROOT, "site/assets", f)), (t) => [f, inline(t)] as const)));
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(r.subject)} · ${esc(atlas.config.name)}</title>
-<style>${assets["kit.css"]}\n${assets["site.css"]}\n${CHANGE_CSS}\nmain.solo { max-width: 1000px; margin: 0 auto; padding: 24px 20px 48px; }</style></head>
+<style>${assets["kit.css"]}\n${assets["site.css"]}\n${assets["change.css"]}\nmain.solo { max-width: 1000px; margin: 0 auto; padding: 24px 20px 48px; }</style></head>
 <body><main class="solo">${body}</main>
 ${island(ev, "ev")}<script>${inline(siteScript())}</script></body></html>`;
   });

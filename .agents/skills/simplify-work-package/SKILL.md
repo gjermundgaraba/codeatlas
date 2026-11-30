@@ -60,7 +60,7 @@ If no one can answer, as in a subagent or unattended run, do not wait: apply onl
 Treat a decision as significant when it removes or materially changes any of the following—except speculative corner-case fallbacks and tests that the current work package itself added without a requirement or hard boundary (see the `architecture` skill):
 
 - user-visible behavior or supported workflows;
-- public APIs, persisted formats, protocol behavior, or backward compatibility;
+- public APIs, persisted formats, or protocol behavior;
 - validation, authorization, security checks, recovery, retries, fallbacks, or error handling;
 - an abstraction or extension point that appears deliberate or has multiple consumers;
 - functionality covered by tests or documentation;
@@ -71,7 +71,7 @@ Routine cleanup does not require approval: inlining a single-use trivial helper,
 ## Constraints
 
 - Preserve intended behavior unless the user explicitly approves a change.
-- Do not remove code merely because it is unused until you have checked whether it is a public API, extension point, generated entry point, or intentionally retained compatibility surface.
+- Do not remove code merely because it is unused until you have checked whether it is a public API, extension point, or generated entry point.
 - Do not replace clear code with a new abstraction solely to reduce line count.
 - Do not weaken tests to permit simplification. Update tests only when an approved behavior change or a cleaner equivalent structure requires it.
 - Follow the repository's validation and testing instructions after edits.

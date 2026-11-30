@@ -27,7 +27,7 @@ Reason: the contributing guide puts every SQL adapter under `src/adapters/` ⟦C
 
 ```rule
 forbid: path:src/billing/** -> external:SqlClient, package:pg
-except: src/billing/report.ts -> pg: the nightly report reads a view directly; ticket BILL-12 moves it
+except: src/billing/report.ts -> package:pg: the nightly report reads a view directly; ticket BILL-12 moves it
 ```
 ````
 
@@ -41,7 +41,7 @@ A rule block has one rule line and optional options:
 - `acyclic: <scope>` with `level: file | module | component | package`: no dependency cycle inside the scope at that granularity (default: file).
 - `edges: …`: which facts count. `all` (default for every rule but acyclic), `runtime` (everything except type-only imports and type references; default for acyclic), `imports`, `refs`, `units`, `types`, or single kinds: `import`, `import-type`, `package`, `package-type`, `ref`, `ref-type`, `needs` (code that `yield*`s an Effect service or external), `wires` (a layer that composes another), `provides` (a layer that provides a service). Use `runtime` when the reason is about what runs or ships (a bundle, a process), and `all` when it is about who may know about whom.
 - `tests: include`: also check edges from test files, which are exempt by default.
-- `except: <from> -> <to>: <reason>`: a known violation. Each side is a glob over the violation's file path, or a declaration, unit, external service or package name. For acyclic rules, an exception names one edge of the cycle (`module-a -> module-b`) and removes it.
+- `except: <from> -> <to>: <reason>`: a known violation. Each side is a selector list like the rule's own sides (below), matched against the violating edge's two ends. For acyclic rules, each side is a glob over the keys at the rule's `level`, naming one edge of the cycle (`module-a -> module-b`), and the exception removes it.
 
 A side (A, B, scope) is a comma list of selectors; `!` before one excludes it:
 

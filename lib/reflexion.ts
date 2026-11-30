@@ -1,6 +1,6 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { exists, likec4, listFiles, makeDirectory, readJSON, writeJSON, type Atlas, type Facts } from "./io.ts";
+import { likec4, listFiles, makeDirectory, readJSON, writeJSON, type Atlas, type Facts } from "./io.ts";
 import { AtlasError, type AtlasConfig } from "./util.ts";
 import { REFLEXION_CLASSES } from "./facts.ts";
 import { EDGES, EDGE_RANK, declName, depEdges, packageEdges, typeOnly, type Edge, type EdgeKind } from "./edges.ts";
@@ -29,7 +29,6 @@ export const exportModel = (atlas: Atlas) => Effect.gen(function* () {
 type ReflexionFacts = Pick<Facts, "head" | "files" | "owner" | "graph" | "units" | "fileEdges">;
 
 export const writeReflexion = (atlas: Atlas, model: unknown, facts: Facts) => Effect.gen(function* () {
-  if (!(yield* exists(atlas.facts("model-map.json")))) return yield* new AtlasError({ message: "facts/model-map.json is missing; run `atlas analyze` first" });
   const r = reflexion(atlas.config, model, facts);
   yield* writeJSON(atlas.build("reflexion.json"), r);
   return r;

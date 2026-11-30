@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 import { readJSON, readText, writeText, type Atlas } from "../io.ts";
+import { IMPORT_LANGS } from "./graph.ts";
 
 export const writeSummary = (atlas: Atlas) => Effect.gen(function* () {
   const f = (n: string, d?: unknown) => readJSON(atlas.facts(n), d);
@@ -12,7 +13,7 @@ export const writeSummary = (atlas: Atlas) => Effect.gen(function* () {
   L.push("## Size and languages", "", row(["Language", "Files", "Test files", "Lines"]), row(["---", "---:", "---:", "---:"]));
   for (const [l, v] of Object.entries<any>(inv.langs).sort((a, b) => b[1].loc - a[1].loc)) L.push(row([l, v.files, v.testFiles, v.loc]));
   L.push("", `Tracked files: ${inv.files}; in scope: ${inv.inScope}; analysed as code: ${inv.analysedFiles}.`);
-  const noEdges = Object.keys(inv.langs).filter((l) => !["typescript", "javascript", "python", "go"].includes(l));
+  const noEdges = Object.keys(inv.langs).filter((l) => !IMPORT_LANGS.includes(l));
   if (noEdges.length) L.push(`No import adapter for: ${noEdges.join(", ")}. Their dependencies must come from LSP, grep or build files, and the model must mark them inferred.`);
   for (const [k, v] of Object.entries<any>(inv.adapters)) if (v.parseErrors || v.error) L.push(`Adapter ${k}: ${v.parseErrors ?? 0} parse errors${v.error ? `, error: ${v.error}` : ""}.`);
   L.push("", "## Where to start reading", "");
