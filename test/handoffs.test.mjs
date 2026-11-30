@@ -379,10 +379,16 @@ export const useBox = Effect.gen(function* () {
 });
 export const remindLater = (tasks: { create: (task: unknown) => void }) => tasks.create(Reminder);
 export const Nudge = defineTask({
-  initial: (input: { kind: string }) => ({ phase: input.kind === "now" ? "send" : "wait" }),
+  initial: (input: { kind: string }) => {
+    switch (input.kind) {
+      case "soon":
+      case "now": return { phase: "send" };
+      default: return { phase: "wait" };
+    }
+  },
   phases: { wait: (text: string) => note(text), send: (text: string) => note(text) },
 });
-export const nudgeNow = (tasks: { create: (task: unknown, input: unknown) => void }) => tasks.create(Nudge, { kind: "now" });
+export const nudgeNow = (tasks: { create: (task: unknown, input: unknown) => void }) => tasks.create(Nudge, { kind: "soon" });
 export const remindTool = defineTool({ name: "remind_me", execute: (tasks: { create: (task: unknown) => void }) => remindLater(tasks), render: () => "reminding" });
 
 export const driver = (): Driver => ({ connect: () => note("x") });

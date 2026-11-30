@@ -44,17 +44,14 @@ export const FUNCTION_PARAMETER_MEMBER = "()";
 export interface Site {
   scope: string; file: string; line: number; end: number; text: string; via: string; cond?: Cond;
   to?: string; ref?: boolean; service?: string; member?: string; system?: string; bind?: string; store?: boolean;
-  handlers?: string[]; name?: string; iface?: string; ifaceKey?: string; decl?: string;
+  handlers?: string[]; name?: string; iface?: string; ifaceKey?: string; param?: Param; decl?: string;
   from?: string; writes?: string[]; reads?: string[]; keyword?: string; ordered?: boolean;
   rulesOut?: string[];
 }
-export interface Bind { scope: string; file: string; line: number; args: (string | Record<string, string> | null)[] }
-export const argTarget = (arg: Bind["args"][number] | undefined, member: string) => (typeof arg === "string" ? (member === FUNCTION_PARAMETER_MEMBER ? arg : null) : arg?.[member] ?? null);
-export const paramOf = (key: string) => ({ fn: key.slice("param:".length, key.lastIndexOf("#")), i: +key.slice(key.lastIndexOf("#") + 1) });
-export const paramTargets = (binds: Calls["binds"], key: string, member: string) => {
-  const { fn, i } = paramOf(key);
-  return (binds[fn] ?? []).flatMap((b) => argTarget(b.args[i], member) ?? []);
-};
+export interface Param { fn: string; i: number }
+export interface Bind { scope: string; file: string; line: number; args: (Record<string, string> | null)[] }
+export const paramTargets = (binds: Calls["binds"], p: Param, member: string) => (binds[p.fn] ?? []).flatMap((b) => b.args[p.i]?.[member] ?? []);
+export const callTargets = (impls: Calls["impls"], s: Site): string[] => (s.via === "call" ? [s.to!] : s.via === "service" ? impls[s.service!]?.[s.member!] ?? [] : []);
 export interface Calls { scopes: Record<string, Scope>; sites: Site[]; impls: Record<string, Record<string, string[]>>; ifaceImpls: Record<string, Record<string, string[]>>; entries: CallEntry[]; binds: Record<string, Bind[]> }
 
 interface ModuleRecord { package: string; files: number; testFiles: number; loc: number; langs: Record<string, number>; inbound: number; outbound: number }
