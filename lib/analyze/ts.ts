@@ -27,51 +27,51 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
     if (read.error) continue;
     const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, path.dirname(abs(c)));
     const o = parsed.options;
-    configOpts[path.posix.dirname(c)] = { ...base, ...(o.paths ? { paths: o.paths, pathsBasePath: o.pathsBasePath } : {}), ...(o.baseUrl ? { baseUrl: o.baseUrl } : {}), ...(o.rootDirs ? { rootDirs: o.rootDirs } : {}) };
+    configOpts[path.posix.dirname(c)] = { ...base, ...(o.paths ? { paths: o.paths, pathsBasePath: o.pathsBasePath } : {}), ...(o.baseUrl ? { baseUrl: o.baseUrl } : {}), ...(o.rootDirs ? { rootDirs: o.rootDirs } : {}), ...(o.customConditions ? { customConditions: o.customConditions } : {}) };
   }
   const dirs = Object.keys(configOpts).sort((a, b) => b.length - a.length);
   const optsFor = (f: string) => configOpts[dirs.find((d) => d === "." || f.startsWith(d + "/")) ?? ""] ?? base;
 
-  const pkgDirs: Record<string, { dir: string; main: string | undefined; exports: unknown }> = {};
-  for (const m of manifests.filter((m) => m.endsWith("package.json"))) {
-    try { const j = JSON.parse(fs.readFileSync(abs(m), "utf8")); if (j.name) pkgDirs[j.name] = { dir: path.posix.dirname(m), main: exportOf(j.exports, ".") || j.main || j.module || j.types, exports: j.exports }; } catch {}
-  }
-  const names = Object.keys(pkgDirs).sort((a, b) => b.length - a.length);
-  function exportOf(ex: any, key: string): string | undefined {
-    const subpaths = typeof ex !== "string" && Object.keys(ex ?? {}).some((k) => k.startsWith(".")) ? ex : { ".": ex };
-    let v = subpaths[key];
-    while (v && typeof v === "object") v = v.import ?? v.default ?? v.types ?? v.node ?? Object.values(v)[0];
-    return typeof v === "string" ? v : undefined;
-  }
   const tryBase = (b: string) => {
     b = path.posix.normalize(b);
     for (const c of [b, b.replace(/\.(m|c)?js$/, ".$1ts"), b.replace(/\.jsx$/, ".tsx")]) if (fileSet.has(c)) return c;
     for (const e of [...EXTS, ...EXTS.map((x) => "/index" + x)]) if (fileSet.has(b + e)) return b + e;
     return null;
   };
-  const workspace = (spec: string) => {
-    const name = names.find((n) => spec === n || spec.startsWith(n + "/"));
-    if (!name) return null;
-    const { dir, main, exports } = pkgDirs[name];
-    const sub = spec.slice(name.length).replace(/^\//, "");
-    const d = dir === "." ? "" : dir + "/";
-    const subExport = sub && exportOf(exports, `./${sub}`);
-    const cands = sub ? [subExport && `${d}${subExport.replace(/^\.\//, "")}`, `${d}src/${sub}`, `${d}${sub}`].filter((x): x is string => !!x) : [main && `${d}${main.replace(/^\.\//, "").replace(/^dist\//, "src/").replace(/\.d\.ts$/, ".ts")}`, `${d}src/index`, `${d}index`].filter((x): x is string => !!x);
-    for (const c of cands) { const r = tryBase(c); if (r) return r; }
-    return "UNRESOLVED";
+  const packages: { name: string; link: string; dir: string }[] = [];
+  for (const m of manifests.filter((m) => m.endsWith("package.json"))) {
+    try { const { name } = JSON.parse(fs.readFileSync(abs(m), "utf8")); if (name) packages.push({ name, link: abs(path.posix.join("node_modules", name)), dir: path.posix.dirname(m) }); } catch {}
+  }
+  const linked = (p: string) => {
+    const pkg = packages.find(({ link }) => p === link || p.startsWith(link + "/"));
+    if (!pkg) return p;
+    const inPkg = p.slice(pkg.link.length);
+    const sources = (/^\/dist(\/|$)/.test(inPkg) ? ["/src", ""].map((s) => inPkg.replace(/^\/dist/, s)) : [inPkg]).map((s) => path.posix.join(pkg.dir, s));
+    const found = sources.flatMap((f) => {
+      const stem = f.match(/^(.*?)(\.d)?\.[mc]?[jt]sx?$/)?.[1];
+      return stem ? EXTS.map((e) => stem + e).filter((c) => fileSet.has(c)) : ts.sys.directoryExists(abs(f)) ? [f] : [];
+    });
+    return abs(found[0] ?? sources[0]);
+  };
+  const workspaceHost: ts.ModuleResolutionHost = {
+    fileExists: (p) => ts.sys.fileExists(linked(p)),
+    readFile: (p) => ts.sys.readFile(linked(p)),
+    directoryExists: (p) => packages.some(({ link }) => link.startsWith(p + "/")) || ts.sys.directoryExists(linked(p)),
+    realpath: linked,
+    getCurrentDirectory: ts.sys.getCurrentDirectory,
   };
   const cache = new Map<string, string | null>();
   const resolve = (from: string, spec: string): string | null => {
     const k = from + "\0" + spec;
     if (cache.has(k)) return cache.get(k)!;
     let r: string | null = null;
-    const res = ts.resolveModuleName(spec, abs(from), optsFor(from), ts.sys).resolvedModule;
-    if (res && !res.isExternalLibraryImport) {
+    const res = ts.resolveModuleName(spec, abs(from), optsFor(from), workspaceHost).resolvedModule;
+    if (res) {
       const f = rel(res.resolvedFileName);
       if (fileSet.has(f)) r = f;
       else if (f.endsWith(".d.ts")) r = tryBase(f.replace(/\.d\.ts$/, ""));
     }
-    if (!r) r = spec.startsWith(".") ? tryBase(path.posix.join(path.posix.dirname(from), spec)) ?? "UNRESOLVED" : workspace(spec);
+    if (!r) r = spec.startsWith(".") ? tryBase(path.posix.join(path.posix.dirname(from), spec)) ?? "UNRESOLVED" : packages.some(({ name }) => spec === name || spec.startsWith(name + "/")) ? "UNRESOLVED" : null;
     cache.set(k, r);
     return r;
   };
