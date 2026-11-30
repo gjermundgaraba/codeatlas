@@ -163,10 +163,10 @@ const reflexion = Command.make("reflexion", { level: opt(Flag.Literals("level", 
 
 const flowCmd = Command.make("flow", {
   entry: Argument.String("entry"),
-  to: opt(Flag.String("to").pipe(Flag.withDescription("stop at this declaration, service, external system or table:<name>"))),
+  to: opt(Flag.String("to").pipe(Flag.withDescription("stop each hop at this declaration, service, external system or table:<name>"))),
   via: opt(Flag.String("via").pipe(Flag.withDescription("a,b: declarations the flow must pass through"))),
   then: opt(Flag.String("then").pipe(Flag.withDescription("e2,e3: entry points that continue the flow, in order"))),
-  max: opt(Flag.Int("max").pipe(Flag.withDescription("steps in the skeleton (default 12)"))),
+  max: opt(Flag.Int("max").pipe(Flag.withDescription("steps besides the path's ends in the skeleton (default 12)"))),
   depth: opt(Flag.Int("depth").pipe(Flag.withDescription("call depth to trace (default 16)"))),
   noCross: bool("no-cross").pipe(Flag.withDescription("cross no queue tables")),
   id: opt(Flag.String("id")), tree: bool("tree").pipe(Flag.withDescription("print every traced hop")), json: bool("json"),

@@ -183,6 +183,15 @@ export function batchOrder(body: string) { return [auditOrder(), handleRequest(b
   assert.ok(scopes.includes(`${server}#handleRequest`), scopes.join("\n"));
   assert.ok(scopes.includes("packages/store/src/orders.ts#saveOrder"), scopes.join("\n"));
   assert.equal(new Set(scopes).size, scopes.length, scopes.join("\n"));
+  const both = f.atlas("flow", "batchOrder", "--then", "handleRequest", "--to", "saveOrder", "--json");
+  assert.equal(both.code, 0, both.out);
+  assert.equal(JSON.parse(both.out).steps.filter((s) => s.flow.scope.endsWith("#saveOrder")).length, 2, both.out);
+  const first = f.atlas("flow", "batchOrder", "--to", "auditOrder", "--then", "handleRequest", "--json");
+  assert.equal(first.code, 0, first.out);
+  assert.ok(JSON.parse(first.out).steps.some((s) => s.flow.scope.endsWith("#auditOrder")), first.out);
+  const past = f.atlas("flow", "batchOrder", "--to", "auditOrder", "--via", "saveOrder", "--max", "1", "--json");
+  assert.equal(past.code, 0, past.out);
+  assert.ok(JSON.parse(past.out).steps.some((s) => s.flow.scope.endsWith("#auditOrder")), past.out);
 });
 
 test("atlas flow --to tries each queue reader on its own, whichever order the readers come in", () => {
@@ -219,11 +228,14 @@ export function submitJob(body: string) {
   return sql\`INSERT INTO jobs (body) VALUES (\${body})\`;
 }
 
-export const pollTable = (handle: (row: string) => Effect.Effect<void>) =>
+export const pollTable = (handle: (row: string) => Effect.Effect<void>, laneOf: (row: string) => string) =>
   Layer.effectDiscard(Effect.gen(function* () {
     const waiting = sql\`SELECT body FROM jobs WHERE done = 0\`;
     const rows = yield* sql\`\${waiting} ORDER BY id\`;
-    for (const row of rows) yield* Effect.andThen(handle(row), sql\`UPDATE jobs SET done = 1 WHERE body = \${row}\`);
+    for (const row of rows) {
+      yield* Effect.log(laneOf(row));
+      yield* Effect.andThen(handle(row), sql\`UPDATE jobs SET done = 1 WHERE body = \${row}\`);
+    }
   }));
 
 function think(row: string) {
@@ -241,7 +253,7 @@ function handleJob(row: string) {
   });
 }
 
-export const jobWorker = pollTable(handleJob);
+export const jobWorker = pollTable(handleJob, (row) => row);
 
 function notify(body: string) {
   return Effect.log(body);
@@ -277,20 +289,22 @@ function ignoreJob(row: string) {
   return reply(row);
 }
 
-export const idleWorker = pollTable(ignoreJob);
+const idleLane = (row: string) => reply(row.slice(1));
+
+export const idleWorker = pollTable(ignoreJob, idleLane);
 `);
   f.git("add", ".");
   f.git("commit", "-qm", "jobs");
   assert.equal(f.atlas("analyze").code, 0);
   const entries = f.atlas("query", "entries").out;
-  assert.match(entries, /process +jobWorker \(pollTable\) +packages\/jobs\/src\/jobs\.ts:31/, entries);
-  assert.match(entries, /process +idleWorker \(pollTable\) +packages\/archive\/src\/idle\.ts:8/, entries);
+  assert.match(entries, /process +jobWorker \(pollTable\) +packages\/jobs\/src\/jobs\.ts:34/, entries);
+  assert.match(entries, /process +idleWorker \(pollTable\) +packages\/archive\/src\/idle\.ts:10/, entries);
   const r = f.atlas("flow", "submitJob", "--json");
   assert.equal(r.code, 0, r.out);
   const scopes = JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]);
   assert.deepEqual(scopes.slice(0, 7), ["submitJob", "pollTable", "handleJob", "think", "reply", "resultWorker", "drainResults"], scopes.join("\n"));
   assert.equal(JSON.parse(r.out).steps.find((s) => s.flow.scope.endsWith("#reply")).flow.when, undefined, r.out);
-  assert.ok(!scopes.includes("accountWorker"), scopes.join("\n"));
+  assert.ok(!scopes.includes("accountWorker") && !scopes.includes("idleLane"), scopes.join("\n"));
   const via = f.atlas("flow", "submitJob", "--via", "notify", "--json");
   assert.deepEqual(JSON.parse(via.out).steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 8), [...scopes.slice(0, 7), "notify"], via.out);
   const shared = f.atlas("flow", "submitJob", "--via", "reply", "--json");
@@ -364,6 +378,11 @@ export const useBox = Effect.gen(function* () {
   yield* box.put("x");
 });
 export const remindLater = (tasks: { create: (task: unknown) => void }) => tasks.create(Reminder);
+export const Nudge = defineTask({
+  initial: (input: { kind: string }) => ({ phase: input.kind === "now" ? "send" : "wait" }),
+  phases: { wait: (text: string) => note(text), send: (text: string) => note(text) },
+});
+export const nudgeNow = (tasks: { create: (task: unknown, input: unknown) => void }) => tasks.create(Nudge, { kind: "now" });
 export const remindTool = defineTool({ name: "remind_me", execute: (tasks: { create: (task: unknown) => void }) => remindLater(tasks), render: () => "reminding" });
 
 export const driver = (): Driver => ({ connect: () => note("x") });
@@ -382,6 +401,10 @@ export function main() {
   const tool = JSON.parse(f.atlas("flow", "remind_me", "--to", "Notes.add", "--json").out);
   assert.deepEqual(tool.steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 3), ["remindTool", "remindTool.execute", "remindLater"], JSON.stringify(tool.steps));
   assert.ok(tool.flow.choices.some((c) => c.startsWith("Reminder.phases.remind,")), JSON.stringify(tool.flow.choices));
+  const nudge = JSON.parse(f.atlas("flow", "nudgeNow", "--to", "Notes.add", "--json").out);
+  const nudged = nudge.steps.flatMap((s) => [s, ...(s.branches ?? [])]).map((s) => s.flow.scope.split("#")[1]);
+  assert.ok(nudged.includes("Nudge.phases.send") && !nudged.includes("Nudge.phases.wait"), nudged.join("\n"));
+  assert.ok(!nudge.flow.choices.some((c) => c.startsWith("Nudge.phases.")), JSON.stringify(nudge.flow.choices));
   const r = f.atlas("flow", "ChatApi.send", "--to", "chat.postMessage", "--json");
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]), ["chatActions.send"]);
