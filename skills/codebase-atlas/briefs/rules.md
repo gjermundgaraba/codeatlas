@@ -50,7 +50,7 @@ A side (A, B, scope) is a comma list of selectors; `!` before one excludes it:
 - `component:<container.component>` or `component:<container>`: a component of the architecture model (`atlas.json` `model`).
 - `unit:<name>`: a declaration or Effect unit by name, such as a service `Payments`, its layer `Payments.layer`, or any top-level function.
 - `external:<name>`: an external Effect service such as `SqlClient` or `HttpClient` from `facts/units.json`. A layer that `yield*`s it depends on it.
-- `package:<glob>`: a third-party import specifier, such as `pg`, `node:fs` or `@aws-sdk/*`. A bare name also matches its subpaths (`effect` matches `effect/Schema`), and `*` crosses `/`, so `package:*` is every package and `@aws-sdk/*` covers their subpaths too.
+- `package:<glob>`: a third-party import specifier, such as `pg`, `node:fs` or `@aws-sdk/*`. A bare name also matches its subpaths (`effect` matches `effect/Schema`), and `*` crosses `/`, so `package:*` is every package and `@aws-sdk/*` covers their subpaths too. `package:<glob>#<name>` selects one named import, such as `package:effect/sql#SqlSchema`.
 
 Not every repository has every fact: without TypeScript there is no declaration graph (`unit:` finds nothing) and without Effect there are no units (`external:` finds nothing), but paths, modules, components and packages work for every language with an import graph. A selector that matches nothing is an error, and so is a side that matches no edge the rule examines once its `!` exclusions, `tests:` and `edges:` apply, so a rule cannot pass by checking nothing.
 

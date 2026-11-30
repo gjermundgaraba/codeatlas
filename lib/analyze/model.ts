@@ -1,12 +1,13 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { exists, listFiles, readEntries, readJSON, readText, writeJSON, writeText, type Atlas } from "../io.ts";
-import { GRAPH_BUDGET, type AtlasConfig, type ComponentRule, type Container } from "../util.ts";
+import { type AtlasConfig, type ComponentRule, type Container } from "../util.ts";
 import type { FileEdge, Files, Modules } from "../facts.ts";
 import { generatedSpec, unitsModel } from "./units-model.ts";
 
 type ModelConfig = NonNullable<AtlasConfig["model"]>;
 interface Comp { id: string; container: string; members: string[]; loc: number; rule: ComponentRule | undefined; module: string | null }
+const PAGE_WIDTH_VIEW = { nodes: 5, edgesPerNode: 1.5 };
 const q = (s: unknown) => String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 export const ident = (s: string) => (s.replace(/[^A-Za-z0-9]+(.)?/g, (_: string, c: string | undefined) => (c ? c.toUpperCase() : "")).replace(/^[^A-Za-z]+/, "") || "x").replace(/^./, (c: string) => c.toLowerCase());
 
@@ -248,9 +249,9 @@ function groupComponents(cid: string, ids: string[], drawn: Record<string, numbe
     const g = [seed];
     let e = 0;
     left.delete(seed);
-    while (g.length < GRAPH_BUDGET.nodes) {
-      const room = GRAPH_BUDGET.edgesPerNode * (g.length + 1) - e;
-      const next = [...left].map((x): [string, number, number] => [x, weight(x, g), edges(x, g)]).filter(([, n, de]) => n > 0 && de <= room).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+    while (g.length < PAGE_WIDTH_VIEW.nodes) {
+      const room = PAGE_WIDTH_VIEW.edgesPerNode * (g.length + 1) - e;
+      const next = ids.filter((x) => !g.includes(x)).map((x): [string, number, number] => [x, weight(x, g), edges(x, g)]).filter(([, n, de]) => n > 0 && de <= room).sort((a, b) => Number(left.has(b[0])) - Number(left.has(a[0])) || b[1] - a[1] || a[0].localeCompare(b[0]))[0];
       if (!next) break;
       g.push(next[0]);
       e += next[2];

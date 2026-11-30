@@ -106,7 +106,7 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
     };
     const addImport = (spec: string, nm: string[], typeOnly: boolean, node: ts.Node) => {
       const r = resolve(f, spec), line = lineOf(sf, node.getStart(sf));
-      rec.imports.push(r ? { spec, file: r === "UNRESOLVED" ? undefined : r, unresolved: r === "UNRESOLVED" || undefined, names: nm, typeOnly: typeOnly || undefined, line } : { spec, external: true, typeOnly: typeOnly || undefined, line });
+      rec.imports.push(r ? { spec, file: r === "UNRESOLVED" ? undefined : r, unresolved: r === "UNRESOLVED" || undefined, names: nm, typeOnly: typeOnly || undefined, line } : { spec, external: true, names: nm, typeOnly: typeOnly || undefined, line });
     };
     for (const n of sf.statements) {
       if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier)) {

@@ -80,7 +80,7 @@ def file_facts(f, tree):
         if isinstance(n, ast.Import):
             for a in n.names:
                 t = resolve(a.name)
-                imports.append({"spec": a.name, "file": t, "names": [a.asname or a.name], **typed, "line": n.lineno} if t else {"spec": a.name, "external": True, **typed, "line": n.lineno})
+                imports.append({"spec": a.name, "file": t, "names": [a.asname or a.name], **typed, "line": n.lineno} if t else {"spec": a.name, "external": True, "names": [a.asname or a.name], **typed, "line": n.lineno})
         elif isinstance(n, ast.ImportFrom):
             base = import_base(f, n)
             names = [a.name for a in n.names]
@@ -90,7 +90,7 @@ def file_facts(f, tree):
             for t in sorted(targets):
                 imports.append({"spec": spec, "file": t, "names": names, **typed, "line": n.lineno})
             if not targets:
-                imports.append({"spec": spec, "external": True, **typed, "line": n.lineno})
+                imports.append({"spec": spec, "external": True, "names": names, **typed, "line": n.lineno})
     return {"defs": defs, "imports": imports}
 
 
