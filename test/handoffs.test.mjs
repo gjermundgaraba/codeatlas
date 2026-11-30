@@ -820,7 +820,7 @@ def submit_nested(body):
   }
 });
 
-test("a bare imported platform service is an external in units and in calls, and atlas flow names a call through it by the route of the request it sends", () => {
+test("a bare imported platform service is an external in units and in calls, and atlas flow names a call through it by the route of the request it sends, wherever the request was built", () => {
   f.writeRepo("packages/api/src/fetcher.ts", `import { Effect } from "effect";
 import { HttpClient } from "@effect/platform/HttpClient";
 import * as HttpClientRequest from "@effect/platform/HttpClientRequest";
@@ -831,7 +831,9 @@ export const fetchStatus = Effect.gen(function* () {
     const request = HttpClientRequest.post(\`/status/\${id}\`).pipe(HttpClientRequest.acceptJson);
     return http.execute(request);
   };
+  const relay = (outgoing: HttpClientRequest.HttpClientRequest) => http.execute(HttpClientRequest.setHeaders(outgoing, {}));
   yield* send("a");
+  yield* relay(Math.random() > 0.5 ? HttpClientRequest.get("/jobs") : HttpClientRequest.put("/jobs"));
   return yield* http.get("https://status");
 });
 `);
@@ -842,9 +844,10 @@ export const fetchStatus = Effect.gen(function* () {
   assert.deepEqual(http?.requiredBy, ["packages/api/src/fetcher.ts#fetchStatus"]);
   const r = f.atlas("flow", "fetchStatus", "--json");
   assert.equal(r.code, 0, r.out);
-  const [root, send] = JSON.parse(r.out).steps;
+  const [root, send, relay] = JSON.parse(r.out).steps;
   assert.ok(root.flow.stops.some((s) => s.startsWith("external: HttpClient GET https://status `http.get`")), r.out);
   assert.deepEqual([send?.from, send?.to], ["fetchStatus", "POST /status/*"], r.out);
+  assert.deepEqual([relay?.from, relay?.to], ["fetchStatus", "GET /jobs or PUT /jobs"], r.out);
 });
 
 test("atlas flow --to crosses a queue from the last write into it, with the boundary on that step, and keeps the outside call made before the target", () => {
@@ -895,6 +898,43 @@ export const outboxWorker = Layer.effectDiscard(Effect.gen(function* () {
   assert.equal(r.code, 0, r.out);
   const steps = JSON.parse(r.out).steps;
   assert.deepEqual(steps.map((s) => [s.flow.scope.split("#")[1], s.boundary?.kind, (s.branches ?? []).map((b) => b.flow.scope.split("#")[1])]), [["handleMessage", undefined, ["showStatus"]], ["sendReply", "queue", []], ["outboxWorker", "queue", ["post"]], ["markSent", undefined, []]], r.out);
+});
+
+test("atlas flow --to shows what the target step does and puts a step after the calls it makes before its own hand-off", () => {
+  f.writeRepo("packages/machines/src/machines.ts", `import { Effect } from "effect";
+import { HttpClient } from "@effect/platform/HttpClient";
+import { sql } from "some-db";
+
+function record(id: string) {
+  return sql\`UPDATE machines SET ready = 1 WHERE id = \${id}\`;
+}
+
+export function setup(id: string) {
+  return record(id);
+}
+
+export const machines = (id: string) => Effect.gen(function* () {
+  const http = yield* HttpClient;
+  const claim = (id: string) => sql\`
+    INSERT INTO claims (id) VALUES (\${id})
+  \`;
+  const make = (id: string) => Effect.gen(function* () {
+    yield* setup(id);
+    yield* http.post("/machines");
+  });
+  yield* claim(id);
+  yield* make(id);
+});
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "machines");
+  assert.equal(f.atlas("analyze").code, 0);
+  const r = f.atlas("flow", "machines", "--to", "setup", "--json");
+  assert.equal(r.code, 0, r.out);
+  const steps = JSON.parse(r.out).steps;
+  assert.deepEqual(steps.map((s) => [s.flow.scope.split("#")[1], s.to]), [["machines", "machines"], ["setup", "setup"], ["machines.make", "POST /machines"]], r.out);
+  assert.deepEqual(steps[0].branches?.map((b) => [b.flow.scope.split("#")[1], b.expect]), [["machines.claim", ["INSERT"]]], r.out);
+  assert.deepEqual(steps[1].flow.stops.map((s) => s.split(" (")[0]), ["store: writes machines"], r.out);
 });
 
 test("atlas flow --to keeps on the path a second route that calls a helper on the way to the target again, when the target does no I/O", () => {

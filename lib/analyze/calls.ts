@@ -464,16 +464,38 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     const p = url && stringOf(url, "*");
     return p && /^(\*?\/|\w+:\/\/)/.test(p) ? `${verb === "del" ? "DELETE" : verb.toUpperCase()} ${p}` : undefined;
   };
-  const builtRoute = (e: ts.Node | undefined): string | undefined => {
-    e = unwrap(e);
-    if (!e) return undefined;
-    if (ts.isIdentifier(e)) { const d = aliased(sym(e))?.valueDeclaration; return d && ts.isVariableDeclaration(d) ? builtRoute(d.initializer) : undefined; }
-    if (ts.isPropertyAccessExpression(e)) return builtRoute(e.expression);
-    if (!ts.isCallExpression(e)) return undefined;
-    const callee = unwrap(e.expression);
-    return (ts.isPropertyAccessExpression(callee) && HTTP_VERB.test(callee.name.text) ? routeOf(callee.name.text, e.arguments[0]) : undefined) ?? builtRoute(callee);
+  let callsNamed: Map<string, ts.CallExpression[]> | undefined;
+  const calleeName = (c: ts.CallExpression) => { const e = unwrap(c.expression); return ts.isIdentifier(e) ? e : ts.isPropertyAccessExpression(e) ? e.name : undefined; };
+  const argumentsTo = ({ fn, i }: Param) => {
+    if (!callsNamed) {
+      const found = new Map<string, ts.CallExpression[]>();
+      const walk = (n: ts.Node): void => { if (ts.isCallExpression(n)) { const k = calleeName(n)?.text; if (k) (found.get(k) ?? found.set(k, []).get(k)!).push(n); } ts.forEachChild(n, walk); };
+      for (const [, sf] of sources) walk(sf);
+      callsNamed = found;
+    }
+    return (callsNamed.get(scopes[fn].name.split(".").pop()!.replace(/@\d+$/, "")) ?? []).filter((c) => declTarget(calleeName(c)!) === fn).flatMap((c) => c.arguments[i] ?? []);
   };
-  const sentRoute = (call: ts.CallExpression | ts.NewExpression) => [call, ...(call.arguments ?? [])].map((x) => builtRoute(x)).find(Boolean);
+  const builtRoutes = (e: ts.Node | undefined, seen = new Set<ts.Node>()): string[] => {
+    e = unwrap(e);
+    if (!e || seen.has(e)) return [];
+    seen.add(e);
+    if (ts.isIdentifier(e)) {
+      const d = aliased(sym(e))?.valueDeclaration, param = paramOf(d);
+      return d && ts.isVariableDeclaration(d) ? builtRoutes(d.initializer, seen) : param ? argumentsTo(param).flatMap((a) => builtRoutes(a, seen)) : [];
+    }
+    if (ts.isPropertyAccessExpression(e)) return builtRoutes(e.expression, seen);
+    if (ts.isConditionalExpression(e)) return [...builtRoutes(e.whenTrue, seen), ...builtRoutes(e.whenFalse, seen)];
+    if (!ts.isCallExpression(e)) return [];
+    const callee = unwrap(e.expression);
+    const sent = ts.isPropertyAccessExpression(callee) && HTTP_VERB.test(callee.name.text) ? routeOf(callee.name.text, e.arguments[0]) : undefined;
+    if (sent) return [sent];
+    const chained = builtRoutes(callee, seen);
+    return chained.length ? chained : e.arguments.flatMap((a) => builtRoutes(a, seen));
+  };
+  const sentRoute = (call: ts.CallExpression | ts.NewExpression) => {
+    const routes = [...new Set(ts.isCallExpression(call) ? builtRoutes(call) : (call.arguments ?? []).flatMap((a) => builtRoutes(a)))];
+    return routes.length ? routes.join(" or ") : undefined;
+  };
   const fetchRoute = (call: ts.CallExpression | ts.NewExpression) => {
     const init = unwrap(call.arguments?.[1]);
     const method = init && ts.isObjectLiteralExpression(init) ? init.properties.find((p): p is ts.PropertyAssignment | ts.ShorthandPropertyAssignment => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) && nameOf(p.name) === "method") : undefined;
@@ -503,9 +525,9 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
   for (const [f, sf] of sources) {
     if (isTest(f)) continue;
     const topLevel = topLevelOf(f);
-    const add = (n: ts.Node, scope: string, scopeNode: ts.Node, s: SiteBody & Partial<Pick<At, "end" | "text">>) => {
+    const add = (n: ts.Node, scope: string, scopeNode: ts.Node, s: SiteBody & Partial<Pick<At, "text">>) => {
       const line = lineOf(sf, n.getStart(sf));
-      const site: Site = { scope, file: f, line, end: s.end ?? line, text: n.getText().split("\n")[0].trim().slice(0, 80), ...s, cond: condOf(n, scopeNode) };
+      const site: Site = { scope, file: f, line, end: lineOf(sf, n.getEnd()), text: n.getText().split("\n")[0].trim().slice(0, 80), ...s, cond: condOf(n, scopeNode) };
       sites.push(site);
       const call = outer(n);
       if ((site.via === "call" || site.via === "service") && (ts.isCallExpression(call) || ts.isNewExpression(call)) && call.arguments?.includes(n as ts.Expression))
@@ -582,7 +604,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
         const r = rootOf(n.tag);
         const b = r && ts.isIdentifier(r) ? bindingOf(r) : null;
         const q = sqlOf(stringOf(n.template, "?"));
-        if (q && (b?.kind === "client" || b?.kind === "imported")) add(n, owner, scopeNode, { via: "sql", system: b.kind === "client" ? b.client : b.imported, ...q, end: lineOf(sf, n.getEnd()), text: q.keyword });
+        if (q && (b?.kind === "client" || b?.kind === "imported")) add(n, owner, scopeNode, { via: "sql", system: b.kind === "client" ? b.client : b.imported, ...q, text: q.keyword });
       } else if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && !(ts.isCallExpression(n.parent) && unwrap(n.parent.expression) === n)) {
         const b = bindingOf(n.expression);
         if (b?.kind === "service") add(n, owner, scopeNode, { via: "service", service: b.service, member: n.name.text, text: n.getText() });
