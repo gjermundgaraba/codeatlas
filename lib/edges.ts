@@ -1,4 +1,4 @@
-import { entryId, type Entry, type FileEdge, type Files, type Ref, type Units } from "./facts.ts";
+import { entryId, type Entry, type FileEdge, type Files, type Graph, type Ref, type Units } from "./facts.ts";
 import type { Digraph } from "./digraph.ts";
 
 export const EDGES = {
@@ -21,10 +21,11 @@ interface EdgeFacts {
   fileEdges: Pick<FileEdge, "from" | "to" | "typeOnly" | "line" | "names">[];
 }
 
+const unit = (id: string): Endpoint => (id.startsWith("external:") ? { id, external: id.slice(9) } : { id, file: id.split("#")[0], node: id });
+
 export function depEdges({ graph, units, entries, fileEdges }: EdgeFacts): Edge[] {
   const edges: Edge[] = [];
   const file = (f: string): Endpoint => ({ id: f, file: f });
-  const unit = (id: string): Endpoint => (id.startsWith("external:") ? { id, external: id.slice(9) } : { id, file: id.split("#")[0], node: id });
   for (const e of fileEdges) edges.push({ from: file(e.from), to: file(e.to), kind: e.typeOnly ? "import-type" : "import", file: e.from, line: e.line, names: e.names });
   for (const r of graph.refs) {
     const a = graph.decls[r.from], b = graph.decls[r.to];
@@ -54,9 +55,11 @@ export function finestEdges({ fileEdges, ...facts }: EdgeFacts): Edge[] {
   return depEdges({ ...facts, fileEdges: fallbackImports });
 }
 
-export function packageEdges(files: Files): Edge[] {
-  const edges: Edge[] = [];
+export function packageEdges(files: Files, graph: Pick<Graph, "decls" | "packageRefs">): Edge[] {
+  const edges: Edge[] = graph.packageRefs.map((r) => ({ from: unit(r.from), to: { id: `package:${r.package}#${r.name}`, package: r.package, export: r.name }, kind: r.kind === "type" ? "package-type" : "package", file: unit(r.from).file!, line: r.lines[0]!, count: r.count }));
+  const filesWithDeclarations = new Set(Object.values(graph.decls).map((d) => d.file));
   for (const [f, r] of Object.entries(files)) {
+    if (filesWithDeclarations.has(f)) continue;
     const byName = new Map<string, Edge>();
     for (const i of r.imports) {
       if (!i.external) continue;

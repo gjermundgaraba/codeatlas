@@ -167,7 +167,7 @@ function compileRule(rule: RuleSection, at: (line: number) => string) {
 
 type RuleFacts = ReturnType<typeof ruleFacts>;
 export function ruleFacts({ files, graph, units, fileEdges, owner }: Pick<Facts, "files" | "graph" | "units" | "fileEdges" | "owner">) {
-  const edges = [...depEdges({ graph, units, entries: [], fileEdges }), ...packageEdges(files)].filter((e) => KINDS.includes(e.kind));
+  const edges = [...depEdges({ graph, units, entries: [], fileEdges }), ...packageEdges(files, graph)].filter((e) => KINDS.includes(e.kind));
   return { files, edges, compOf: (f: string): string | null => owner[f] ?? null, units: !!units, decls: Object.keys(graph.decls).length };
 }
 

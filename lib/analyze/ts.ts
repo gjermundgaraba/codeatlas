@@ -1,7 +1,7 @@
 // This adapter uses the TypeScript 6 compiler's JavaScript API, which the TypeScript 7 native compiler does not provide.
 import path from "node:path";
 import ts from "typescript";
-import type { Decl, Files, Ref } from "../facts.ts";
+import type { Decl, Files, PackageRef, Ref } from "../facts.ts";
 
 export type TsContext = ReturnType<typeof analyzeTs>["ctx"];
 
@@ -175,7 +175,11 @@ export function analyzeTs({ target, files, jsFiles, tracked, packageDirs }: { ta
     }
     return false;
   };
-  const refs = new Map<string, Ref>();
+  const importedName = (s: ts.Symbol | undefined) => {
+    const d = s?.declarations?.[0];
+    return !d ? null : ts.isImportSpecifier(d) ? (d.propertyName ?? d.name).text : ts.isImportClause(d) ? "default" : ts.isNamespaceImport(d) ? "*" : null;
+  };
+  const refs = new Map<string, Ref>(), packageRefs = new Map<string, PackageRef>();
   for (const [f, sf] of sources) {
     const topLevelId = `${f}#(top-level)`;
     for (const stmt of sf.statements) {
@@ -183,18 +187,20 @@ export function analyzeTs({ target, files, jsFiles, tracked, packageDirs }: { ta
       const visit = (n: ts.Node, owner: string | null) => {
         if (declOfNode.has(n)) owner = declOfNode.get(n)!;
         if (ts.isIdentifier(n) && !(n.parent && ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) && !(n.parent && "name" in n.parent && (n.parent as ts.NamedDeclaration).name === n && declOfNode.has(n.parent))) {
-          const to = symbolTarget(checker.getSymbolAtLocation(n));
+          const s = checker.getSymbolAtLocation(n), to = symbolTarget(s);
           const from = owner ?? topLevelId;
-          if (to && to !== from) {
-            const kind: Ref["kind"] = inTypePosition(n) ? "type" : "value";
-            const k = `${from}\t${to}\t${kind}`;
-            const r = refs.get(k) ?? { from, to, kind, count: 0, lines: [] };
+          const pkg = to ? null : importOf(s), name = pkg?.external && importedName(s);
+          const use = <R extends { count: number; lines: number[] }>(store: Map<string, R>, k: string, make: () => R) => {
+            const r = store.get(k) ?? make();
             const line = lineOf(sf, n.getStart(sf));
             r.count++;
             if (!r.lines.includes(line)) r.lines.push(line);
-            refs.set(k, r);
+            store.set(k, r);
             if (from === topLevelId && !decls[topLevelId]) decls[topLevelId] = { file: f, name: "(top-level)", kind: "Statements", start: lineOf(sf, stmt.getStart(sf)), end: lineOf(sf, sf.getEnd()), exported: false };
-          }
+          };
+          const kind: Ref["kind"] = inTypePosition(n) ? "type" : "value";
+          if (to && to !== from) use(refs, `${from}\t${to}\t${kind}`, () => ({ from, to, kind, count: 0, lines: [] }));
+          else if (pkg && name) use(packageRefs, `${from}\t${pkg.spec}#${name}\t${kind}`, () => ({ from, package: pkg.spec, name, kind, count: 0, lines: [] }));
         }
         ts.forEachChild(n, (c) => visit(c, owner));
       };
@@ -221,5 +227,5 @@ export function analyzeTs({ target, files, jsFiles, tracked, packageDirs }: { ta
     return d && ts.isVariableDeclaration(d) && d.initializer ? stringOf(d.initializer, unknown) : unknown;
   };
   const ctx = { ts, checker, sources, decls, declOfNode, topNode, topOf, symbolTarget, lineOf, rel, fileSet, resolve, sym, aliased, importOf, text, calleeText, isFn, unwrap, outer, returnedBy, stringOf };
-  return { ctx, decls, refs: [...refs.values()], parseErrors: jsFiles.filter((f) => files[f].parseError).length, tsconfigs: tsconfigs.length };
+  return { ctx, decls, refs: [...refs.values()], packageRefs: [...packageRefs.values()], parseErrors: jsFiles.filter((f) => files[f].parseError).length, tsconfigs: tsconfigs.length };
 }

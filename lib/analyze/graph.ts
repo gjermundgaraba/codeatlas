@@ -199,7 +199,7 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
 
   yield* writeJSON(atlas.facts("files.json"), files);
   yield* writeJSON(atlas.facts("edges.json"), edgeList);
-  yield* writeJSON(atlas.facts("graph.json"), { head, decls: tsGraph?.decls ?? {}, refs: tsGraph?.refs ?? [] });
+  yield* writeJSON(atlas.facts("graph.json"), { head, decls: tsGraph?.decls ?? {}, refs: tsGraph?.refs ?? [], packageRefs: tsGraph?.packageRefs ?? [] });
   yield* (calls ? writeJSON(atlas.facts("calls.json"), calls) : remove(atlas.facts("calls.json")));
   yield* (units ? writeJSON(atlas.facts("units.json"), units) : remove(atlas.facts("units.json")));
   yield* writeJSON(atlas.facts("modules.json"), modules);
