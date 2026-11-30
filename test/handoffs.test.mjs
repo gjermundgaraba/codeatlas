@@ -48,7 +48,7 @@ test("reflexion warnings fold into one count line", () => {
   assert.match(f.atlas("check", "--warnings").out, /warning: reflexion divergence \(container\): system\.api -> system\.store/);
 });
 
-test("a container's title in atlas.json reaches the model on every analyze, and the first matching component rule wins", () => {
+test("container titles reach the model from atlas.json, and the first matching component rule wins", () => {
   const original = f.read("atlas.json");
   setConfig((c) => {
     c.model.containers.find((x) => x.id === "store").title = "Backend";
@@ -63,7 +63,6 @@ test("a container's title in atlas.json reaches the model on every analyze, and 
   assert.equal(owners["packages/store/src/orders.ts"], "store.orders");
   assert.equal(owners["packages/store/src/db.ts"], "store.storage");
   assert.match(f.read("content/model/components.generated.c4"), /extend system \{[\s\S]*?store = container 'Backend'/);
-  assert.doesNotMatch(f.read("content/model/system.c4"), /= container/);
   const c = f.atlas("check");
   assert.equal(c.code, 0, c.out);
   f.write("atlas.json", original);

@@ -75,7 +75,7 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
     L.push(`  extend system.${cid} {`);
     for (const c of list.sort((a, b) => a.id.localeCompare(b.id))) {
       c.members.sort();
-      const title = c.rule ? c.rule.title ?? c.id : c.module!.split("/").slice(-1)[0];
+      const title = c.rule?.title ?? c.module!.split("/").slice(-1)[0];
       L.push(`    ${c.id} = component '${q(title)}' {`);
       if (c.rule?.technology) L.push(`      technology '${q(c.rule.technology)}'`);
       L.push(`      description '${q(c.rule?.description ?? `${c.members.length} files, ${c.loc} lines in ${c.module}`)}'`);
@@ -142,7 +142,7 @@ export const componentKey = (container: string, module: string) => `${container}
 type Inventory = { manifests: string[]; deploy: string[]; docs: string[] };
 function containerBlock(c: Container, inv: Inventory) {
   const dirOf = (c.paths[0] || ".").replace(/\/$/, "");
-  const evidence = inv.manifests.find((m) => path.posix.dirname(m) === dirOf) ?? (c.paths[0] ? dirOf : "TODO");
+  const evidence = inv.manifests.find((m) => path.posix.dirname(m) === dirOf) ?? (c.paths[0] ? dirOf : inv.docs[0] ?? "TODO");
   return [
     `    ${c.id} = container '${q(c.title)}' {`,
     ...(c.technology ? [`      technology '${q(c.technology)}'`] : []),
