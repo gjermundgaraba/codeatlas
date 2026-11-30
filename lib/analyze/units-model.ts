@@ -31,7 +31,7 @@ export function unitsSpec(handC4: string[]) {
   }
   return [
     ...["component", "external"].filter((k) => !handKinds.has(k)).map((k) => (k === "external" ? "  element external {\n    style {\n      color muted\n    }\n  }" : `  element ${k}`)),
-    ...["unit", "entry", "wiring", "imports", ...ENTRY_KINDS].filter((t) => !handTags.has(t)).map((t) => `  tag ${t}`),
+    ...["generated", "unit", "entry", "wiring", "imports", ...ENTRY_KINDS].filter((t) => !handTags.has(t)).map((t) => `  tag ${t}`),
   ];
 }
 
@@ -211,7 +211,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
     relations++;
     const names = [...r.names].sort();
     const label = r.wiring ? `composes ${names.slice(0, 3).join(", ")}${names.length > 3 ? ", …" : ""}` : `yields ${names.slice(0, 4).join(", ")}${names.length > 4 ? ", …" : ""}`;
-    lines.push(`  ${r.from} -> ${r.to} '${q(label)}' {`);
+    lines.push(`  ${r.from} -> ${r.to} '${q(label)}' {`, "    #generated");
     for (const t of r.tags) lines.push(`    #${t}`);
     lines.push("    metadata {", "      source 'static'", `      evidence '${q(`${r.wiring ? "Layer composition" : `yield* (${r.count}x)`} at ${[...new Set(r.ev)].slice(0, 5).join("; ")}`)}'`, "    }", "  }");
   }

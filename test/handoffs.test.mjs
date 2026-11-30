@@ -389,3 +389,36 @@ test("a workspace package's root conditional export resolves to its tracked entr
   const imports = JSON.parse(f.read("facts/files.json"))["packages/api/src/checkout.ts"].imports.map((i) => [i.spec, i.file ?? "unresolved"]);
   assert.deepEqual(imports, [["@shop/store", "packages/store/src/orders.ts"], ["@shop/gone", "unresolved"]]);
 });
+
+test("an author's relation that makes a view edge read [...] fails check, and a service re-provided inline stays with its layer", () => {
+  const meta = "    metadata {\n      source 'docs'\n      evidence 'README.md'\n    }";
+  const nested = `  system.api.src -> system.store.src 'hands each order over' {\n${meta}\n  }\n  system.api.src -> system.store.src 'reads the stock' {\n${meta}\n  }\n`;
+  f.write("content/model/intent.c4", `model {\n${nested}}\n`);
+  assert.match(f.atlas("check").out, /model view containers: edge system\.api -> system\.store merges \d+ relations and reads \[\.\.\.\]/);
+  f.write("content/model/intent.c4", `model {\n${nested}  system.api -> system.store 'stores orders' {\n${meta}\n  }\n}\n`);
+  const ok = f.atlas("check");
+  assert.equal(ok.code, 0, ok.out);
+  fs.rmSync(path.join(f.dir, "content/model/intent.c4"));
+
+  f.writeRepo("packages/store/src/clock.ts", `import { Context, Layer } from "effect";
+export class Clock extends Context.Service<Clock, { readonly now: () => number }>()("Clock") {
+  static readonly layer = Layer.succeed(Clock, { now: () => 0 });
+}
+`);
+  f.writeRepo("packages/api/src/jobs.ts", `import { Effect } from "effect";
+import { Clock } from "../../store/src/clock.js";
+export const runJobs = Effect.gen(function* () {
+  const clock = yield* Clock;
+  return yield* Effect.succeed(clock.now()).pipe(Effect.provideService(Clock, clock));
+});
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "clock");
+  const original = f.read("atlas.json");
+  setConfig((c) => { c.model.componentsFrom = "units"; });
+  const a = f.atlas("analyze");
+  assert.equal(a.code, 0, a.out);
+  assert.match(f.read("content/model/components.generated.c4"), /component 'Clock' \{[\s\S]*?description 'Provided by Clock\.layer\. 1 file/);
+  f.write("atlas.json", original);
+  assert.equal(f.atlas("analyze").code, 0);
+});

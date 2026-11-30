@@ -104,7 +104,7 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
     if (!extraTags) continue;
     const top = Object.entries(names).sort((x, y) => y[1] - x[1]).slice(0, 3).map(([n]) => n);
     relations++;
-    L.push(`  system.${a} -> system.${b} '${q(top.join(", ") || "imports")}' {`);
+    L.push(`  system.${a} -> system.${b} '${q(top.join(", ") || "imports")}' {`, "    #generated");
     if (ps.length < 2) L.push("    #weak");
     else drawn[k] = ps.length;
     for (const t of extraTags) L.push(`    #${t}`);
@@ -249,7 +249,7 @@ function componentViews(containers: readonly Container[], comp: Record<string, C
       views.push(`  view ${c.id}Components${suffix} {
     title '${title}'${description}
     include ${g.map((id) => `system.${c.id}.${id}`).join(", ")}
-    exclude * -> * where tag is #weak
+    exclude * -> * where tag is #weak or tag is not #generated
   }`);
     });
   }
