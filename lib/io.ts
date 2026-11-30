@@ -127,6 +127,7 @@ export const loadFacts = (atlas: Atlas) =>
       entries: yield* readEntries(atlas),
       fileEdges: (yield* readJSON(atlas.facts("edges.json"))) as FileEdge[],
       owner: (yield* readJSON(atlas.facts("model-map.json"))) as Record<string, string>,
+      unitMap: (yield* readJSON(atlas.facts("unit-map.json"), {})) as Record<string, string>,
       moduleOrder: (yield* readText(atlas.facts("module-order.txt"))).split("\n").filter(Boolean),
     };
   });

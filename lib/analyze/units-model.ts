@@ -1,6 +1,6 @@
 import path from "node:path";
 import { citation, q, type AtlasConfig } from "../util.ts";
-import { type Entry, type Files, type Graph, type Layer, type Service, type Units } from "../facts.ts";
+import { declOf, type Entry, type Files, type Graph, type Layer, type Service, type Units } from "../facts.ts";
 import { EDGES } from "../edges.ts";
 
 interface EntryUnit { unit: string; kind?: string; label: string; file: string; line: number | undefined; wiring?: boolean }
@@ -46,7 +46,6 @@ export function generatedSpec(handC4: string[]) {
 export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, files }: { units: Units | null; entries: Entry[]; graph: Graph; owner: Record<string, string>; files: Files }) {
   if (!units) return { note: "no framework units in facts/units.json (no adapter for this code); components come from folders" };
   const cfgExt = config.model?.externals ?? {};
-  const declOf = (id: string) => id.replace(/(#[^.#]+)\..*$/, "$1");
   const areaOfFile = (f: string): string | undefined => owner[f];
   const containerOf = (key: string | undefined) => key?.split(".")[0];
   const span = (id: string) => graph.decls[id] ?? null;
@@ -222,6 +221,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
   for (const r of Object.values(rel)) if (r.to.startsWith("system.")) (byArea[`${areaOfRef(r.from)} -> ${areaOfRef(r.to)}`] ??= []).push(r);
   const areaRelations = Object.fromEntries(Object.entries(byArea).map(([k, rs]) => [k, { count: rs.reduce((n, r) => n + r.count, 0), label: relationLabel(rs) }]));
   return {
+    unitOf: Object.fromEntries(Object.entries(member).map(([d, k]) => [d, comps[k].ref!.replace(/^system\./, "")])),
     children,
     lines,
     areaRelations,

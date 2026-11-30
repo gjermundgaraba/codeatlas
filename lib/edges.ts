@@ -48,6 +48,12 @@ export function depEdges({ graph, units, entries, fileEdges }: EdgeFacts): Edge[
   return edges;
 }
 
+export function finestEdges({ fileEdges, ...facts }: EdgeFacts): Edge[] {
+  const filesWithDeclarations = new Set(Object.values(facts.graph.decls).map((d) => d.file));
+  const fallbackImports = fileEdges.filter(({ from, to }) => !filesWithDeclarations.has(from) && !filesWithDeclarations.has(to));
+  return depEdges({ ...facts, fileEdges: fallbackImports });
+}
+
 export function packageEdges(files: Files): Edge[] {
   const edges: Edge[] = [];
   for (const [f, r] of Object.entries(files)) {

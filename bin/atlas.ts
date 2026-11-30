@@ -11,7 +11,7 @@ import { AtlasError, ROOT, type AtlasConfig } from "../lib/util.ts";
 import { loadFacts, exists, listFiles, loadAtlas, makeDirectory, readJSON, readText, run, writeJSON, writeText, type Atlas } from "../lib/io.ts";
 import { analyzeGraph } from "../lib/analyze/graph.ts";
 import { analyzeGit } from "../lib/analyze/git-signals.ts";
-import { REFLEXION_CLASSES } from "../lib/facts.ts";
+import { REFLEXION_CLASSES, REFLEXION_LEVELS } from "../lib/facts.ts";
 import { writeSummary } from "../lib/analyze/summary.ts";
 import { generateModel } from "../lib/analyze/model.ts";
 import { check, type CheckResult } from "../lib/check.ts";
@@ -21,7 +21,7 @@ import { query } from "../lib/query.ts";
 import { LEVEL_NAMES, QUESTIONS } from "../lib/query-core.ts";
 import { describeRules, draftRule, parseRules, ruleFacts, runRules, violationLabel, type Violation } from "../lib/rules.ts";
 import { describeAudits } from "../lib/content.ts";
-import { exportModel, reflexionText, writeReflexion } from "../lib/reflexion.ts";
+import { loadModel, reflexionText, writeReflexion } from "../lib/reflexion.ts";
 import { flow, writeFlow } from "../lib/flow.ts";
 import { diff, diffText } from "../lib/diff.ts";
 import { standalonePage } from "../lib/diff-site.ts";
@@ -160,10 +160,11 @@ const rules = Command.make("rules", { try: opt(Flag.String("try")), json: bool("
     if (r.problems.length) process.exitCode = 1;
 }))).pipe(described("evaluates content/rules.md (or one draft rule with --try \"<rule>\") and lists every violation"));
 
-const reflexion = Command.make("reflexion", { level: opt(Flag.Literals("level", ["container", "component"])), class: opt(Flag.Literals("class", REFLEXION_CLASSES)), evidence: Flag.Int("evidence").pipe(Flag.withDefault(5)), json: bool("json") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
-    const r = yield* writeReflexion(atlas, yield* exportModel(atlas), yield* loadFacts(atlas));
+const reflexion = Command.make("reflexion", { level: opt(Flag.Literals("level", REFLEXION_LEVELS)), class: opt(Flag.Literals("class", REFLEXION_CLASSES)), evidence: Flag.Int("evidence").pipe(Flag.withDefault(5)), json: bool("json") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+    const m = yield* loadModel(atlas).pipe(Effect.catchTag("ModelInvalid", (e) => new AtlasError({ message: `content/model does not validate:\n${e.errors.join("\n")}` })));
+    const r = yield* writeReflexion(atlas, m?.model ?? null, yield* loadFacts(atlas));
     process.stdout.write((c.json ? JSON.stringify(r, null, 2) : reflexionText(r, { level: c.level, cls: c.class, evidence: c.evidence })) + "\n");
-}))).pipe(described("declared model vs actual dependencies: convergences, divergences, absences (--level container|component, --class divergence)"));
+}))).pipe(described("declared model vs actual dependencies: convergences, divergences, absences (--level container|component|unit, --class divergence)"));
 
 const flowCmd = Command.make("flow", {
   entry: Argument.String("entry"),
@@ -193,9 +194,12 @@ const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argu
 }))).pipe(described("what a change (<base>..<head>) does to the architecture, with no agent: touched components, new and removed dependencies, blast radius, new cycles, rules and divergences, missing co-change partners -> facts/changes/<id>.json and build/changes/<id>.html"));
 
 function report(r: CheckResult, warnings: boolean) {
-  console.log(`check @ ${r.head.slice(0, 8)}: ${r.claims} claims across ${r.sources} pages/walkthroughs${r.model ? `; model ${r.model.items} items` : ""}`);
+  const s = r.sources;
+  console.log(`check @ ${r.head.slice(0, 8)}: ${r.claims} claims across ${s.pages} pages, ${s.walkthroughs} walkthroughs, ${s.views} views${r.model ? `; model ${r.model.items} items` : ""}`);
+  if (r.modelSkipped) console.log(`model: not checked (--no-model): model evidence, reflexion and ${r.modelSkipped.length} model: embeds${r.modelSkipped.length ? ` (${r.modelSkipped.join(", ")})` : ""}`);
   if (r.audits.length) console.log(`audits: ${describeAudits(r.audits)}`);
   if (r.unverified) console.log(`UNVERIFIED markers: ${r.unverified}`);
+  if (r.todos.length) console.log(`TODO markers: ${r.todos.length} (${r.todos.join(", ")})`);
   if (r.rules) console.log(`rules: ${r.rules.rules} (${describeRules(r.rules)}); details in build/rules.json and \`atlas rules\``);
   const rx = r.reflexionWarnings;
   if (rx.length && !warnings) {

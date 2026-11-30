@@ -35,6 +35,7 @@ export interface Layer { id: string; name: string; file: string; start: number; 
 export interface External { name: string; module: string; requiredBy: string[] }
 export interface Entry { kind: string; label: string; file: string; line: number; unit: string; method?: string; path?: string }
 export interface CallEntry extends Entry { end: number }
+export const declOf = (id: string) => id.replace(/(#[^.#]+)\..*$/, "$1");
 export const entryId = (e: Pick<Entry, "kind" | "file" | "line">) => `entry:${e.kind}:${e.file}:${e.line}`;
 export const entryNamed = (e: Pick<Entry, "kind" | "label">, q: string) => [e.label, `${e.kind} ${e.label}`].some((x) => x.toLowerCase() === q.toLowerCase());
 export interface Use { from: string; to: string; count: number; file: string; line: number }
@@ -140,6 +141,8 @@ export const DiagramSpec = Schema.Struct({
 export type DiagramSpec = typeof DiagramSpec.Type;
 
 export const REFLEXION_CLASSES = ["convergence", "divergence", "absence"] as const;
+export const REFLEXION_LEVELS = ["container", "component", "unit"] as const;
+export type ReflexionLevelId = (typeof REFLEXION_LEVELS)[number];
 export const ReflexionLevel = Schema.Struct({
   nodes: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String, title: Schema.String })),
   arrows: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String, cls: Schema.Literals(REFLEXION_CLASSES), total: Schema.Number, weak: Schema.Boolean, row: Schema.String })),

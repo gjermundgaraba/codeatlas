@@ -101,6 +101,7 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   }
   L.push("}", "", "views {", ...componentViews(cfg.containers, comp, drawn, titles), "}", "");
   yield* writeText(path.join(dir, "components.generated.c4"), L.join("\n"));
+  yield* writeJSON(atlas.facts("unit-map.json"), unitsOn?.unitOf ?? {});
   return { components: Object.keys(comp).length, relations, unmatched, units: units && ("stats" in units ? units.stats : { note: units.note }) };
 });
 

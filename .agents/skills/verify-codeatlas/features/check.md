@@ -6,14 +6,16 @@
 
 - `check-pass` prints `no problems` and exits 0 on valid content.
 - `check-citation` rejects a citation whose range is outside the cited file.
+- `check-uncited` rejects a paragraph, bullet or table row on a page that is not `kind: note` when it ends without a citation, `(facts: …)` or `UNVERIFIED:`, unless it asks a question; a wrapped paragraph or bullet is judged on its end, and HTML blocks are skipped.
 - `check-embed` rejects an embed that names no view, chart, eval, agent file, model view or walkthrough.
 - `check-shape` rejects a walkthrough, diagram, change or eval file with a wrong type or an unknown key, naming the file and the field's path.
 - `check-diagram` checks diagram edges like citations, including that an edge's line calls the node it points at.
-- `check-model` checks model evidence: every item cites tracked lines, a hand relation's cited lines must reach code in its target (every range counts, by its calls and the declarations it names), only an element inside the cited file's component owns that code, so an external or store is never judged as a target, and a view stays within 12 drawn elements, not counting parent boxes.
+- `check-model` checks model evidence, each problem led by the `.c4` file and line it comes from: every item cites tracked lines, a hand relation's cited lines must reach code in its target (every range counts, by its calls and the declarations it names), only an element inside the cited file's component owns that code, so an external or store is never judged as a target, and a view stays within 12 drawn elements, not counting parent boxes.
 - `check-audit` rejects a claim audited `wrong` until its row is marked fixed, and an unfixed row that matches no claim. It counts every row it accepts, including a fixed row whose claim text changed, and the site shows the same counts.
 - `check-unverified` counts `UNVERIFIED:` markers.
+- `check-todo` lists every `TODO:` in page prose and in model titles and descriptions, by place, without failing.
 - `check-warnings` folds reflexion warnings into one count line, and lists them instead with `--warnings`.
-- `check-no-model` skips the LikeC4 model and its checks with `--no-model`.
+- `check-no-model` skips the LikeC4 model and its checks with `--no-model`, and says what it skipped, naming each `model:` embed.
 
 ## How to get to it (user POV)
 
@@ -26,13 +28,15 @@ Preconditions:
 
 - The README's baseline atlas; its `check` printed `no problems`.
 
-- **Pass.** Run `$A check; echo $?`. It counts 4 claims (`orders#1`, the diagram's node `api` and edge 1, and the starter model's `system` element), folds the divergences into one `reflexion:` line, and ends `no problems` and `0`. `build/claims.jsonl` holds `orders#1`.
+- **Pass.** Run `$A check; echo $?`. It prints `4 claims across 1 pages, 0 walkthroughs, 1 views` (`orders#1`, the diagram's node `api` and edge 1, and the starter model's `system` element), `TODO markers: 1 (system.c4:26: model element system)` for the starter description, folds the divergences into one `reflexion:` line, and ends `no problems` and `0`. `build/claims.jsonl` holds `orders#1`.
 - **Reflexion warnings.** Run `$A check --warnings`. It prints one `warning: reflexion divergence` line each for `system.api -> system.store` and `system.api.src -> system.store.src`, and no `reflexion:` count line.
 - **Bad citation.** Append `It returns the id. ⟦packages/api/src/server.ts#L50⟧` to `content/pages/orders.md` and run `$A check; echo $?`. The problem names `orders:10`, the citation and `range outside`, and the exit code is `1`. Remove the line.
+- **Uncited line.** Append `It has 91 revisions and no tests.` and `Each order is saved once (facts: hotspots).` as two paragraphs and run `$A check --no-model; echo $?`. The problem names `orders:11`, says `ends without a citation: "It has 91 revisions and no tests."`, says nothing about the facts line, and the exit code is `1`. Remove the lines.
+- **No model.** Run `$A check --no-model`. It prints `model: not checked (--no-model): model evidence, reflexion and 1 model: embeds (orders:7 model:containers)`.
 - **Bad embed.** Append `![Chart](chart:hotspotz)` to the page and run `$A check`. The problem names `orders:10` and says `chart:hotspotz is not a chart`. Remove the line.
 - **Unknown key.** In `content/views/order.json`, rename the edge's `label` key to `lable` and run `$A check --no-model`. The problem names `view/order` and the field `(edges.0.lable)`. Restore the file.
 - **Diagram edge.** In `content/views/order.json`, change node `store`'s label to `db` and run `$A check --no-model`. The problem names `view/order edge 1 api -> store` and says the line calls or names `saveOrder`, not `db`. Restore the label.
-- **Model evidence.** Write `content/model/made-up.c4` with `extend system.store.src { orders = component 'Order array' }` citing `⟦packages/store/src/db.ts#L1⟧`, a `ledger = external 'Ledger'` citing the same line, and relations `system.api.src -> system.store.src.orders` and `system.api.src -> ledger`, each citing `⟦packages/api/src/server.ts#L5⟧`. `$A check` says the first relation's evidence `calls or names saveOrder, not code in system.store.src.orders` and says nothing about `ledger`. Delete the file.
+- **Model evidence.** Write `content/model/made-up.c4` with `extend system.store.src { orders = component 'Order array' }` citing `⟦packages/store/src/db.ts#L1⟧`, a `ledger = external 'Ledger'` citing the same line, and relations `system.api.src -> system.store.src.orders` and `system.api.src -> ledger`, each citing `⟦packages/api/src/server.ts#L5⟧`. `$A check` says `made-up.c4:<line>: model relation system.api.src -> system.store.src.orders: its evidence calls or names saveOrder, not code in system.store.src.orders` and says nothing about `ledger`. Citing `⟦packages/api/src/server.ts#L1⟧`, the line that imports `saveOrder`, gets the same problem, since an import names what it imports. Delete the file.
 - **Audit wrong, then fixed.** Read the `orders#1` row's `id`, `key` and `claim` from `build/claims.jsonl` and write `content/audits/v1.jsonl` with one row `{"id","key","text","verdict":"wrong","note":"it is an array"}`. `$A check` exits 1 with `orders#1: audited wrong and not marked fixed: …`. Add `"fixed":true`; `$A check` counts `audits: 1 audited (1 wrong; 1 fixed)` and prints `no problems`. Delete the file.
 - **UNVERIFIED.** Append `UNVERIFIED: orders are never deleted.` to the page. `$A check` prints `UNVERIFIED markers: 1` and still `no problems`. Remove the line.
 
@@ -40,4 +44,5 @@ Preconditions:
 
 - `check` reads the target at the commit in `facts/head.txt`, the one `analyze` last saw, not the target's current `HEAD`.
 - `--no-model` also skips model evidence, `model:` embeds and reflexion, so run without it for a change to those.
+- `check` loads the model through LikeC4's JS API; a `.c4` that does not validate fails with one `file.c4:line: message` problem per error.
 - An audit row matches its claim by `key`, else by its text when it has one; only a row without text falls back to the id.

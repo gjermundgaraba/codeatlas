@@ -1,12 +1,12 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { loadFacts, exists, likec4, listFiles, readJSON, readJSONL, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
+import { loadFacts, exists, listFiles, readJSON, readJSONL, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Facts, type Io, type Lines } from "./io.ts";
 import { CITE_RE, citedRange, hash16, overBudget } from "./util.ts";
-import { CHARTS, EMBED_RE, VERDICTS, citationGroups, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
-import { callTargets, findScopes, scopeChain, type Calls, type Graph } from "./facts.ts";
+import { CHARTS, EMBED_RE, VERDICTS, citationGroups, uncitedEndings, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
+import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
 import { parseRules, ruleFacts, runRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./query.ts";
-import { exportModel, writeReflexion, type Reflexion } from "./reflexion.ts";
+import { loadModel, writeReflexion, type Reflexion } from "./reflexion.ts";
 
 export type CheckResult = Effect.Success<ReturnType<typeof check>>;
 export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(function* () {
@@ -22,6 +22,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   let reflexionWarnings: Reflexion["warnings"] = [];
   const claims: Claim[] = [];
   let unverified = 0;
+  const todos: string[] = [];
 
   const evidenceFor = (p: string, a: number, b: number, where: string, read: Lines = lines) => Effect.gen(function* () {
     const ev: Extract<Evidence, { start: number }> = { path: p, start: a, end: b, ok: false };
@@ -61,6 +62,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       if (!prose) continue;
       const at = `${file}:${li + 1 + offset}`;
       if (/\bUNVERIFIED:/.test(line)) unverified++;
+      if (/\bTODO:/.test(line)) todos.push(at);
       for (const [, , kind, arg] of line.matchAll(EMBED_RE)) {
         const missing = embedMissing[kind]?.(arg);
         if (missing) problems.push(`${at}: ${kind}:${arg} ${missing}`);
@@ -74,12 +76,12 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     return n;
   });
   for (const page of pages) {
-    const n = yield* proseClaims(page.slug, page.slug, page.body, page.bodyOffset);
+    yield* proseClaims(page.slug, page.slug, page.body, page.bodyOffset);
+    if (page.kind !== "note") for (const u of uncitedEndings(page.body)) problems.push(`${page.slug}:${u.line + page.bodyOffset}: ends without a citation: ${JSON.stringify(u.text.length > 80 ? u.text.slice(0, 79) + "…" : u.text)}; cite it, mark it UNVERIFIED:, or make the page kind: note`);
     if (page.slug === "guide") {
       const pictures = pageEmbeds(page.body).filter((e) => ["view", "model", "walkthrough"].includes(e.kind)).length;
       if (pictures < 3) problems.push(`guide: ${pictures} diagrams; embed at least 3 (view:, model: or walkthrough:)`);
     }
-    if (page.kind !== "note" && n === 0) problems.push(`${page.slug}: no citations (a prose-only page is kind: note)`);
   }
   if (pages.some((p) => pageEmbeds(p.body).some((e) => e.kind === "query"))) problems.push(...checkQueryEmbeds(yield* facts, pages));
 
@@ -113,7 +115,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
 
   const diagrams = yield* loadDiagrams(atlas);
   const calls: Calls | null = yield* readJSON(atlas.facts("calls.json"), null);
-  const uses = calls ? usesOf(calls, (yield* facts).graph) : [];
+  const uses = calls ? usesOf(calls, yield* facts) : [];
   for (const dg of diagrams) {
     const slug = `view/${dg.id}`;
     for (const e of dg.problems) problems.push(`${slug}: ${e}`);
@@ -137,24 +139,26 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     for (const { where, text } of texts) for (const g of citationGroups(text)) yield* citations(g.items, `${slug} ${where} at ${facts.head.slice(0, 8)}`, atHead);
   }
 
-  const checkModel = (model: any) => Effect.gen(function* () {
+  const checkModel = (model: any, at: Record<string, string>) => Effect.gen(function* () {
     const items: [string, string, any][] = [
       ...Object.entries<any>(model.elements ?? {}).map(([k, v]): [string, string, any] => ["element", k, v]),
       ...Object.entries<any>(model.relations ?? {}).map(([k, v]): [string, string, any] => ["relation", k, v]),
       ...Object.entries<any>(model.deployments?.elements ?? {}).filter(([, v]) => v.kind || v.metadata).map(([k, v]): [string, string, any] => ["deployment", k, v]),
     ];
     const code = new Map<string, EvidenceRange[]>();
-    const relations: { label: string; target: string; ranges: EvidenceRange[] }[] = [];
+    const relations: { where: string; target: string; ranges: EvidenceRange[] }[] = [];
     const generated = (item: any) => (item.tags ?? []).includes("generated");
     for (const [kind, key, item] of items) {
       const label = kind === "relation" ? `${item.source.model} -> ${item.target.model}` : key;
-      const where = `model ${kind} ${label}`;
+      const where = `${at[`${kind} ${key}`]}: model ${kind} ${label}`;
+      const description = item.description?.md ?? item.description?.txt ?? item.description ?? "";
+      if (/\bTODO:/.test(`${item.title ?? ""} ${description}`)) todos.push(where);
       const evidence = yield* citations([...String(item.metadata?.evidence ?? "").matchAll(CITE_RE)], where);
       if (!evidence.some((e) => e.path)) problems.push(`${where}: cites no lines; its evidence needs a ⟦path#La-Lb⟧ citation (see \`atlas brief model\`)`);
       const ranges = evidence.flatMap((e) => (e.path && e.ok ? [e] : []));
       if (kind === "element") code.set(key, ranges);
-      if (kind === "relation" && !generated(item)) relations.push({ label, target: item.target.model, ranges });
-      if (!generated(item)) claims.push({ id: `model/${kind}/${label}`, key: hash16(`model\n${kind}\n${label}`), kind: "model", page: "model", claim: `${item.title ?? label}${item.description ? ": " + (item.description.txt ?? item.description) : ""}`, evidence });
+      if (kind === "relation" && !generated(item)) relations.push({ where, target: item.target.model, ranges });
+      if (!generated(item)) claims.push({ id: `model/${kind}/${label}`, key: hash16(`model\n${kind}\n${label}`), kind: "model", page: "model", claim: `${item.title ?? label}${description ? ": " + description : ""}`, evidence });
     }
     const { owner, files } = yield* facts;
     const within = (id: string, root: string) => id === root || id.startsWith(root + ".");
@@ -164,37 +168,35 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const cited = [...code].filter(([id]) => within(id, r.target)).flatMap(([id, rs]) => rs.filter((t) => ownsCode(id, t.path)));
       const hits = Object.values(calls.scopes).filter((s) => owned.has(s.file) || cited.some((t) => s.file === t.path && s.start >= t.start && s.end <= t.end)).map((s) => s.id);
       const names = callsElsewhere(calls, uses, r.ranges, new Set(hits));
-      if (names) problems.push(`model relation ${r.label}: its evidence calls or names ${names}, not code in ${r.target}; cite the line that calls into ${r.target}`);
+      if (names) problems.push(`${r.where}: its evidence calls or names ${names}, not code in ${r.target}; cite the line that calls into ${r.target}`);
     }
     for (const v of Object.values<any>(model.views ?? {})) {
       if (!v.sourcePath) continue;
+      const where = `${at[`view ${v.id}`]}: model view ${v.id}`;
       const over = overBudget(v._type, (v.nodes ?? []).filter((n: any) => !n.children?.length).length, (v.edges ?? []).length);
-      if (over) problems.push(`model view ${v.id}: ${over}, not counting the parent boxes LikeC4 draws around included elements (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
+      if (over) problems.push(`${where}: ${over}, not counting the parent boxes LikeC4 draws around included elements (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
       for (const e of v.edges ?? []) {
         if (e.label !== "[...]") continue;
         const titles = [...new Set<string>(e.relations.map((id: string) => model.relations[id].title).filter(Boolean))];
-        problems.push(`model view ${v.id}: edge ${e.source} -> ${e.target} merges ${e.relations.length} relations (${titles.slice(0, 3).map((t) => `'${t}'`).join(", ")}${titles.length > 3 ? ", …" : ""}) and reads [...]; say what they carry in one title in the view: include ${e.source} -> ${e.target} with { title '…' }`);
+        problems.push(`${where}: edge ${e.source} -> ${e.target} merges ${e.relations.length} relations (${titles.slice(0, 3).map((t) => `'${t}'`).join(", ")}${titles.length > 3 ? ", …" : ""}) and reads [...]; say what they carry in one title in the view: include ${e.source} -> ${e.target} with { title '…' }`);
       }
     }
     return { items: items.length };
   });
 
-  let modelStats = null;
-  const mdir = atlas.content("model");
-  if (model && (yield* listFiles(mdir, ".c4")).length) {
-    const v = yield* likec4(["validate", mdir]);
-    if (v.code !== 0) problems.push(`model: likec4 validate failed:\n${(v.stdout + v.stderr).trim().split("\n").slice(-25).join("\n")}`);
-    else {
-      const exported = yield* exportModel(atlas).pipe(Effect.catchTag("AtlasError", (e) => Effect.sync(() => { problems.push(`model: ${e.message}`); return null; })));
-      if (exported) {
-        modelStats = yield* checkModel(exported);
-        for (const page of pages) for (const e of pageEmbeds(page.body)) if (e.kind === "model" && !exported.views?.[e.arg]) problems.push(`${page.slug}: model:${e.arg} is not a view in content/model`);
-        const rx = yield* writeReflexion(atlas, exported, yield* facts);
-        reflexionWarnings = rx.warnings;
-        problems.push(...rx.problems);
-      }
-    }
-  }
+  const modelEmbeds = pages.flatMap((p) => pageEmbeds(p.body).filter((e) => e.kind === "model").map((e) => ({ at: `${p.slug}:${e.li + 1 + p.bodyOffset}`, view: e.arg })));
+  const modelStats = !model ? null : yield* loadModel(atlas).pipe(
+    Effect.flatMap((loaded) => Effect.gen(function* () {
+      const stats = loaded && (yield* checkModel(loaded.model, loaded.at));
+      for (const e of modelEmbeds) if (!loaded?.model.views[e.view]) problems.push(`${e.at}: model:${e.view} is not a view in content/model`);
+      if (!loaded) return null;
+      const rx = yield* writeReflexion(atlas, loaded.model, yield* facts);
+      reflexionWarnings = rx.warnings;
+      problems.push(...rx.problems);
+      return stats;
+    })),
+    Effect.catchTag("ModelInvalid", (e) => Effect.sync(() => { problems.push(...e.errors); return null; })),
+  );
 
   let rules = null;
   if (yield* exists(atlas.content("rules.md"))) {
@@ -224,14 +226,15 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   }
 
   yield* writeJSONL(atlas.build("claims.jsonl"), claims.map((c) => ({ head, ...c })));
-  return { head, claims: claims.length, sources: pages.length + walkthroughs.length + diagrams.length, unverified, problems, reflexionWarnings, model: modelStats, audits, rules };
+  return { head, claims: claims.length, sources: { pages: pages.length, walkthroughs: walkthroughs.length, views: diagrams.length }, unverified, todos, problems, reflexionWarnings, model: modelStats, modelSkipped: model ? null : modelEmbeds.map((e) => `${e.at} model:${e.view}`), audits, rules };
 });
 
 interface Use { file: string; line: number; to: string }
-function usesOf(calls: Calls, graph: Graph): Use[] {
+function usesOf(calls: Calls, { graph, files }: Pick<Facts, "graph" | "files">): Use[] {
   const sites = calls.sites.flatMap((s) => callTargets(calls.impls, s).map((to) => ({ file: s.file, line: s.line, to })));
   const refs = graph.refs.flatMap((r) => (r.kind === "value" ? r.lines.map((line) => ({ file: graph.decls[r.from]!.file, line, to: r.to })) : []));
-  return [...sites, ...refs];
+  const imports = Object.entries(files).flatMap(([file, f]) => f.imports.flatMap((i) => (i.file && !i.typeOnly ? (i.names ?? []).map((n) => `${i.file}#${n}`).filter((to) => graph.decls[to]).map((to) => ({ file, line: i.line, to })) : [])));
+  return [...sites, ...refs, ...imports];
 }
 
 function missedTargets(calls: Calls, uses: Use[], spec: ParsedDiagram): string[] {
