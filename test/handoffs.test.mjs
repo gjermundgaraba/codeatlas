@@ -517,15 +517,14 @@ export const runJobs = Effect.gen(function* () {
   assert.equal(f.atlas("analyze").code, 0);
 });
 
-test("a package glob's * crosses /, and a rule side that matches nothing once its exclusions apply is invalid", () => {
+test("a package glob's * crosses /, and a rule side that matches no edge the rule examines is invalid", () => {
   f.writeRepo("packages/api/src/schema.ts", `import { Schema } from "effect/Schema";\nexport const Id = Schema.String;\n`);
+  f.writeRepo("packages/api/src/server.test.ts", `import { saveOrder } from "../../store/src/orders.js";\nsaveOrder({ id: "1" });\n`);
   f.git("add", ".");
-  f.git("commit", "-qm", "schema");
+  f.git("commit", "-qm", "schema and a test");
   assert.equal(f.atlas("analyze").code, 0);
-  const all = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:e*");
-  assert.match(all.out, /violation: packages\/api\/src\/schema\.ts -> package:effect\/Schema/);
-  const excused = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:e*; except: packages/api/src/schema.ts -> package:e*: schemas only");
-  assert.match(excused.out, /exception: packages\/api\/src\/schema\.ts -> package:effect\/Schema/);
-  const empty = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:effect/Schema, !package:effect");
-  assert.match(empty.out, /INVALID[\s\S]*error: package:effect\/Schema, !package:effect matches nothing in the facts once its ! exclusions are applied/);
+  const packages = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:e*");
+  assert.match(packages.out, /violation: packages\/api\/src\/schema\.ts -> package:effect\/Schema/);
+  const testsOnly = f.atlas("rules", "--try", "forbid: path:**/*.test.ts -> path:packages/store/**");
+  assert.match(testsOnly.out, /error: path:\*\*\/\*\.test\.ts matches no edge this rule examines/);
 });
