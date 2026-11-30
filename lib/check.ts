@@ -2,7 +2,7 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import { loadFacts, exists, likec4, listFiles, readJSON, readJSONL, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
 import { CITE_RE, citedRange, hash16, overBudget } from "./util.ts";
-import { CHARTS, EMBED_RE, VERDICTS, citationGroups, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Claim, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
+import { CHARTS, EMBED_RE, VERDICTS, citationGroups, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
 import { callTargets, findScopes, scopeChain, type Calls, type Graph } from "./facts.ts";
 import { parseRules, ruleFacts, runRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./query.ts";
@@ -211,21 +211,20 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const byId = new Map(claims.map((c) => [c.id, c]));
   const norm = (t: unknown) => String(t ?? "").replace(/[`*_]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
   const byText = new Map(claims.map((c) => [`${c.page}\n${norm(c.claim)}`, c]));
-  const verdicts: Record<string, number> = Object.fromEntries(VERDICTS.map((v) => [v, 0]));
+  const audits: Audit[] = [];
   for (const f of yield* listFiles(atlas.content("audits"), ".jsonl")) {
     for (const row of yield* readJSONL(f)) {
       const page = row.page ?? String(row.id ?? "").split("#")[0];
       const c = byKey.get(row.key) ?? (row.text ? byText.get(`${page}\n${norm(row.text)}`) : undefined) ?? (row.text ? undefined : byId.get(row.id));
-      if (!c) { if (!row.fixed) problems.push(`${path.basename(f)}: audit row ${row.id ?? row.key} matches no current claim (claim text changed? re-audit it)`); continue; }
-      if (!(row.verdict in verdicts)) { problems.push(`${path.basename(f)}: ${row.id}: verdict must be one of ${Object.keys(verdicts).join(", ")}`); continue; }
-      verdicts[row.verdict]++;
-      c.audit = { verdict: row.verdict, note: row.note, by: row.by ?? path.basename(f, ".jsonl"), fixed: row.fixed };
-      if (row.verdict === "wrong" && !row.fixed) problems.push(`${c.id}: audited wrong and not marked fixed: ${row.note ?? ""}`);
+      if (!c && !row.fixed) { problems.push(`${path.basename(f)}: audit row ${row.id ?? row.key} matches no current claim (claim text changed? re-audit it)`); continue; }
+      if (!VERDICTS.includes(row.verdict)) { problems.push(`${path.basename(f)}: ${row.id}: verdict must be one of ${VERDICTS.join(", ")}`); continue; }
+      audits.push({ page: c?.page ?? page, claim: c?.id, verdict: row.verdict, note: row.note, by: row.by ?? path.basename(f, ".jsonl"), fixed: row.fixed });
+      if (row.verdict === "wrong" && !row.fixed) problems.push(`${c?.id ?? row.id}: audited wrong and not marked fixed: ${row.note ?? ""}`);
     }
   }
 
   yield* writeJSONL(atlas.build("claims.jsonl"), claims.map((c) => ({ head, ...c })));
-  return { head, claims: claims.length, sources: pages.length + walkthroughs.length + diagrams.length, unverified, problems, reflexionWarnings, model: modelStats, verdicts, rules };
+  return { head, claims: claims.length, sources: pages.length + walkthroughs.length + diagrams.length, unverified, problems, reflexionWarnings, model: modelStats, audits, rules };
 });
 
 interface Use { file: string; line: number; to: string }

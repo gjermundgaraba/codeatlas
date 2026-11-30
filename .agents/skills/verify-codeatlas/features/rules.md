@@ -46,7 +46,7 @@ Preconditions:
 
 - **Violation fails check.** Remove the `except:` line. `$A check; echo $?` reports `rule api-not-store violated` with the edge and its line, and `1`.
 - **Stale exception.** Restore the file and add `except: packages/api/src/server.ts -> packages/store/src/db.ts: stale` under the first exception (line 10). `$A rules` lists it as `stale exception at rules.md:10` and exits 1; `$A check` reports `rules.md:10: api-not-store: exception … matches no violation any more` and exits 1.
-- **Invariants page.** Restore the passing file, `$A build`, and open `invariants.html`. The stats read `1 rules`, `0 hold`, `1 hold with 1 known exceptions`, `0 violated`; the table row reads `api-not-store` with `holds with exceptions`; the rule's panel shows the statement, the reason with a `README.md:3` chip, and one known exception, `packages/api/src/server.ts → packages/store/src/orders.ts, allowed because: the one handler stores orders`, with its evidence. Home has an `Invariants` card reading `1 architecture rules: 1 hold, 0 violated`.
+- **Invariants page.** Restore the passing file, `$A build`, and open `invariants.html`. The stats read `1 rules`, `0 hold`, `1 hold with 1 known exceptions`, `0 violated`; the table row reads `api-not-store` with `holds with exceptions`; the rule's panel shows the statement, the reason with a `README.md:3` chip, and one known exception, `packages/api/src/server.ts → packages/store/src/orders.ts, allowed because: the one handler stores orders`, with its evidence. Home has an `Invariants` card reading `1 architecture rules: 0 hold, 1 hold with 1 known exceptions, 0 violated`, the sentence `atlas rules` ends with.
 
 ## Gotchas
 

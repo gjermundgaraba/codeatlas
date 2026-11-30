@@ -297,3 +297,6 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
   const summary = { rules: results.length, holds: count("holds"), excepted: count("holds with exceptions"), exceptions: results.reduce((n, r) => n + r.exceptions.length, 0), violated: count("violated"), invalid: count("invalid") };
   return { head, facts: { edges: facts.edges.length, declarations: facts.decls, units: facts.units }, summary, rules: results, problems, parseProblems: parsed.problems, source: parsed.source };
 }
+
+export const describeRules = (s: RulesResult["summary"]) =>
+  `${s.holds} hold, ${s.excepted} hold with ${s.exceptions} known exceptions, ${s.violated} violated${s.invalid ? `, ${s.invalid} invalid` : ""}`;
