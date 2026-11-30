@@ -2,19 +2,19 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import { CITE_RE, GRAPH_BUDGET, ROOT, esc, type CitedMap } from "./util.ts";
 import { linker, type DiagramSpec } from "./facts.ts";
-import { loadLines, readJSON, readText, type Atlas } from "./io.ts";
+import { loadLines, readText, type Atlas } from "./io.ts";
+import { loadChangeNarration, type ChangeNarration } from "./content.ts";
 import { lineTotals, n, type Change } from "./diff.ts";
 import { siteScript } from "./site-script.ts";
 import { bars, chip, commitChip, figure, island } from "./html.ts";
 
 type Rev = "base" | "head";
-interface Story { intent?: string; callouts?: { text: string }[]; chapters?: { title: string; text?: string; files?: string[] }[] }
 
 const MAX_HUNK_LINES = 240;
 
 export const changePage = (atlas: Atlas, r: Change) =>
   Effect.gen(function* () {
-    const story: Story | null = yield* readJSON(atlas.content("changes", `${r.id}.json`), null);
+    const { value: story } = yield* loadChangeNarration(atlas, r.id);
     const hunks = new Map(yield* Effect.forEach(r.files.filter((f) => !f.binary), (f) =>
       atlas.git("diff", "-M", "--no-color", "-U2", r.base, r.head, "--", ...(f.from ? [f.from, f.path] : [f.path])).pipe(Effect.orElseSucceed(() => ""), Effect.map((t) => [f.path, t] as const))));
     const { body, ev, cited } = renderChange(atlas, r, story, hunks);
@@ -23,7 +23,7 @@ export const changePage = (atlas: Atlas, r: Change) =>
     return { body, ev };
   });
 
-function renderChange(atlas: Atlas, r: Change, story: Story | null, hunks: Map<string, string>) {
+function renderChange(atlas: Atlas, r: Change, story: ChangeNarration | undefined, hunks: Map<string, string>) {
   const ev: CitedMap = {};
   const cited: { k: string; rev: Rev; p: string }[] = [];
   const links = { base: linker(atlas.config.repoUrl, r.base), head: linker(atlas.config.repoUrl, r.head) };
@@ -82,9 +82,9 @@ ${r.blast.entries.length ? `<ul class="entries">${r.blast.entries.slice(0, 15).m
     const cut = Math.max(0, L.length - MAX_HUNK_LINES);
     return `<pre class="hunk">${L.slice(0, MAX_HUNK_LINES).map((l) => `<span class="${l[0] === "+" ? "add" : l[0] === "-" ? "del" : l.startsWith("@@") ? "at" : ""}">${esc(l) || " "}</span>`).join("\n")}${cut ? `\n<span class="at">… ${cut} more lines</span>` : ""}</pre>`;
   };
-  const groups: { title: string; text?: string; files: string[] }[] = story?.chapters?.length ? story.chapters.map((c) => ({ title: c.title, text: c.text, files: [...new Set(c.files ?? [])].filter((p) => r.files.some((x) => x.path === p)) })) : r.review.map((g) => ({ title: g.component, files: g.files }));
-  if (story?.chapters?.length) { const listed = new Set(groups.flatMap((g) => g.files)); const rest = r.files.map((f) => f.path).filter((p) => !listed.has(p)); if (rest.length) groups.push({ title: "Everything else", files: rest }); }
-  const review = `<h2>Review in this order</h2><p class="ui-muted">${story?.chapters?.length ? "Chapters in the order the change builds up." : "Components the others depend on come first."}</p>${groups.map((g, i) => `<h3>${i + 1}. ${esc(g.title)}</h3>${g.text ? `<p>${prose(g.text)}</p>` : ""}${g.files.map((p) => {
+  const groups: { title: string; text?: string; files: string[] }[] = story?.chapters.length ? story.chapters.map((c) => ({ title: c.title, text: c.text, files: [...new Set(c.files)].filter((p) => r.files.some((x) => x.path === p)) })) : r.review.map((g) => ({ title: g.component, files: g.files }));
+  if (story?.chapters.length) { const listed = new Set(groups.flatMap((g) => g.files)); const rest = r.files.map((f) => f.path).filter((p) => !listed.has(p)); if (rest.length) groups.push({ title: "Everything else", files: rest }); }
+  const review = `<h2>Review in this order</h2><p class="ui-muted">${story?.chapters.length ? "Chapters in the order the change builds up." : "Components the others depend on come first."}</p>${groups.map((g, i) => `<h3>${i + 1}. ${esc(g.title)}</h3>${g.text ? `<p>${prose(g.text)}</p>` : ""}${g.files.map((p) => {
     const f = r.files.find((x) => x.path === p)!;
     const ds = (declsBy.get(p) ?? []).map((d) => `<span class="ui-chip" data-change="${d.change}">${d.change === "added" ? "+" : d.change === "removed" ? "−" : "~"} ${esc(d.name)}</span>`).join(" ");
     return `<details class="file"><summary><code>${esc(f.from ? `${f.from} → ${p}` : p)}</code> <span class="ui-num ui-muted">+${f.added} −${f.removed}</span> ${ds}</summary>${f.binary ? "<p class=\"ui-muted\">binary</p>" : hunkHtml(f)}</details>`;

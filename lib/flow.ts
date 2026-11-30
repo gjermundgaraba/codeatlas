@@ -4,6 +4,7 @@ import { loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
 import { AtlasError } from "./util.ts";
 import type { CallEntry, Calls, Cond, Files, Scope, Site, Units } from "./facts.ts";
 import { CONTEXT_RE, FUNCTION_PARAMETER_MEMBER, boundTargets, callTargets, contradicts, findScopes, paramTargets, scopeChain, type Bind } from "./facts.ts";
+import type { WalkthroughNode, WalkthroughStep } from "./content.ts";
 
 interface Reader { e: CallEntry; at: string; hops: number }
 interface Stop { kind: string; site: Site; system?: string; note?: string; tables?: { writes: string[]; reads: string[] }; table?: string; readers?: Reader[] }
@@ -18,11 +19,9 @@ interface TraceNode {
 interface Start { scope: string; entry?: CallEntry; named?: string }
 type Span = [number, number];
 interface StepRec { n: TraceNode; branch: boolean; parentStep: StepRec | null; hops: TraceNode[]; json?: Step }
-interface Step {
-  id: string; label: string; sub: string; from?: string; to?: string; path: string; lines: Span[]; expect: string[]; text: string; out?: string;
-  boundary?: { kind: string; note: string | undefined }; branches?: Omit<Step, "out">[];
-  flow: { scope: string; via: string; when?: string; calls: string[]; stops: string[]; hops?: string[]; alsoCalls?: string[] };
-}
+interface Traced { flow: { scope: string; via: string; when?: string; calls: string[]; stops: string[]; hops?: string[]; alsoCalls?: string[] } }
+type Branch = typeof WalkthroughNode.Encoded & Traced;
+type Step = Omit<typeof WalkthroughStep.Encoded, "from" | "to" | "branches"> & Traced & { from?: string; to?: string; branches?: Branch[] };
 
 const ERROR_BRANCH = new Set(["handler", "catch"]);
 
@@ -424,7 +423,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
       expect,
       text: "",
       ...(r.branch ? {} : { out: "" }),
-      ...(bound ? { boundary: { kind: bound.kind, note: bound.note } } : {}),
+      ...(bound ? { boundary: { kind: bound.kind, note: bound.note ?? "" } } : {}),
       flow: {
         scope: n.scope,
         via: describeVia(n.via, n.through, nameOf),
@@ -511,7 +510,7 @@ const resolveTarget = (calls: Calls, units: Units, q: string) => Effect.gen(func
 const onPath = (n: TraceNode, test: (scope: string) => boolean) => { for (let p: TraceNode | undefined = n; p; p = p.parent) if (test(p.scope)) return true; return false; };
 const shortId = (id: string) => (id.startsWith("external:") ? id.slice(9) : id.split("#")[1] ?? id);
 const slug = (s: string) => s.toLowerCase().replace(/\(.*$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "flow";
-const stripOut = ({ out, ...rest }: Step) => rest;
+const stripOut = ({ out, from, to, branches, ...rest }: Step): Branch => rest;
 function merge(spans: Span[], gap: number) {
   const s = spans.filter(([a]) => a > 0).sort((x, y) => x[0] - y[0]);
   const out: Span[] = [];

@@ -3,7 +3,9 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as SchemaIssue from "effect/SchemaIssue";
 import { AtlasConfig, AtlasError, ROOT } from "./util.ts";
 import type { Calls, FileEdge, Files, Graph, Units } from "./facts.ts";
 
@@ -31,6 +33,14 @@ export const readJSON = (p: string, fallback?: unknown): Io<any> =>
   Effect.flatMap(exists(p), (has) =>
     has ? Effect.flatMap(readText(p), (t) => Effect.try({ try: () => JSON.parse(t), catch: (e) => new AtlasError({ message: (e as Error).message }) }))
     : fallback !== undefined ? Effect.succeed(fallback) : Effect.fail(new AtlasError({ message: `missing ${p}` })));
+const formatIssue = SchemaIssue.makeFormatterStandardSchemaV1();
+export function decodeJSON<S extends Schema.ConstraintDecoder<unknown>>(schema: S, raw: string): { value?: S["Type"]; problems: string[] } {
+  let json: unknown;
+  try { json = JSON.parse(raw); } catch (e) { return { problems: [`invalid JSON ${(e as Error).message}`] }; }
+  const r = Schema.decodeUnknownResult(schema)(json, { errors: "all", onExcessProperty: "error" });
+  if (Result.isSuccess(r)) return { value: r.success, problems: [] };
+  return { problems: formatIssue(r.failure.issue).issues.map((i) => `${i.message}${i.path?.length ? ` (${i.path.join(".")})` : ""}`) };
+}
 export const writeJSON = (p: string, v: unknown) => writeText(p, JSON.stringify(v, null, 1) + "\n");
 export const readJSONL = (p: string): Io<any[]> =>
   Effect.flatMap(exists(p), (has) => (has ? Effect.flatMap(readText(p), (t) => Effect.try({ try: () => t.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l)), catch: (e) => new AtlasError({ message: (e as Error).message }) })) : Effect.succeed([])));
@@ -97,8 +107,8 @@ export const loadAtlas = (dir = ".") =>
       d = up;
     }
     const file = path.join(d, "atlas.json");
-    const config = yield* Schema.decodeUnknownEffect(AtlasConfig, { onExcessProperty: "error" })(yield* readJSON(file)).pipe(
-      Effect.mapError((e) => new AtlasError({ message: `${file}: ${e.message}` })));
+    const { value: config, problems } = decodeJSON(AtlasConfig, yield* readText(file));
+    if (!config) return yield* new AtlasError({ message: `${file}: ${problems.join("; ")}` });
     const target = path.resolve(d, config.target);
     if (!(yield* exists(path.join(target, ".git")))) return yield* new AtlasError({ message: `target ${target} is not a git checkout` });
     const p = (...a: string[]) => path.join(d, ...a);

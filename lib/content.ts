@@ -1,6 +1,7 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { listFiles, readText, type Atlas } from "./io.ts";
+import * as Schema from "effect/Schema";
+import { decodeJSON, exists, listFiles, readText, type Atlas } from "./io.ts";
 import { CITE_RE, overBudget } from "./util.ts";
 
 export const VERDICTS = ["confirmed", "partial", "wrong", "unsupported"];
@@ -21,9 +22,62 @@ export type Page = ReturnType<typeof parsePage>;
 export const loadPages = (atlas: Atlas) =>
   Effect.flatMap(listFiles(atlas.content("pages"), ".md"), (files) =>
     Effect.forEach(files, (f) => Effect.map(readText(f), (raw) => parsePage(path.relative(atlas.content("pages"), f), raw))));
+export const loadWalkthroughs = (atlas: Atlas) =>
+  Effect.flatMap(listFiles(atlas.content("walkthroughs"), ".json"), (files) =>
+    Effect.forEach(files, (f) => Effect.map(readText(f), (raw) => ({ id: path.basename(f, ".json"), ...decodeJSON(WalkthroughFile, raw) }))));
+export const loadChangeNarration = (atlas: Atlas, id: string) => {
+  const f = atlas.content("changes", `${id}.json`);
+  return Effect.flatMap(exists(f), (has) => has ? Effect.map(readText(f), (raw) => decodeJSON(ChangeNarration, raw)) : Effect.succeed({ problems: [] }));
+};
 export const loadDiagrams = (atlas: Atlas) =>
   Effect.flatMap(listFiles(atlas.content("views"), ".json"), (files) =>
-    Effect.forEach(files, (f) => Effect.map(readText(f), (raw) => parseDiagram(path.basename(f, ".json"), raw))));
+    Effect.forEach(files, (f) => Effect.map(readText(f), (raw) => ({ id: path.basename(f, ".json"), ...parseDiagram(raw) }))));
+
+const orEmpty = Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed("")));
+const none = <S extends Schema.Top>(item: S) => Schema.Array(item).pipe(Schema.withDecodingDefault(Effect.succeed([])));
+
+export const WalkthroughNode = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  sub: orEmpty,
+  path: Schema.String,
+  lines: Schema.Array(Schema.Tuple([Schema.Number, Schema.optionalKey(Schema.Number)])),
+  expect: Schema.Array(Schema.String),
+  text: Schema.String,
+  boundary: Schema.optionalKey(Schema.Struct({ kind: Schema.String, note: Schema.String })),
+});
+export type WalkthroughNode = typeof WalkthroughNode.Type;
+export const WalkthroughStep = Schema.Struct({ ...WalkthroughNode.fields, from: Schema.String, to: Schema.String, out: orEmpty, branches: none(WalkthroughNode) });
+export const WalkthroughFile = Schema.Struct({
+  label: Schema.optionalKey(Schema.String),
+  navTitle: Schema.optionalKey(Schema.String),
+  order: Schema.optionalKey(Schema.Number),
+  title: Schema.String,
+  sub: orEmpty,
+  background: none(Schema.Tuple([Schema.String, Schema.String])),
+  intuition: none(Schema.String),
+  omits: orEmpty,
+  default: Schema.optionalKey(Schema.String),
+  steps: Schema.Array(WalkthroughStep),
+  quiz: none(Schema.Struct({ q: Schema.String, options: Schema.Array(Schema.String), answer: Schema.Number, why: Schema.String, node: Schema.String })),
+});
+
+export const ChangeNarration = Schema.Struct({
+  intent: Schema.optionalKey(Schema.String),
+  chapters: none(Schema.Struct({ title: Schema.String, text: Schema.optionalKey(Schema.String), files: none(Schema.String) })),
+  callouts: none(Schema.Struct({ text: Schema.String })),
+});
+export type ChangeNarration = typeof ChangeNarration.Type;
+
+const EVIDENCE_RE = /^(.+?)#L(\d+)(?:-L(\d+))?$/;
+const Evidence = Schema.String.check(Schema.isPattern(EVIDENCE_RE, { message: "evidence must be path#La-Lb" }));
+export const DiagramFile = Schema.Struct({
+  title: Schema.String,
+  kind: Schema.Literals(["flow", "sequence"]).pipe(Schema.withDecodingDefault(Effect.succeed("flow" as const))),
+  caption: Schema.optionalKey(Schema.String),
+  nodes: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String, sub: Schema.optionalKey(Schema.String), evidence: Schema.optionalKey(Evidence), highlight: Schema.optionalKey(Schema.Boolean) })),
+  edges: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String, label: Schema.String, evidence: Evidence, highlight: Schema.optionalKey(Schema.Boolean), dashed: Schema.optionalKey(Schema.Boolean) })),
+});
 
 export function parsePage(rel: string, raw: string) {
   const slug = rel.replace(/\\/g, "/").replace(/\.md$/, "");
@@ -87,38 +141,32 @@ export interface ParsedDiagram {
   nodes: { id: string; label: string; sub?: string; highlight?: boolean; ref?: EvidenceRange }[];
   edges: { from: string; to: string; label: string; highlight?: boolean; dashed?: boolean; ref?: EvidenceRange }[];
 }
-/** A checked diagram, content/views/<name>.json:
- *    { "title": "<the one-sentence point>", "kind": "flow" | "sequence", "caption": "...",
- *      "nodes": [{ "id", "label", "sub"?, "evidence"?: "path#La-Lb", "highlight"? }],
- *      "edges": [{ "from", "to", "label", "evidence": "path#La-Lb", "highlight"?, "dashed"? }] }
- *  Every edge needs a label and evidence; `atlas check` verifies each evidence range like a citation.
- *  Sequence edges are messages in order; flow nodes are laid out in layers along the edges. */
-export function parseDiagram(name: string, raw: string): { name: string; spec?: ParsedDiagram; errors: string[]; refs: DiagramRef[] } {
-  const errors: string[] = [];
-  let d;
-  try { d = JSON.parse(raw); } catch (e) { return { name, errors: [`invalid JSON ${(e as Error).message}`], refs: [] }; }
-  const nodes: any[] = Array.isArray(d.nodes) ? d.nodes : [], edges: any[] = Array.isArray(d.edges) ? d.edges : [];
-  if (!d.title) errors.push("needs a title: the one sentence the diagram proves");
-  if (!["flow", "sequence"].includes(d.kind ?? "flow")) errors.push(`kind must be flow or sequence, not ${d.kind}`);
-  const ids = new Set();
-  for (const n of nodes) { if (!n.id || !n.label) errors.push(`node ${JSON.stringify(n.id ?? n)} needs an id and a label`); if (ids.has(n.id)) errors.push(`node ${n.id} is listed twice`); ids.add(n.id); }
-  if (!edges.length) errors.push("has no edges; a diagram without arrows is a list");
-  const over = overBudget(d.kind ?? "flow", nodes.length, edges.length);
-  if (over) errors.push(`${over}, or split it`);
+export function parseDiagram(raw: string): { value?: ParsedDiagram; problems: string[]; refs: DiagramRef[] } {
+  const { value: d, problems } = decodeJSON(DiagramFile, raw);
+  if (!d) return { problems, refs: [] };
+  if (!d.title) problems.push("needs a title: the one sentence the diagram proves");
+  const labels = new Map<string, string>();
+  for (const n of d.nodes) {
+    if (!n.id || !n.label) problems.push(`node ${JSON.stringify(n.id)} needs an id and a label`);
+    if (labels.has(n.id)) problems.push(`node ${n.id} is listed twice`);
+    labels.set(n.id, n.label);
+  }
+  if (!d.edges.length) problems.push("has no edges; a diagram without arrows is a list");
+  const over = overBudget(d.kind, d.nodes.length, d.edges.length);
+  if (over) problems.push(`${over}, or split it`);
   const refs: DiagramRef[] = [];
-  const ref = (where: string, ev: unknown, text: string) => {
-    const m = String(ev ?? "").match(/^(.+?)#L(\d+)(?:-L(\d+))?$/);
-    if (!m) { errors.push(`${where}: evidence must be path#La-Lb, not ${JSON.stringify(ev ?? null)}`); return undefined; }
+  const ref = (where: string, ev: string, text: string) => {
+    const m = ev.match(EVIDENCE_RE)!;
     const r = { where, path: m[1], start: +m[2], end: +(m[3] ?? m[2]), text };
     refs.push(r);
     return r;
   };
-  const refNodes = nodes.map((n) => ({ ...n, ref: n.evidence ? ref(`node ${n.id}`, n.evidence, `${n.label}${n.sub ? ` (${n.sub})` : ""}`) : undefined }));
-  const refEdges = edges.map((e, i) => {
+  const nodes = d.nodes.map((n) => ({ ...n, ref: n.evidence ? ref(`node ${n.id}`, n.evidence, `${n.label}${n.sub ? ` (${n.sub})` : ""}`) : undefined }));
+  const edges = d.edges.map((e, i) => {
     const where = `edge ${i + 1} ${e.from} -> ${e.to}`;
-    for (const end of [e.from, e.to]) if (!ids.has(end)) errors.push(`${where}: ${end} is not a node`);
-    if (!e.label) errors.push(`${where}: needs a label saying what it carries or does`);
-    return { ...e, ref: ref(where, e.evidence, `${ids.has(e.from) ? nodes.find((n) => n.id === e.from).label : e.from} ${e.label ?? "->"} ${ids.has(e.to) ? nodes.find((n) => n.id === e.to).label : e.to}`) };
+    for (const end of [e.from, e.to]) if (!labels.has(end)) problems.push(`${where}: ${end} is not a node`);
+    if (!e.label) problems.push(`${where}: needs a label saying what it carries or does`);
+    return { ...e, ref: ref(where, e.evidence, `${labels.get(e.from) ?? e.from} ${e.label || "->"} ${labels.get(e.to) ?? e.to}`) };
   });
-  return { name, spec: { ...d, kind: d.kind ?? "flow", nodes: refNodes, edges: refEdges }, errors, refs };
+  return { value: { ...d, nodes, edges }, problems, refs };
 }

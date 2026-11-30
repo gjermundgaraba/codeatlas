@@ -9,7 +9,7 @@ import type { Reflexion } from "./reflexion.ts";
 import type { Change } from "./diff.ts";
 import { linker, type Modules, type WalkthroughSpec } from "./facts.ts";
 import type { RulesResult } from "./rules.ts";
-import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, citationGroups, loadDiagrams, markdownLines, loadPages, pageEmbeds, type Chart, type Claim, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
+import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, citationGroups, loadDiagrams, loadWalkthroughs, markdownLines, loadPages, pageEmbeds, type Chart, type Claim, type Evidence, type EvidenceRange, type ParsedDiagram, type WalkthroughNode } from "./content.ts";
 import { invariantsPage } from "./rules-site.ts";
 import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
@@ -19,12 +19,6 @@ import { bars, chip, commitChip, figure, island, type CiteChip } from "./html.ts
 
 const MAX_LINES = 160;
 
-type Span = [number, number];
-interface WtSource { id: string; label: string; sub?: string; path: string; lines: Span[]; text: string; out?: string; boundary?: { kind: string; note: string } }
-interface WtSpec {
-  label?: string; navTitle?: string; order?: number; title: string; sub: string; background?: [string, string][]; intuition?: string[]; omits: string; default?: string;
-  steps: (WtSource & { from: string; to: string; branches?: WtSource[] })[]; quiz?: { q: string; options: string[]; answer: number; why: string; node: string }[];
-}
 interface EvalSpec { title?: string; columns?: string[]; rows?: (unknown[] | Record<string, unknown>)[]; notes?: string }
 interface ChartFacts { hot: any[]; coup: any[]; clusters: any; modules: Modules; gs: { months: number; commits: number } | null }
 interface ModelView { id: string; title: string; description: string; width: number | undefined }
@@ -75,9 +69,9 @@ const loadSite = (atlas: Atlas, out: string, model: boolean) =>
       claims: (yield* readJSONL(atlas.build("claims.jsonl"))) as Claim[],
       refresh: yield* readJSON(atlas.build("refresh.json"), null),
       pages: yield* loadPages(atlas),
-      walkthroughs: (yield* texts(atlas.content("walkthroughs"), ".json")).map((w) => ({ id: path.posix.basename(w.rel, ".json"), spec: JSON.parse(w.text) as WtSpec })),
+      walkthroughs: (yield* loadWalkthroughs(atlas)).flatMap(({ id, value }) => (value ? [{ id, spec: value }] : [])),
       views: yield* texts(atlas.content("views"), ".html"),
-      diagrams: new Map((yield* loadDiagrams(atlas)).flatMap((d) => (d.spec ? [[d.name, d.spec] as const] : []))),
+      diagrams: new Map((yield* loadDiagrams(atlas)).flatMap((d) => (d.value ? [[d.id, d.value] as const] : []))),
       evals: Object.fromEntries((yield* texts(atlas.content("evals"), ".json")).map((e) => [path.posix.basename(e.rel, ".json"), JSON.parse(e.text) as EvalSpec])),
       agentFiles: new Map((yield* texts(atlas.content("agent-files"))).map((a) => [a.rel, a.text])),
       facts: { hot: yield* readJSON(atlas.facts("hotspots.json"), []), coup: yield* readJSON(atlas.facts("coupling.json"), []), clusters: yield* readJSON(atlas.facts("clusters.json"), null), modules: yield* readJSON(atlas.facts("modules.json"), {}), gs: yield* readJSON(atlas.facts("git-summary.json"), null) } as ChartFacts,
@@ -180,7 +174,7 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script>${body.includes("<
     const w = walkthroughs.find((w) => w.id === id);
     if (!w) return `<p class="marker">missing walkthrough ${esc(id)}</p>`;
     const edges = w.spec.steps.map((st) => {
-      const [a, b] = st.lines[0];
+      const [a, b = a] = st.lines[0];
       return { from: st.from, to: st.to, label: st.label, ref: { path: st.path, start: a, end: b }, dashed: !!st.boundary };
     });
     const nodes = [...new Set(edges.flatMap((e) => [e.from, e.to]))].map((id) => ({ id, label: id }));
@@ -245,8 +239,8 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script>${body.includes("<
 
   for (const w of walkthroughs) {
     const s = w.spec;
-    const snippet = (node: WtSource) => {
-      const parts = (node.lines ?? []).map(([a, b]) => (lines(node.path) ?? []).slice(a - 1, b ?? a).map((l, i) => [a + i, l.replace(/\t/g, "  ")] as const));
+    const snippet = (node: WalkthroughNode) => {
+      const parts = node.lines.map(([a, b]) => (lines(node.path) ?? []).slice(a - 1, b ?? a).map((l, i) => [a + i, l.replace(/\t/g, "  ")] as const));
       const flat = parts.flat().map(([, l]) => l);
       const indent = Math.min(...flat.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length), 99);
       const code: ([number, string] | null)[] = [];
@@ -254,10 +248,10 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script>${body.includes("<
       const a = node.lines[0][0], b = node.lines.at(-1)![1] ?? a;
       return { ref: `${node.path}:${a}${b !== a ? `-${b}` : ""}`, code, gh: link.file(node.path, a, b) };
     };
-    const node = (n: WtSource) => ({ id: n.id, label: n.label, sub: n.sub ?? "", ...snippet(n), text: n.text, boundary: n.boundary });
-    const steps = s.steps.map((st) => ({ ...node(st), out: st.out ?? "", branches: (st.branches ?? []).map(node) }));
+    const node = (n: WalkthroughNode) => ({ id: n.id, label: n.label, sub: n.sub, ...snippet(n), text: n.text, boundary: n.boundary });
+    const steps = s.steps.map((st) => ({ ...node(st), out: st.out, branches: st.branches.map(node) }));
     const count = steps.length + steps.reduce((n, st) => n + st.branches.length, 0);
-    const data: WalkthroughSpec = { title: s.title, sub: s.sub ?? "", background: s.background ?? [], intuition: s.intuition ?? [], omits: s.omits ?? "", default: s.default ?? steps[0].id, steps, quiz: s.quiz ?? [] };
+    const data: WalkthroughSpec = { title: s.title, sub: s.sub, background: s.background, intuition: s.intuition, omits: s.omits, default: s.default ?? steps[0].id, steps, quiz: s.quiz };
     const audited = claims.filter((c) => c.page === `walkthrough/${w.id}` && c.audit);
     const footer = `<p class="ui-caption" style="margin-top: 16px">Snippets are read from ${esc(atlas.config.name)} at <code>${short}</code>, and each of the ${count} boxes is checked against its lines by <code>atlas check</code>.${audited.length ? ` A verifier audited ${audited.length}: ${audited.filter((c) => c.audit!.verdict === "confirmed").length} confirmed.` : ""}</p>`;
     const rel = `walkthroughs/${w.id}.html`;

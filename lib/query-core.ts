@@ -444,6 +444,7 @@ export function catalog(ix: Index) {
 }
 
 export type Packed = ReturnType<typeof packFacts>;
+export type ExploreData = Packed & { name: string; head: string; repoUrl: string; levels: Level[] };
 export function packFacts({ graph, units, entries, files, fileEdges, owner, moduleOrder }: IndexFacts) {
   const fl = Object.keys(files), fi = new Map(fl.map((f, i) => [f, i]));
   const ids = Object.keys(graph.decls), di = new Map(ids.map((d, i) => [d, i]));

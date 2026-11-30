@@ -75,6 +75,8 @@ test("a narration's citations resolve at the change's head, and a chapter naming
   const bad = f.atlas("check", "--no-model");
   assert.match(bad.out, /change\/audit chapter 1 at \w+: packages\/store\/src\/audit\/log\.ts#L40-L40 range outside/);
   assert.match(bad.out, /change\/audit: chapter file nope\.ts is not in the change/);
+  f.write("content/changes/audit.json", JSON.stringify({ chapters: [{ title: "Audit", files: "packages/store/src/audit/log.ts" }] }));
+  assert.match(f.atlas("check", "--no-model").out, /change\/audit: Expected array.*\(chapters\.0\.files\)/);
   const d = f.atlas("diff", "HEAD~1..HEAD", "--id", "audit");
   assert.equal(d.code, 0, d.out);
 });
