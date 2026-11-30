@@ -7,7 +7,7 @@ interface LayerBuild { id: string; name: string; file: string; start: number; en
 interface ServiceBuild { id: string; name: string; key: string | undefined; file: string; start: number; end: number; style: string }
 
 export const EFFECT_IMPORT = /^(effect($|\/)|@effect\/)/;
-export const CONTEXT_RE = /^(HttpServerRequest|HttpServerResponse|HttpRouter|HttpApp|Scope|Tracer|Clock|Random|Logger|ConfigProvider|FiberRef|References)(\.|$)/;
+const CONTEXT_RE = /^(HttpServerRequest|HttpServerResponse|HttpRouter|HttpApp|Scope|Tracer|Clock|Random|Logger|ConfigProvider|FiberRef|References)(\.|$)/;
 const SERVICE_RE = /^(Context|ServiceMap|Effect)\.(Service|Tag|GenericTag|Key|Reference)\b/;
 const PROVIDE = new Set(["effect", "scoped", "succeed", "sync", "effectDiscard", "scopedDiscard"]);
 const ROUTE_RE = /^(HttpRouter|HttpApiEndpoint|Router)\.(add|get|post|put|patch|del|delete|all|route|head|options)$/;
@@ -20,7 +20,7 @@ export function serviceLookup(ctx: TsContext, services: ReadonlySet<string>) {
     while (ts.isPropertyAccessExpression(left)) left = left.expression;
     const imp = ts.isIdentifier(left) ? importOf(sym(left)) : null;
     const name = text(expr);
-    return imp?.external && /^[A-Z]\w*(\.[A-Z]\w*)*$/.test(name) ? { kind: "external", name, module: imp.spec } : null;
+    return imp?.external && /^[A-Z]\w*(\.[A-Z]\w*)*$/.test(name) && !CONTEXT_RE.test(name) ? { kind: "external", name, module: imp.spec } : null;
   };
   return (expr: ts.Expression): ServiceRef | null => {
     if (expr.kind === ts.SyntaxKind.ThisKeyword) return service(declOfNode.get(topNode(expr)));
@@ -230,7 +230,6 @@ export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) =>
   const framework: Framework = {
     runtime: EFFECT_IMPORT,
     holdsFn: /^(Effect\.(gen|fn\w*)|Action\.\w+|\w+\.implement)$/,
-    context: CONTEXT_RE,
     handler: /^(orElse\w*|on(Failure|Interrupt|Exit)|tapError\w*|tapCause\w*|ensuring|ifFailure|whenFalse)$/,
     services: members,
     shapes,

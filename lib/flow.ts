@@ -566,11 +566,10 @@ const resolveTarget = (calls: Calls, units: Units, q: string) => Effect.gen(func
   return { scopes: scopesHit, sites: sitePred };
 });
 
-const callsOut = (s: SiteVia<"external">) => s.plumbing ? undefined : s.system;
 const actsOn = (s: Stop): string | undefined => {
   switch (s.kind) {
-    case "store": return s.site.via === "sql" ? s.site.writes[0] : callsOut(s.site);
-    case "external": return callsOut(s.site);
+    case "store": return s.site.via === "sql" ? s.site.writes[0] : s.site.system;
+    case "external": return s.site.system;
     case "target": case "queue": case "callback": case "register": case "dynamic": case "unresolved": return undefined;
     default: return s satisfies never;
   }

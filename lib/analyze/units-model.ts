@@ -2,7 +2,6 @@ import path from "node:path";
 import { citation, q, type AtlasConfig } from "../util.ts";
 import { type Entry, type Files, type Graph, type Layer, type Service, type Units } from "../facts.ts";
 import { EDGES } from "../edges.ts";
-import { CONTEXT_RE } from "./effect.ts";
 
 interface EntryUnit { unit: string; kind?: string; label: string; file: string; line: number | undefined; wiring?: boolean }
 interface UnitComp {
@@ -137,7 +136,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
   for (const c of Object.values(comps)) for (const s of c.services) compOfService[s.id] = c;
   const externals: Record<string, Units["externals"][number] & { ref: string; own: boolean; title: string; users: string[] }> = {};
   for (const x of units.externals) {
-    if (CONTEXT_RE.test(x.name) || cfgExt[x.name] === false) continue;
+    if (cfgExt[x.name] === false) continue;
     const o = cfgExt[x.name] || {};
     externals[x.name] = { ...x, ref: o.element ?? `ext${ident(x.name.split(".")[0]).replace(/^./, (ch) => ch.toUpperCase())}`, own: !o.element, title: o.title ?? `${KNOWN.find(([re]) => re.test(x.name))?.[1] ?? x.name} (${x.name.split(".")[0]})`, users: [] };
   }
