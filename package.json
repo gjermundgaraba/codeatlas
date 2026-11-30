@@ -23,7 +23,7 @@
   },
   "scripts": {
     "check": "tsc -p . && tsc -p site",
-    "test": "npm run check && node --test test/"
+    "test": "npm run check && node --test \"test/*.test.mjs\""
   },
   "devDependencies": {
     "@types/node": "^22.20.7"
