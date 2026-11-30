@@ -38,7 +38,7 @@ export function invariantsPage(result: RulesResult, { render, cite }: { render: 
   const items = (xs: Violation[]) => `<ul>${xs.slice(0, 60).map(item).join("")}${xs.length > 60 ? `<li>… ${xs.length - 60} more in build/rules.json</li>` : ""}</ul>`;
   const panel = (r: RuleResult) => {
     return `<div class="rule-panel"><pre style="white-space:pre-wrap"><code>${esc(r.block.trim())}</code></pre>
-<p class="ui-caption">${r.status === "invalid" ? "Not evaluated." : `${r.checked} ${r.type === "acyclic" ? "edges inside the scope" : "edges examined"} (${esc(r.edgesLabel ?? "")}); ${r.violations.length} violations, ${r.exceptions.length} known exceptions.`}</p>
+<p class="ui-caption">${r.status === "invalid" ? "Not evaluated." : `${r.checked} ${r.type === "acyclic" ? "edges inside the scope" : "edges examined"} (${esc(r.edgesLabel ?? "")})${r.skippedTests ? `, ${r.skippedTests} from test files skipped` : ""}; ${r.violations.length} violations, ${r.exceptions.length} known exceptions.`}</p>
 ${r.errors.length ? `<ul>${r.errors.map((e) => `<li class="marker">${esc(e)}</li>`).join("")}</ul>` : ""}${r.violations.length ? `<h4>Violations (${r.violations.length})</h4>${items(r.violations)}` : ""}${r.exceptions.length ? `<h4>Known exceptions (${r.exceptions.length})</h4>${r.exceptions.map((x) => `<p><code>${esc(x.from)}</code> → <code>${esc(x.to)}</code>, <em>allowed because:</em> ${inline(x.reason)}</p>${items(x.excused)}`).join("")}` : ""}${r.staleExceptions.length ? `<p class="marker">Stale exceptions: ${r.staleExceptions.map((x) => esc(`${x.from} -> ${x.to}`)).join(", ")}</p>` : ""}</div>`;
   };
   const s = result.summary;

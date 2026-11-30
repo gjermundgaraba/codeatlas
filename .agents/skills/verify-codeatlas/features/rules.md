@@ -4,7 +4,7 @@ An author states architecture invariants in `content/rules.md`, each with a cite
 
 ## Sub-features
 
-- `rules-try` evaluates one draft rule with `--try` before it is written down.
+- `rules-try` evaluates one draft rule with `--try` before it is written down. Its line counts the edges examined and, when it skips any, the edges from test files it skipped.
 - `rules-run` evaluates `content/rules.md` and lists every violation with `file:line` evidence.
 - `rules-exception` accepts a listed `except:`, counts it once however many file pairs it excuses, and flags one that no longer matches anything at its own line.
 - `rules-parse` rejects a malformed file: a non-kebab id, a reason without a citation, a missing rule block.

@@ -119,12 +119,14 @@ export const readEntries = (atlas: Atlas) => Effect.map(readJSON(atlas.facts("ca
 export type Facts = Effect.Success<ReturnType<typeof loadFacts>>;
 export const loadFacts = (atlas: Atlas) =>
   Effect.gen(function* () {
+    const calls = (yield* readJSON(atlas.facts("calls.json"), null)) as Calls | null;
     return {
       head: (yield* readText(atlas.facts("head.txt"))).trim(),
       files: (yield* readJSON(atlas.facts("files.json"))) as Files,
       graph: (yield* readJSON(atlas.facts("graph.json"))) as Graph,
       units: (yield* readJSON(atlas.facts("units.json"), null)) as Units | null,
-      entries: yield* readEntries(atlas),
+      entries: calls?.entries ?? [],
+      names: calls ?? { scopes: {}, impls: {}, sites: [] },
       fileEdges: (yield* readJSON(atlas.facts("edges.json"))) as FileEdge[],
       owner: (yield* readJSON(atlas.facts("model-map.json"))) as Record<string, string>,
       unitMap: (yield* readJSON(atlas.facts("unit-map.json"), {})) as Record<string, string>,

@@ -20,7 +20,7 @@ export interface Violation { from: string; to: string; count: number; evidence: 
 export interface Exception { from: string; to: string; reason: string; at: string; excused: Violation[] }
 export const violationLabel = (v: Violation) => (v.cycle ? `cycle ${v.cycle.join(" -> ")}` : `${v.from} -> ${v.to}`);
 export interface RuleResult {
-  id: string; line: number; statement: string; reason: string; block: string; type: string | null; checked: number;
+  id: string; line: number; statement: string; reason: string; block: string; type: string | null; checked: number; skippedTests: number;
   violations: Violation[]; exceptions: Exception[]; staleExceptions: Exception[]; errors: string[];
   edgesLabel?: string; status?: "invalid" | "violated" | "holds with exceptions" | "holds";
 }
@@ -210,7 +210,7 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
 
   const results = parsed.rules.map((rule): RuleResult => {
     const c = compileRule(rule, at);
-    const res: RuleResult = { id: rule.id, line: rule.line, statement: rule.statement ?? "", reason: rule.reason ?? "", block: (rule.block?.lines ?? []).map((l) => l.text).join("\n"), type: c.type, checked: 0, violations: [], exceptions: [], staleExceptions: [], errors: [] };
+    const res: RuleResult = { id: rule.id, line: rule.line, statement: rule.statement ?? "", reason: rule.reason ?? "", block: (rule.block?.lines ?? []).map((l) => l.text).join("\n"), type: c.type, checked: 0, skippedTests: 0, violations: [], exceptions: [], staleExceptions: [], errors: [] };
     const errs = c.errors;
     if (errs.length) return finish(res, errs);
     const kinds = c.edges ?? new Set(c.type === "acyclic" ? GROUPS.runtime : GROUPS.all);
@@ -221,8 +221,9 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
     if (errs.length) return finish(res, errs);
     res.exceptions = c.except.map((x) => x.exception);
     const unitRule = sels.some((s) => s.kind === "unit");
-    const pool = facts.edges.filter((e) => kinds.has(e.kind) && e.from.file && (c.tests || !facts.files[e.from.file]?.test) && !(e.from.file === e.to.file && !(unitRule && e.from.node && e.to.node)));
-    if (c.type === "acyclic") return finish(acyclic(res, c, pool), errs);
+    const pool = facts.edges.filter((e) => kinds.has(e.kind) && e.from.file && !(e.from.file === e.to.file && !(unitRule && e.from.node && e.to.node)));
+    const skipped = (e: Edge) => !c.tests && !!facts.files[e.from.file!]?.test;
+    if (c.type === "acyclic") return finish(acyclic(res, c, pool, skipped), errs);
     let considered: Edge[], hits: Edge[];
     if (c.type === "forbid") {
       considered = pool.filter((e) => side(c.from!, e.from));
@@ -234,7 +235,9 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
       considered = pool.filter((e) => c.sets!.some((s) => side(s, e.from)));
       hits = considered.filter((e) => c.sets!.some((s) => side(s, e.to) && !side(s, e.from)));
     }
-    res.checked = considered.length;
+    res.skippedTests = considered.filter(skipped).length;
+    res.checked = considered.length - res.skippedTests;
+    hits = hits.filter((e) => !skipped(e));
     const groups = new Map<string, { from: string; to: string; edges: Edge[] }>();
     for (const e of hits) {
       const k = `${e.from.file}\t${target(e.to)}`;
@@ -249,13 +252,14 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
     return finish(res, errs);
   });
 
-  function acyclic(res: RuleResult, c: Compiled, pool: Edge[]) {
+  function acyclic(res: RuleResult, c: Compiled, pool: Edge[], skipped: (e: Edge) => boolean) {
     const keyOf = (ep: Endpoint) => !ep.file ? null : c.level === "file" ? ep.file : c.level === "module" ? facts.files[ep.file]?.module : c.level === "component" ? facts.compOf(ep.file) : facts.files[ep.file]?.package;
     const pairs = new Map<string, { a: string; b: string; edges: Edge[] }>();
     for (const e of pool) {
       if (!side(c.scope!, e.from) || !side(c.scope!, e.to)) continue;
       const a = keyOf(e.from), b = keyOf(e.to);
       if (!a || !b || a === b) continue;
+      if (skipped(e)) { res.skippedTests++; continue; }
       res.checked++;
       const k = `${a}\t${b}`;
       (pairs.get(k) ?? pairs.set(k, { a, b, edges: [] }).get(k)!).edges.push(e);
@@ -279,7 +283,7 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
   }
 
   function finish(res: RuleResult, errs: RuleError[]) {
-    if (!errs.length && !res.checked) errs.push({ at: at(res.line), message: `examines no edge once its ! exclusions, tests: and edges: apply${res.type === "only" ? "; only: A -> B skips edges that start inside B, so to limit what B's own files do, write forbid: B, !A -> <target>" : ""}` });
+    if (!errs.length && !res.checked) errs.push({ at: at(res.line), message: `examines no edge once its ! exclusions, tests: and edges: apply${res.skippedTests ? ` (${res.skippedTests} start in test files; tests: include checks them)` : ""}${res.type === "only" ? "; only: A -> B skips edges that start inside B, so to limit what B's own files do, write forbid: B, !A -> <target>" : ""}` });
     res.errors = errs.map((e) => `${e.at}: ${e.message}`);
     res.staleExceptions = res.exceptions.filter((x) => !x.excused.length);
     res.exceptions = res.exceptions.filter((x) => x.excused.length);
