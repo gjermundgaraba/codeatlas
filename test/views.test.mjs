@@ -82,7 +82,7 @@ test("a model view with more relations than twice its elements fails check", () 
   fs.rmSync(path.join(f.dir, "content/model/crowd.c4"));
 });
 
-test("model evidence that cites no code, or lines that do not reach its target, fails check", () => {
+test("model evidence that cites no lines, or lines that do not reach its target, fails check", () => {
   const item = (head, evidence) => `  ${head} {\n    metadata {\n      evidence '${evidence}'\n    }\n  }`;
   f.write("content/model/made-up.c4", `model {
   extend system.store {
@@ -94,7 +94,7 @@ ${item("system.api.src -> system.store.src 'saves orders'", "⟦packages/api/src
 }
 `);
   const out = f.atlas("check").out;
-  assert.match(out, /model element payments: cites no code/);
+  assert.match(out, /model element payments: cites no lines/);
   assert.match(out, /model relation system\.api\.src -> system\.store\.orders: its evidence calls saveOrder, not code in system\.store\.orders/);
   assert.doesNotMatch(out, /system\.api\.src -> system\.store\.src:/);
   fs.rmSync(path.join(f.dir, "content/model/made-up.c4"));

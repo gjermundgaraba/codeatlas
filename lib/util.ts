@@ -53,4 +53,5 @@ export function overBudget(kind: string, nodes: number, edges: number): string |
 }
 
 export const q = (s: unknown) => String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+export const citedRange = (m: readonly (string | null | undefined)[]) => ({ path: m[1]!.trim(), start: +m[2]!, end: +(m[3] ?? m[2]!) });
 export const citation = (p: string, a: number, b = a) => (a === b ? `⟦${p}#L${a}⟧` : `⟦${p}#L${a}-L${b}⟧`);

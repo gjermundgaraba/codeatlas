@@ -3,7 +3,7 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import { marked } from "marked";
 import { diffLines } from "diff";
-import { CITE_RE, ROOT, esc, q, type CitedMap } from "./util.ts";
+import { CITE_RE, ROOT, citation, citedRange, esc, q, type CitedMap } from "./util.ts";
 import { loadFacts, copyFile, exists, listFiles, makeDirectory, readDirectory, readJSON, readJSONL, readText, remove, likec4, loadLines, writeText, type Atlas } from "./io.ts";
 import type { Reflexion } from "./reflexion.ts";
 import type { Change } from "./diff.ts";
@@ -61,11 +61,12 @@ const loadSite = (atlas: Atlas, out: string, model: boolean) =>
     const changes = ((yield* Effect.forEach(yield* listFiles(atlas.facts("changes"), ".json"), (f) => readJSON(f))) as Change[]).sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
     const graphFacts = yield* loadFacts(atlas);
     const likec4Model = yield* readJSON(atlas.build("likec4-model.json"), null);
-    const src = atlas.build("model-src");
-    yield* remove(src);
-    if (hasModel) {
+    const linked = hasModel && !!atlas.config.repoUrl && !!likec4Model;
+    const src = linked ? atlas.build("model-src") : mdir;
+    if (linked) {
+      yield* remove(src);
       for (const f of yield* listFiles(mdir)) yield* writeText(path.join(src, path.relative(mdir, f)), yield* readText(f));
-      if (atlas.config.repoUrl && likec4Model) yield* writeText(path.join(src, "links.generated.c4"), modelLinks(likec4Model, linker(atlas.config.repoUrl, graphFacts.head)));
+      yield* writeText(path.join(src, "links.generated.c4"), modelLinks(likec4Model, linker(atlas.config.repoUrl, graphFacts.head)));
     }
     return {
       head: graphFacts.head,
@@ -156,7 +157,7 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script>${body.includes("<
   };
   const citeHtml = (ev: CitedMap, m: (string | null | undefined)[], claim?: Pick<Claim, "claim"> & Partial<Claim>) => {
     if (m[4]) return commitChip(link.commit(m[4]), m[4]);
-    const p = m[1]!.trim(), a = +m[2]!, b = +(m[3] ?? m[2]!);
+    const { path: p, start: a, end: b } = citedRange(m);
     const text = (claim?.claim ?? "").replace(/`|\*\*/g, "").replace(/\[\[([^\]]+)\]\]/g, (_, x: string) => bySlug.get(x)?.title ?? x);
     const short = text.length > 280 ? text.slice(0, 260).replace(/\s+\S*$/, "") + " …" : text;
     const e = claim?.evidence?.find((x) => x.path === p && "start" in x && x.start === a && x.end === b);
@@ -376,7 +377,7 @@ function evalTable(e: EvalSpec | undefined, name: string) {
 
 function modelLinks(model: any, link: ReturnType<typeof linker>) {
   const extend = (target: string, item: any) => {
-    const links = [...String(item.metadata?.evidence ?? "").matchAll(CITE_RE)].flatMap((m) => (m[1] ? [`    link ${link.file(m[1].trim(), m[2], m[3])} '${q(`${m[1].trim()}#L${m[2]}${m[3] ? `-L${m[3]}` : ""}`)}'`] : []));
+    const links = [...String(item.metadata?.evidence ?? "").matchAll(CITE_RE)].flatMap((m) => (m[1] ? [citedRange(m)] : [])).map((r) => `    link ${link.file(r.path, r.start, r.end)} '${q(citation(r.path, r.start, r.end).slice(1, -1))}'`);
     return links.length ? [`  extend ${target} {`, ...links, "  }"] : [];
   };
   return [

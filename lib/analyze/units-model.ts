@@ -17,8 +17,10 @@ const KNOWN: [RegExp, string][] = [
   [/^KeyValueStore\b/, "Key-value store"],
   [/^FileSystem\b/, "File system"],
   [/^(Redis|RedisClient)\b/, "Redis"],
+  [/^HttpClient\b/, "Outbound HTTP"],
+  [/^(Socket|SocketServer)\b/, "Network sockets"],
+  [/^CommandExecutor\b/, "Child processes"],
 ];
-const TRANSPORT_RE = /^(HttpClient|Socket|SocketServer|CommandExecutor)\b/;
 function relationLabel(rs: Relation[]) {
   return (["needs", "wires"] as const).flatMap((kind) => {
     const n: Record<string, number> = {};
@@ -139,7 +141,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
   for (const c of Object.values(comps)) for (const s of c.services) compOfService[s.id] = c;
   const externals: Record<string, Units["externals"][number] & { ref: string; own: boolean; title: string; users: string[] }> = {};
   for (const x of units.externals) {
-    if (CONTEXT_RE.test(x.name) || cfgExt[x.name] === false || (TRANSPORT_RE.test(x.name) && !cfgExt[x.name])) continue;
+    if (CONTEXT_RE.test(x.name) || cfgExt[x.name] === false) continue;
     const o = cfgExt[x.name] || {};
     externals[x.name] = { ...x, ref: o.element ?? `ext${ident(x.name.split(".")[0]).replace(/^./, (ch) => ch.toUpperCase())}`, own: !o.element, title: o.title ?? `${KNOWN.find(([re]) => re.test(x.name))?.[1] ?? x.name} (${x.name.split(".")[0]})`, users: [] };
   }

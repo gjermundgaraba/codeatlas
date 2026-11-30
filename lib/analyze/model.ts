@@ -13,7 +13,6 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   const files: Files = yield* readJSON(atlas.facts("files.json"));
   const modules: Modules = yield* readJSON(atlas.facts("modules.json"));
   const edges: FileEdge[] = yield* readJSON(atlas.facts("edges.json"));
-  const inv = yield* readJSON(atlas.facts("inventory.json"));
   const model = atlas.config.model ?? {};
   let containers = model.containers ?? [];
   if (!containers.length) {
@@ -32,7 +31,7 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   const holds = (fs: string[]) => fs.filter((f) => !files[f].test).sort((a, b) => files[b].loc - files[a].loc || a.localeCompare(b)).slice(0, 12).map((f) => citation(f, 1, files[f].loc)).join(" ");
   if (!(yield* exists(sys))) {
     const readme = yield* atlas.at((yield* readText(atlas.facts("head.txt"))).trim())("README.md");
-    yield* writeText(sys, starterSystem(atlas, inv, readme ? citation("README.md", 1, readme.length) : holds(Object.keys(files))));
+    yield* writeText(sys, starterSystem(atlas, readme ? citation("README.md", 1, readme.length) : holds(Object.keys(files))));
   }
   const handFiles = (yield* listFiles(dir, ".c4")).filter((f) => path.basename(f) !== "components.generated.c4");
   const handC4 = yield* Effect.forEach(handFiles, readText);
@@ -140,7 +139,6 @@ export const containerId = (pkg: string) => ident(pkg === "." ? "root" : pkg.spl
 export const componentKey = (container: string, module: string) => `${container}.${ident(module.split("/").pop()!) || "root"}`;
 
 
-type Inventory = { manifests: string[]; deploy: string[]; docs: string[] };
 function containerBlock(c: Container, evidence: string) {
   return [
     `    ${c.id} = container '${q(c.title)}' {`,
@@ -154,10 +152,8 @@ function containerBlock(c: Container, evidence: string) {
   ].join("\n");
 }
 
-function starterSystem(atlas: Atlas, inv: Inventory, evidence: string) {
-  return `// Deployment/config files found: ${inv.deploy.slice(0, 12).join(", ") || "none"}
-
-specification {
+function starterSystem(atlas: Atlas, evidence: string) {
+  return `specification {
   element person {
     style {
       shape person

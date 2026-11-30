@@ -1,7 +1,7 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { loadFacts, exists, likec4, listFiles, readJSON, readJSONL, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
-import { CITE_RE, hash16, overBudget } from "./util.ts";
+import { CITE_RE, citedRange, hash16, overBudget } from "./util.ts";
 import { CHARTS, EMBED_RE, VERDICTS, citationGroups, loadDiagrams, loadPages, markdownLines, pageEmbeds, type Claim, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
 import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
 import { parseRules, ruleFacts, runRules } from "./rules.ts";
@@ -37,7 +37,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   });
   const citations = (items: RegExpExecArray[], where: string, read: Lines = lines): Io<Evidence[]> => Effect.forEach(items, (m) => m[4]
     ? Effect.map(hasCommit(m[4]), (ok): Evidence => { if (!ok) problems.push(`${where}: unknown commit ${m[4]}`); return { commit: m[4]!, ok }; })
-    : evidenceFor(m[1].trim(), +m[2], +(m[3] ?? m[2]), where, read));
+    : ((r) => evidenceFor(r.path, r.start, r.end, where, read))(citedRange(m)));
 
   const pages = yield* loadPages(atlas);
   const views = new Set((yield* listFiles(atlas.content("views"))).map((f) => path.basename(f)));
@@ -149,7 +149,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const label = kind === "relation" ? `${item.source.model} -> ${item.target.model}` : key;
       const where = `model ${kind} ${label}`;
       const evidence = yield* citations([...String(item.metadata?.evidence ?? "").matchAll(CITE_RE)], where);
-      if (!evidence.some((e) => e.path)) problems.push(`${where}: cites no code; its evidence needs a ⟦path#La-Lb⟧ citation (see \`atlas brief model\`)`);
+      if (!evidence.some((e) => e.path)) problems.push(`${where}: cites no lines; its evidence needs a ⟦path#La-Lb⟧ citation (see \`atlas brief model\`)`);
       const ranges = evidence.flatMap((e) => (e.path && e.ok ? [e] : []));
       if (kind === "element") code.set(key, ranges);
       if (kind === "relation" && !generated(item)) relations.push({ label, target: item.target.model, ranges });

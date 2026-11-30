@@ -75,7 +75,7 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
 
   const declared: Declared[] = [], unchecked: (Declared & { reason: string })[] = [];
   for (const [id, r] of Object.entries<any>(model?.relations ?? {})) {
-    const from = r.source?.model ?? r.source, to = r.target?.model ?? r.target;
+    const from = r.source.model, to = r.target.model;
     if (r.tags?.includes("generated")) continue;
     const asCode = (e: string) => (checkable(e) ? e : [...components].filter((k) => e.startsWith(k + ".")).sort((x, y) => y.length - x.length)[0] ?? e);
     const d: Declared = { id, from: asCode(from), to: asCode(to), title: r.title ?? "", evidence: r.metadata?.evidence ?? "" };
