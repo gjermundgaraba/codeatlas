@@ -4,7 +4,7 @@ import { scc } from "./query-core.ts";
 import type { Files } from "./facts.ts";
 import type { Facts } from "./io.ts";
 
-interface Endpoint { file?: string; node?: string; external?: string; package?: string }
+interface Endpoint { file?: string; node?: string; external?: string; package?: string; export?: string }
 interface DepEdge { from: Endpoint; to: Endpoint; kind: string; file: string; line: number; names?: string[] }
 interface Selector { raw: string; neg: boolean; kind: string; value: string; re: RegExp; exact: RegExp }
 interface Side { pos: Selector[]; neg: Selector[]; all: Selector[] }
@@ -108,7 +108,7 @@ function parseSelector(raw: string, errors: string[]): Selector | null {
   if (!parts && /[/*]/.test(s)) parts = [s, "path", s];
   if (!parts || !SELECTORS.includes(parts[1])) { errors.push(`"${raw.trim()}" is not a selector; write ${SELECTORS.map((k) => k + ":").join(", ")} or a path glob`); return null; }
   const value = parts[2].trim();
-  return { raw: raw.trim(), neg, kind: parts[1], value, re: selectorRe(parts[1], value), exact: exactRe(value) };
+  return { raw: raw.trim(), neg, kind: parts[1], value, re: selectorRe(parts[1], parts[1] === "package" ? value.split("#")[0] : value), exact: exactRe(value) };
 }
 function parseSide(text: string, errors: string[]): Side {
   const sels = text.split(",").map((x) => x.trim()).filter(Boolean).map((x) => parseSelector(x, errors)).filter((x): x is Selector => !!x);
@@ -163,9 +163,17 @@ export function ruleFacts({ files, graph, units, fileEdges, owner }: Pick<Facts,
   const importLine = (f: string, hit: (i: Files[string]["imports"][number]) => boolean) => files[f]?.imports.find(hit)?.line ?? 1;
   for (const e of fileEdges) edges.push({ from: { file: e.from }, to: { file: e.to }, kind: e.typeOnly ? "import-type" : "import", file: e.from, line: importLine(e.from, (i) => i.file === e.to), names: e.names });
   for (const [f, r] of Object.entries(files)) {
-    const kinds = new Map<string, string>();
-    for (const i of r.imports) if (i.external && kinds.get(i.spec) !== "package") kinds.set(i.spec, i.typeOnly ? "package-type" : "package");
-    for (const [spec, kind] of kinds) edges.push({ from: { file: f }, to: { package: spec }, kind, file: f, line: importLine(f, (i) => !!i.external && i.spec === spec) });
+    const pkgEdges = new Map<string, DepEdge>();
+    for (const i of r.imports) {
+      if (!i.external) continue;
+      const kind = i.typeOnly ? "package-type" : "package";
+      for (const name of i.names?.length ? i.names : [undefined]) {
+        const e = pkgEdges.get(`${i.spec}#${name ?? ""}`);
+        if (e) { if (kind === "package") e.kind = kind; }
+        else pkgEdges.set(`${i.spec}#${name ?? ""}`, { from: { file: f }, to: { package: i.spec, ...(name && { export: name }) }, kind, file: f, line: i.line ?? 1 });
+      }
+    }
+    edges.push(...pkgEdges.values());
   }
   for (const r of graph.refs) {
     const a = graph.decls[r.from], b = graph.decls[r.to];
@@ -192,7 +200,7 @@ function matcher(facts: RuleFacts) {
       case "component": { const c = ep.file && facts.compOf(ep.file); return !!c && (c.startsWith(v + ".") || s.exact.test(c)); }
       case "unit": { if (!ep.node) return false; const name = ep.node.split("#")[1] ?? ep.node; return ep.node === v || name.startsWith(v + ".") || s.exact.test(name); }
       case "external": { const n = ep.external; return !!n && (n.split(".")[0] === v || n.split(".").pop() === v || n.startsWith(v + ".") || s.exact.test(n)); }
-      case "package": return !!ep.package && s.re.test(ep.package);
+      case "package": { const name = v.split("#")[1]; return !!ep.package && s.re.test(ep.package) && (!name || ep.export === name); }
     }
     return false;
   };
@@ -209,7 +217,7 @@ export function runRules(facts: RuleFacts, head: string, text: string, { only }:
   const short = (id: string | undefined) => (id ? id.split("#")[1] ?? id : null);
   const target = (ep: Endpoint) => ep.file ?? (ep.external ? `external:${ep.external}` : `package:${ep.package}`);
   const describe = (e: DepEdge) => {
-    const to = short(e.to.node) ?? e.to.external ?? (e.to.package && !e.to.external ? e.to.package : e.to.file);
+    const to = short(e.to.node) ?? e.to.external ?? (e.to.package && !e.to.external ? e.to.package + (e.to.export ? `#${e.to.export}` : "") : e.to.file);
     return `${short(e.from.node) ?? path.posix.basename(e.from.file!)} ${VERB[e.kind]} ${to}`;
   };
   const evidence = (es: DepEdge[]): EvidenceRow[] => [...es].sort((a, b) => RANK[a.kind] - RANK[b.kind]).slice(0, 4).map((e) => ({ file: e.file, line: e.line, kind: e.kind, what: describe(e) }));
@@ -250,7 +258,7 @@ export function runRules(facts: RuleFacts, head: string, text: string, { only }:
     }
     for (const g of groups.values()) {
       const froms = [g.from, ...g.edges.flatMap((e) => [e.from.node, short(e.from.node)])].filter((x): x is string => !!x);
-      const tos = [g.to, ...g.edges.flatMap((e) => [e.to.file, e.to.node, short(e.to.node), e.to.external, e.to.external?.split(".")[0], e.to.package])].filter((x): x is string => !!x);
+      const tos = [g.to, ...g.edges.flatMap((e) => [e.to.file, e.to.node, short(e.to.node), e.to.external, e.to.external?.split(".")[0], e.to.package, e.to.export && `${e.to.package}#${e.to.export}`])].filter((x): x is string => !!x);
       const ex = c.except.find((x) => froms.some((f) => x.fromRe.test(f)) && tos.some((t) => x.toRe.test(t)));
       const v: Violation = { from: g.from, to: g.to, count: g.edges.length, evidence: evidence(g.edges) };
       if (ex) { ex.used++; res.exceptions.push({ ...v, reason: ex.reason }); } else res.violations.push(v);

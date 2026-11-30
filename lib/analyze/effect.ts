@@ -126,6 +126,23 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
     };
     visit(sf);
   }
+  const factories = new Set(Object.keys(layers));
+  for (const [f, sf] of sources) {
+    if (isTest(f)) continue;
+    for (const st of sf.statements) {
+      if (!ts.isVariableStatement(st)) continue;
+      for (const d of st.declarationList.declarations) {
+        const call = d.initializer;
+        if (!call || !ts.isCallExpression(call) || !ts.isIdentifier(call.expression)) continue;
+        const factory = symbolTarget(sym(call.expression));
+        if (!factory || !factories.has(factory)) continue;
+        const F = layers[factory], L = layer(ownerOf(call), call);
+        for (const k of F.kinds) L.kinds.add(k);
+        for (const s of F.provides) L.provides.add(s);
+        if ([...F.kinds].some((k) => /Discard$/.test(k))) entries.push({ kind: "process", label: `${L.name} (${F.name})`, file: f, line: lineOf(sf, call.getStart(sf)), unit: L.id });
+      }
+    }
+  }
   // Effect 3's Effect.Service generates the static Default layer; there is no property declaration to visit.
   for (const cls of effectServiceClasses) {
     const id = declOfNode.get(cls)!;

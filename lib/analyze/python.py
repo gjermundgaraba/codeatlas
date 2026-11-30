@@ -90,7 +90,7 @@ def file_facts(f, tree):
             for t in sorted(targets):
                 imports.append({"spec": spec, "file": t, "names": names, **typed, "line": n.lineno})
             if not targets:
-                imports.append({"spec": spec, "external": True, **typed, "line": n.lineno})
+                imports.append({"spec": spec, "external": True, "names": names, **typed, "line": n.lineno})
     return {"defs": defs, "imports": imports}
 
 

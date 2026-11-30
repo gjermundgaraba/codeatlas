@@ -40,7 +40,8 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   const title = (id: string): string => elements[id]?.title ?? id;
 
   const keyOf = (f: string) => (owner[f] && !files[f]?.test ? `system.${owner[f]}` : null);
-  const code = new Set(Object.values(owner).flatMap((k) => [`system.${k}`, `system.${k.split(".")[0]}`]));
+  const components = new Set(Object.values(owner).map((k) => `system.${k}`));
+  const code = new Set([...components].flatMap((k) => [k, k.split(".").slice(0, 2).join(".")]));
   const binds = (cfg.bind ?? []).map((b) => ({ element: b.element, imports: b.imports.map((r) => new RegExp(r)) }));
   const serviceElement = new Map(Object.entries(config.model?.externals ?? {}).flatMap(([name, x]) => (x && x.element ? [[name, x.element]] : [])));
   const bound = new Set([...binds.map((b) => b.element), ...serviceElement.values()]);
@@ -89,7 +90,7 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   for (const [id, r] of Object.entries<any>(model?.relations ?? {})) {
     const from = r.source?.model ?? r.source, to = r.target?.model ?? r.target;
     if (r.tags?.includes("generated")) continue;
-    const asCode = (e: string) => (checkable(e) ? e : [...code].filter((k) => e.startsWith(k + ".")).sort((x, y) => y.length - x.length)[0] ?? e);
+    const asCode = (e: string) => (checkable(e) ? e : [...components].filter((k) => e.startsWith(k + ".")).sort((x, y) => y.length - x.length)[0] ?? e);
     const d: Declared = { id, from: asCode(from), to: asCode(to), title: r.title ?? "", source: r.metadata?.source ?? "", evidence: r.metadata?.evidence ?? "" };
     if (d.from !== from || d.to !== to) d.declaredAs = `${from} -> ${to}`;
     if (d.from === d.to) { unchecked.push({ ...d, from, to, reason: `both ends are inside ${d.from}` }); continue; }

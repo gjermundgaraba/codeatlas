@@ -88,7 +88,21 @@ test("a declared relation from an element nested in a component is checked as th
       }
     }
   }
+  extend system.api {
+    cache = store 'Order cache' {
+      metadata {
+        source 'static'
+        evidence 'packages/api/src/server.ts'
+      }
+    }
+  }
   system.api.src.handler -> system.store 'saves orders' {
+    metadata {
+      source 'static'
+      evidence 'packages/api/src/server.ts:1'
+    }
+  }
+  system.api.src.handler -> system.api.cache 'caches orders' {
     metadata {
       source 'static'
       evidence 'packages/api/src/server.ts:1'
@@ -97,7 +111,7 @@ test("a declared relation from an element nested in a component is checked as th
 }
 `);
   const r = JSON.parse(f.atlas("reflexion", "--json").out);
-  assert.equal(r.unchecked.length, 0, JSON.stringify(r.unchecked));
+  assert.deepEqual(r.unchecked.map((u) => u.to), ["system.api.cache"], "a store nested in a container is not the container");
   const row = r.levels.container.find((x) => x.from === "system.api" && x.to === "system.store");
   assert.equal(row.class, "convergence");
   fs.rmSync(path.join(f.dir, "content/model/intent.c4"));
@@ -268,6 +282,9 @@ export const idleWorker = pollTable(ignoreJob);
   f.git("add", ".");
   f.git("commit", "-qm", "jobs");
   assert.equal(f.atlas("analyze").code, 0);
+  const entries = f.atlas("query", "entries").out;
+  assert.match(entries, /process +jobWorker \(pollTable\) +packages\/jobs\/src\/jobs\.ts:31/, entries);
+  assert.match(entries, /process +idleWorker \(pollTable\) +packages\/archive\/src\/idle\.ts:8/, entries);
   const r = f.atlas("flow", "submitJob", "--json");
   assert.equal(r.code, 0, r.out);
   const scopes = JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]);
@@ -632,14 +649,18 @@ export const Main = Layer.effectDiscard(Effect.gen(function* () { yield* Api; })
   assert.deepEqual(JSON.parse(notes.out).steps.map((s) => s.boundary?.kind), [undefined], notes.out);
 });
 
-test("a package glob's * crosses /, and a rule side that matches no edge the rule examines is invalid", () => {
+test("a package glob's * crosses /, a package:<spec>#<name> side selects one named import, and a rule side that matches no edge the rule examines is invalid", () => {
   f.writeRepo("packages/api/src/schema.ts", `import { Schema } from "effect/Schema";\nexport const Id = Schema.String;\n`);
+  f.writeRepo("packages/api/src/ids.ts", `import { Struct } from "effect/Schema";\nexport const Ids = Struct;\n`);
   f.writeRepo("packages/api/src/server.test.ts", `import { saveOrder } from "../../store/src/orders.js";\nsaveOrder({ id: "1" });\n`);
   f.git("add", ".");
   f.git("commit", "-qm", "schema and a test");
   assert.equal(f.atlas("analyze").code, 0);
   const packages = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:e*");
   assert.match(packages.out, /violation: packages\/api\/src\/schema\.ts -> package:effect\/Schema/);
+  const named = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:effect/Schema#Struct");
+  assert.match(named.out, /violation: packages\/api\/src\/ids\.ts -> package:effect\/Schema/, named.out);
+  assert.doesNotMatch(named.out, /schema\.ts/, named.out);
   const testsOnly = f.atlas("rules", "--try", "forbid: path:**/*.test.ts -> path:packages/store/**");
   assert.match(testsOnly.out, /error: path:\*\*\/\*\.test\.ts matches no edge this rule examines/);
 });
