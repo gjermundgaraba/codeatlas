@@ -115,7 +115,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
   for (const c of Object.values(comps)) {
     if (c.kind !== "service") continue;
     const loc: Record<string, number> = {};
-    for (const d of c.decls) { const dd = graph.decls[d], a = areaOfFile(dd.file); if (a && containerOf(a) === containerOf(c.area)) loc[a] = (loc[a] ?? 0) + dd.end - dd.start + 1; }
+    for (const d of [...c.services.map((s) => s.id), ...[...c.providers].map(declOf)]) { const dd = graph.decls[d], a = dd && areaOfFile(dd.file); if (a && containerOf(a) === containerOf(c.area)) loc[a] = (loc[a] ?? 0) + dd.end - dd.start + 1; }
     const best = Object.entries(loc).sort((x, y) => y[1] - x[1])[0];
     if (best && best[1] > (loc[c.area] ?? 0)) c.area = best[0];
   }
