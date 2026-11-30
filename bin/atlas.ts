@@ -19,7 +19,7 @@ import { refresh } from "../lib/refresh.ts";
 import { buildSite } from "../lib/site.ts";
 import { query } from "../lib/query.ts";
 import { LEVEL_NAMES, QUESTIONS } from "../lib/query-core.ts";
-import { draftRule, parseRules, ruleFacts, runRules } from "../lib/rules.ts";
+import { draftRule, parseRules, ruleFacts, runRules, type Violation } from "../lib/rules.ts";
 import { exportModel, reflexionText, writeReflexion } from "../lib/reflexion.ts";
 import { flow, writeFlow } from "../lib/flow.ts";
 import { diff, diffText } from "../lib/diff.ts";
@@ -138,17 +138,24 @@ const rules = Command.make("rules", { try: opt(Flag.String("try")), json: bool("
     const file = atlas.content("rules.md");
     if (!c.try && !(yield* exists(file))) return yield* new AtlasError({ message: `no ${file}; write one (see \`atlas brief rules\`) or pass --try "<rule>"` });
     const facts = yield* loadFacts(atlas);
-    const r = runRules(ruleFacts(facts), facts.head, c.try ? draftRule(c.try) : parseRules(yield* readText(file)));
+    const parsed = c.try ? draftRule(c.try) : parseRules(yield* readText(file));
+    const r = runRules(ruleFacts(facts), facts.head, parsed);
     if (c.json) { process.stdout.write(JSON.stringify(r.rules, null, 2) + "\n"); return; }
     for (const p of r.parseProblems) console.log(p);
+    const show = (label: string, v: Violation, indent: string) => {
+      console.log(`${indent}${label}${v.cycle ? `cycle ${v.cycle.join(" -> ")}` : `${v.from} -> ${v.to}`}${v.cycle ? `  (${v.members!.length} nodes in the cycle group: ${v.members!.join(", ")})` : v.count > 1 ? `  (${v.count} edges)` : ""}`);
+      for (const e of v.evidence) console.log(`${indent}    ${e.file}:${e.line}  ${e.what}`);
+    };
     for (const x of r.rules) {
-      console.log(`\n${x.id}: ${x.status!.toUpperCase()}  (${x.checked} edges examined; ${x.violations.length} violations, ${x.exceptions.length} known exceptions)`);
+      const used = x.exceptions.filter((e) => e.excused.length);
+      console.log(`\n${x.id}: ${x.status!.toUpperCase()}  (${x.checked} edges examined; ${x.violations.length} violations, ${used.length} known exceptions)`);
       for (const e of x.errors) console.log(`  error: ${e}`);
-      for (const [label, list] of [["violation", x.violations], ["exception", x.exceptions]] as const) for (const v of list) {
-        console.log(`  ${label}: ${v.cycle ? `cycle ${v.cycle.join(" -> ")}` : `${v.from} -> ${v.to}`}${v.cycle ? `  (${v.members!.length} nodes in the cycle group: ${v.members!.join(", ")})` : v.count > 1 ? `  (${v.count} edges)` : ""}${v.reason ? `  — ${v.reason}` : ""}`);
-        for (const e of v.evidence) console.log(`      ${e.file}:${e.line}  ${e.what}`);
+      for (const v of x.violations) show("violation: ", v, "  ");
+      for (const e of x.exceptions) {
+        if (!e.excused.length) { console.log(`  stale exception at ${parsed.at(e.line)}: ${e.from} -> ${e.to} (matches nothing; remove it)`); continue; }
+        console.log(`  exception at ${parsed.at(e.line)}: ${e.from} -> ${e.to}  — ${e.reason}`);
+        for (const v of e.excused) show("", v, "    ");
       }
-      for (const u of x.unusedExceptions) console.log(`  stale exception: ${u.from} -> ${u.to} (matches nothing; remove it)`);
     }
     const s = r.summary;
     console.log(`\n${s.rules} rules: ${s.holds} hold, ${s.excepted} hold with ${s.exceptions} known exceptions, ${s.violated} violated${s.invalid ? `, ${s.invalid} invalid` : ""}`);

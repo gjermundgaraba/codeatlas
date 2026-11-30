@@ -874,10 +874,19 @@ test("rule sides: package globs select imports, not Effect services, a rule must
   assert.match(named.out, /violation: packages\/api\/src\/ids\.ts -> package:effect\/Schema/, named.out);
   assert.doesNotMatch(named.out, /schema\.ts/, named.out);
   const testsOnly = f.atlas("rules", "--try", "forbid: path:**/*.test.ts -> path:packages/store/**");
-  assert.match(testsOnly.out, /error: examines no edge once its ! exclusions, tests: and edges: apply/);
+  assert.match(testsOnly.out, /error: --try: examines no edge once its ! exclusions, tests: and edges: apply\n/);
+  assert.match(f.atlas("rules", "--try", "only: path:packages/api/src/server.ts -> path:packages/api/**").out, /examines no edge [^\n]*only: A -> B skips edges that start inside B[^\n]*forbid: B, !A -> <target>/);
   assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> external:HttpClient; edges: imports").out, /INVALID[\s\S]*external:HttpClient matches nothing/);
   assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> path:packages/store/**; except: component:api -> component:store: the API owns orders").out, /HOLDS WITH EXCEPTIONS/);
-  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> path:packages/store/**; except: bogus:api -> component:store: typo").out, /INVALID[\s\S]*"bogus:api" is not a selector/);
+  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> path:packages/store/**; except: bogus:api -> component:store: typo").out, /INVALID[\s\S]*--try option 2: "bogus:api" is not a selector/);
+  const oneLine = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:effect/Schema; except: packages/api/src/schema.ts, packages/api/src/ids.ts -> *: schemas are shared");
+  assert.match(oneLine.out, /, 1 known exceptions\)/, oneLine.out);
+  assert.match(oneLine.out, /exception at --try option 2: [^\n]*schemas are shared\n {4}packages\/api\/src\/(ids|schema)\.ts -> [\s\S]*\n {4}packages\/api\/src\/(ids|schema)\.ts -> /, oneLine.out);
+  f.write("content/rules.md", "## api-not-store\n\nThe API never reaches into the store.\n\nReason: the API stays thin ⟦README.md#L3⟧.\n\n```rule\nforbid: path:packages/api/** -> path:packages/store/**\nexcept: packages/api/src/server.ts -> packages/store/**: the handler stores orders\nexcept: packages/api/src/health.ts -> packages/store/**: stale\n```\n");
+  const file = f.atlas("rules");
+  assert.match(file.out, /stale exception at rules\.md:10: /, file.out);
+  assert.match(f.atlas("check").out, /rules\.md:10: api-not-store: exception packages\/api\/src\/health\.ts -> packages\/store\/\*\* matches no violation/);
+  fs.rmSync(path.join(f.dir, "content/rules.md"));
 });
 
 test("git signals keep a subject containing @@ in one commit and count a test under __tests__ toward its source", () => {
