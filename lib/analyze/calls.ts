@@ -40,7 +40,7 @@ const byMember = <T>(rec: Record<string, Record<string, T[]>>, key: string, memb
 const sqlOf = (q: string) => {
   const kw = q.match(/\b(INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|SELECT|WITH|CREATE|REPLACE\s+INTO)\b/i);
   if (!kw) return null;
-  const writes = [...q.matchAll(/\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|(?<!\bDO\s+)UPDATE|DELETE\s+FROM)\s+["`]?(\w+)/gi)].map((m) => m[1]);
+  const writes = [...q.matchAll(/(?:\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|DELETE\s+FROM)|(?:^|[;(])\s*UPDATE(?:\s+OR\s+\w+)?)\s+["`]?(\w+)/gi)].map((m) => m[1]);
   const reads = [...q.matchAll(/\b(?:FROM|JOIN)\s+["`]?(\w+)/gi)].map((m) => m[1]).filter((t) => !/^(SELECT|\?)$/i.test(t));
   if (!writes.length && !reads.length) return null;
   const uniq = (a: string[]) => [...new Set(a.map((t) => t.toLowerCase()))];

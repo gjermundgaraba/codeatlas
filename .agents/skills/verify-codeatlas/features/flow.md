@@ -6,7 +6,7 @@
 
 - `flow-trace` prints the traced steps and writes `work/flows/<id>.json`.
 - `flow-start` starts from a declaration name, an entry label, or a `file:line` inside a declaration.
-- `flow-steer` steers the trace with `--to`, `--via` and `--then`, and fails with a reason when no traced path reaches the target. With `--to`, every route the same run takes to the target stays in the skeleton, the path whole; `--max` caps only the steps beside it. A queue is crossed from the last write into its table, so an earlier write through the same helper becomes a branch, and the target's caller keeps on the path the table writes and outside calls it makes before the target.
+- `flow-steer` steers the trace with `--to`, `--via` and `--then`, and fails with a reason when no traced path reaches the target. With `--to`, every route the same run takes to the target stays in the skeleton, the path whole; `--max` caps only the steps beside it.
 - `flow-lanes` gives each main step a `from` and `to`; a step that stays in its caller's part is folded into the next step's `flow.via`, or made a branch, so no arrow loops back on itself.
 - `flow-json` prints the skeleton as JSON with `--json`, and `--tree` prints every traced hop; neither writes `work/flows/`.
 - `walkthrough-check` makes `atlas check` require 3 to 12 main steps, a `from` and `to` on each, a `label`, `text` and matching `expect` on every box, and no `flow` fields left from the skeleton.
