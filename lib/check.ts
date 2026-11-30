@@ -2,8 +2,8 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import { loadFacts, exists, likec4, listFiles, readJSON, readJSONL, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
 import { hash16, overBudget } from "./util.ts";
-import { EMBED_RE, VERDICTS, citationGroups, loadDiagrams, loadPages, markdownLines, pageEmbeds, type Claim, type Diagram, type Evidence } from "./content.ts";
-import { callTargets, findScopes, type Calls } from "./facts.ts";
+import { EMBED_RE, VERDICTS, citationGroups, loadDiagrams, loadPages, markdownLines, pageEmbeds, type Claim, type Evidence, type ParsedDiagram } from "./content.ts";
+import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
 import { ruleFacts, runRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./query.ts";
 import { exportModel, writeReflexion, type Reflexion } from "./reflexion.ts";
@@ -102,12 +102,12 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   }
 
   const diagrams = yield* loadDiagrams(atlas);
-  const calls: Calls | null = diagrams.length ? yield* readJSON(atlas.facts("calls.json"), null) : null;
+  const calls: Calls | null = yield* readJSON(atlas.facts("calls.json"), null);
   const called = calls ? calls.sites.flatMap((s) => callTargets(calls.impls, s)) : [];
   for (const dg of diagrams) {
     const slug = `view/${dg.name}`;
     for (const e of dg.errors) problems.push(`${slug}: ${e}`);
-    if (calls) problems.push(...missedTargets(calls, called, dg).map((m) => `${slug} ${m}`));
+    if (calls && dg.spec) problems.push(...missedTargets(calls, called, dg.spec).map((m) => `${slug} ${m}`));
     for (const r of dg.refs) {
       const ev = yield* evidenceFor(r.path, r.start, r.end, `${slug} ${r.where}`);
       claims.push({ id: `${slug}#${r.where}`, key: hash16(`${slug}\n${r.where}\n${r.text}`), kind: "view", page: slug, line: 0, claim: r.text, evidence: [ev] });
@@ -224,16 +224,16 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   return { head, claims: claims.length, sources: pages.length + walkthroughs.length + diagrams.length, unverified, problems, warnings, reflexionWarnings, model: modelStats, verdicts, rules };
 });
 
-function missedTargets(calls: Calls, called: string[], dg: Diagram): string[] {
-  const within = (id: string, hits: Set<string>) => { for (let p: string | undefined = id; p; p = calls.scopes[p]?.parent) if (hits.has(p)) return true; return false; };
-  return dg.refs.flatMap((r) => {
-    if (!r.edge || r.edge.dashed) return [];
-    const label = r.edge.target;
+function missedTargets(calls: Calls, called: string[], spec: ParsedDiagram): string[] {
+  const reaches = (id: string, hits: Set<string>) => hits.has(id) || scopeChain(calls.scopes, id).some((p) => hits.has(p));
+  return spec.edges.flatMap((e, i) => {
+    if (!e.ref || e.dashed) return [];
+    const r = e.ref, label = spec.nodes.find((n) => n.id === e.to)?.label ?? "";
     const hits = new Set(findScopes(calls, label));
     const inRange = calls.sites.filter((s) => s.file === r.path && s.line >= r.start && s.line <= r.end).flatMap((s) => callTargets(calls.impls, s));
-    if (!hits.size || !inRange.length || !called.some((t) => within(t, hits)) || inRange.some((t) => within(t, hits))) return [];
+    if (!hits.size || !inRange.length || !called.some((t) => reaches(t, hits)) || inRange.some((t) => reaches(t, hits))) return [];
     const names = [...new Set(inRange.map((t) => t.split("#")[1]))].join(", ");
-    return [`${r.where}: ${r.path}#L${r.start}-L${r.end} calls ${names}, not ${label}; point the edge at what these lines call, or cite the line that calls ${label}`];
+    return [`edge ${i + 1} ${e.from} -> ${e.to}: ${r.path}#L${r.start}-L${r.end} calls ${names}, not ${label}; point the edge at what these lines call, or cite the line that calls ${label}`];
   });
 }
 

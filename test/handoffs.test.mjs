@@ -319,7 +319,7 @@ export const idleWorker = pollTable(ignoreJob, idleLane);
   assert.deepEqual(JSON.parse(callback.out).steps.map((s) => s.flow.scope.split("#")[1]), ["startWorker", "notify"]);
 });
 
-test("handlers a library serves for a contract are entries, functions a kept library definition holds are callbacks the library runs later, and atlas flow --to reaches a library call made in a callback or through an inline yield*, follows a service whose layer delegates to a factory, and analyze survives an object literal passed to an in-repo value", () => {
+test("handlers a library serves for a contract are entries, functions a kept library definition holds are callbacks the library runs later, and atlas flow --to reaches a library call made in a callback or through an inline yield*, and analyze survives an object literal passed to an in-repo value", () => {
   f.writeRepo("packages/chat/src/chat.ts", `import { Context, Data, Effect, Layer } from "effect";
 import * as Action from "some-actions";
 import { WebClient } from "some-chat";
@@ -396,18 +396,6 @@ export const remindTool = defineTool({ name: "remind_me", execute: (tasks: { cre
 
 export const driver = (): Driver => ({ connect: () => note("x") });
 
-export class Shelf extends Context.Service<Shelf, { readonly put: (text: string) => Effect.Effect<void> }>()("Shelf") {
-  static readonly layer = Layer.effect(Shelf, Effect.gen(function* () {
-    return yield* makeShelf({ table: "shelves" });
-  }));
-}
-const makeShelf = Effect.fnUntraced(function* (options: { table: string }) {
-  return { put: (text: string) => sql\`INSERT INTO shelves (text) VALUES (\${text})\` };
-});
-export const shelve = Effect.gen(function* () {
-  yield* (yield* Shelf).put("x");
-});
-
 const logger = makeLogger();
 export function main() {
   return withLogger(logger, () => "started");
@@ -451,13 +439,38 @@ export function main() {
   assert.ok(archive.flow.calls.some((c) => c.endsWith(" Reminder")), archive.flow.calls.join("\n"));
   const box = JSON.parse(f.atlas("flow", "useBox", "--json").out).steps.map((s) => s.flow.scope.split("#")[1]);
   assert.deepEqual(box, ["useBox", "makeBox.box.put"]);
-  const shelf = JSON.parse(f.atlas("flow", "shelve", "--json").out).steps.map((s) => s.flow.scope.split("#")[1]);
-  assert.deepEqual(shelf, ["shelve", "makeShelf.put"]);
   const typed = JSON.parse(f.atlas("flow", "driver", "--json").out).steps.map((s) => [s.flow.scope.split("#")[1], s.boundary?.kind]);
   assert.deepEqual(typed.slice(0, 3), [["driver", "callback"], ["driver.connect", undefined], ["note", undefined]], JSON.stringify(typed));
   const member = f.atlas("flow", "note", "--to", "Notes.add", "--json");
   assert.equal(member.code, 0, member.out);
   assert.deepEqual(JSON.parse(member.out).steps.map((s) => s.flow.scope.split("#")[1]), ["note", "Notes.layer.add"]);
+});
+
+test("atlas flow follows a service whose layer gets its implementation from a factory", () => {
+  const store = (name, layer) => `import { Context, Effect, Layer } from "effect";
+import { sql } from "some-db";
+export class ${name} extends Context.Service<${name}, { readonly put: (text: string) => Effect.Effect<void> }>()("${name}") {
+  static readonly layer = ${layer};
+}
+const make${name} = Effect.fnUntraced(function* (options: { table: string }) {
+  return { put: (text: string) => sql\`INSERT INTO shelves (text) VALUES (\${text})\` };
+});
+export const use${name} = Effect.gen(function* () {
+  yield* (yield* ${name}).put("x");
+});
+`;
+  f.writeRepo("packages/store/src/direct.ts", store("Direct", `Layer.effect(Direct, makeDirect({ table: "shelves" }))`));
+  f.writeRepo("packages/store/src/returned.ts", store("Returned", `Layer.effect(Returned, Effect.gen(function* () {
+    const made = yield* makeReturned({ table: "shelves" });
+    return made;
+  }))`));
+  f.git("add", ".");
+  f.git("commit", "-qm", "factories");
+  assert.equal(f.atlas("analyze").code, 0);
+  for (const name of ["Direct", "Returned"]) {
+    const steps = JSON.parse(f.atlas("flow", `use${name}`, "--json").out).steps.map((s) => s.flow.scope.split("#")[1]);
+    assert.deepEqual(steps, [`use${name}`, `make${name}.put`]);
+  }
 });
 
 test("the component views analyze writes stay within the view budget for a densely coupled container", () => {

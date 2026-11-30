@@ -55,6 +55,7 @@ export interface Param { fn: string; i: number }
 export interface Bind { scope: string; file: string; line: number; args: (Record<string, string> | null)[] }
 export const paramTargets = (binds: Calls["binds"], p: Param, member: string) => (binds[p.fn] ?? []).flatMap((b) => b.args[p.i]?.[member] ?? []);
 export const callTargets = (impls: Calls["impls"], s: Site): string[] => (s.via === "call" ? [s.to!] : s.via === "service" ? impls[s.service!]?.[s.member!] ?? [] : []);
+export const scopeChain = (scopes: Calls["scopes"], id: string) => { const out: string[] = []; for (let p = scopes[id]; p; p = scopes[p.parent!]) out.push(p.id); return out; };
 export function findScopes(calls: Calls, q: string) {
   if (calls.scopes[q]) return [q];
   const all = Object.values(calls.scopes);

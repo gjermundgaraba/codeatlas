@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import { loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
 import { AtlasError, fail } from "./util.ts";
 import type { CallEntry, Calls, Cond, Files, Scope, Site, Units } from "./facts.ts";
-import { CONTEXT_RE, FUNCTION_PARAMETER_MEMBER, callTargets, contradicts, findScopes, paramTargets, type Bind } from "./facts.ts";
+import { CONTEXT_RE, FUNCTION_PARAMETER_MEMBER, callTargets, contradicts, findScopes, paramTargets, scopeChain, type Bind } from "./facts.ts";
 
 interface Reader { e: CallEntry; at: string; hops: number }
 interface Stop { kind: string; site: Site; system?: string; note?: string; tables?: { writes: string[]; reads: string[] }; table?: string; readers?: Reader[] }
@@ -64,20 +64,19 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const bound = new Map<string, string[]>();
   for (const s of sites) if (s.via === "register" && s.bind) (bound.get(s.bind) ?? bound.set(s.bind, []).get(s.bind)!).push(...s.handlers!);
   for (const s of sites) if (s.via === "external" && s.bind) for (const h of bound.get(s.bind) ?? []) addCaller(h, s);
-  const enclosing = (id: string) => { const out: string[] = []; for (let p = scopes[id]; p; p = scopes[p.parent!]) out.push(p.id); return out; };
   const entryScope = new Map<string, CallEntry[]>();
   for (const e of calls.entries) (entryScope.get(e.unit) ?? entryScope.set(e.unit, []).get(e.unit)!).push(e);
   const entriesReaching = (read: Site) => {
     const found = new Map<CallEntry, number>();
     const enter = (scope: string, at: number, n: number) => {
-      const inside = enclosing(scope).flatMap((up) => entryScope.get(up) ?? []).filter((e) => e.line <= at && at <= e.end);
+      const inside = scopeChain(scopes, scope).flatMap((up) => entryScope.get(up) ?? []).filter((e) => e.line <= at && at <= e.end);
       for (const e of inside) if (!found.has(e)) found.set(e, n);
       return inside.length > 0;
     };
     const hops = new Map([[read.scope, 0]]), q = enter(read.scope, read.line, 0) ? [] : [read.scope];
     while (q.length && hops.size < 3000) {
       const cur = q.shift()!, n = hops.get(cur)! + 1;
-      for (const up of [...enclosing(cur), cur]) for (const s of callers.get(up) ?? []) {
+      for (const up of [...scopeChain(scopes, cur), cur]) for (const s of callers.get(up) ?? []) {
         if (!enter(s.scope, s.line, n) && !hops.has(s.scope)) { hops.set(s.scope, n); q.push(s.scope); }
       }
     }
@@ -102,7 +101,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     const seen = new Set([v]), q = [v];
     while (q.length && seen.size < 20000) {
       const cur = q.shift()!;
-      for (const up of [...enclosing(cur), ...(callers.get(cur) ?? []).map((x) => x.scope)]) if (!seen.has(up)) { seen.add(up); q.push(up); }
+      for (const up of [...scopeChain(scopes, cur), ...(callers.get(cur) ?? []).map((x) => x.scope)]) if (!seen.has(up)) { seen.add(up); q.push(up); }
     }
     for (const x of seen) leadsToVia.set(x, (leadsToVia.get(x) ?? 0) + 1);
   }
@@ -116,7 +115,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     const passed = (id: string) => { for (let p: TraceNode | undefined = from; p; p = p.parent) if (id.startsWith(p.scope + ".")) return true; return false; };
     return ids.map((id, i) => ({ id, i, passed: passed(id), n: nearness(scopeOf(id)?.file ?? "") })).sort((a, b) => +b.passed - +a.passed || b.n - a.n || a.i - b.i)[0];
   };
-  const isHit = (scopeId: string) => !!target && (target.scopes.has(scopeId) || enclosing(scopeId).some((x) => target.scopes.has(x)));
+  const isHit = (scopeId: string) => !!target && (target.scopes.has(scopeId) || scopeChain(scopes, scopeId).some((x) => target.scopes.has(x)));
   const visit = (scopeId: string, via: Via | undefined, depth: number, range?: Span, parent?: TraceNode): TraceNode => {
     const sc = scopeOf(scopeId);
     const node: TraceNode = { scope: scopeId, file: sc?.file!, start: sc?.start!, end: sc?.end!, via, depth, kids: [], stops: [], keys: [], hit: isHit(scopeId), parent };
@@ -139,7 +138,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     for (const s of [...own].sort((a, b) => pref(b) - pref(a))) {
       if (range && (s.line < range[0] || s.line > range[1])) continue;
       if (target?.sites(s)) { node.stops.push({ kind: "target", site: s }); node.hit = true; continue; }
-      if (s.via === "call") { if (!enclosing(scopeId).includes(s.to!)) follow(s.to!, s, { kind: "call" }); else if (s.ref) (node.reentries ??= []).push({ site: s, to: s.to!, kind: "enclosing" }); }
+      if (s.via === "call") { if (!scopeChain(scopes, scopeId).includes(s.to!)) follow(s.to!, s, { kind: "call" }); else if (s.ref) (node.reentries ??= []).push({ site: s, to: s.to!, kind: "enclosing" }); }
       else if (s.via === "service") {
         const im = (impls[s.service!]?.[s.member!] ?? []).filter((x) => scopes[x]);
         if (im.length) { for (const t of viaFirst(im)) follow(t, s, { kind: "service", service: s.service!, member: s.member!, layer: layerAbove(t), alternatives: im.length > 1 ? im : undefined }); }
@@ -152,7 +151,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
       else if (s.via === "external") {
         node.stops.push({ kind: s.store ? "store" : "external", system: s.system, site: s });
         const regs = (s.bind && registrationsByBinding.get(s.bind)) || [];
-        const hs = [...new Set(regs.flatMap((r) => r.handlers!))].filter((h) => !enclosing(scopeId).includes(h));
+        const hs = [...new Set(regs.flatMap((r) => r.handlers!))].filter((h) => !scopeChain(scopes, scopeId).includes(h));
         if (hs.length) {
           node.stops.push({ kind: "callback", system: s.system, site: s, note: `\`${s.text}\` hands control to ${s.system}, which calls back the handlers registered on the same client: ${regs.slice(0, 4).map((r) => `\`${r.text}\` → ${shortId(r.handlers![0])} (${r.file}:${r.line})`).join(", ")}${regs.length > 4 ? ", …" : ""}; which one runs depends on the input` });
           for (const h of viaFirst(hs)) follow(h, s, { kind: "callback", system: s.system!, registered: regs.filter((r) => r.handlers!.includes(h)) }, { kind: "callback", test: s.text, line: s.line });
@@ -193,7 +192,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     node.stops.sort((a, b) => order.get(a.site)! - order.get(b.site)!);
     return node;
   };
-  const layerAbove = (id: string) => enclosing(id).find((x) => layerOf.has(x));
+  const layerAbove = (id: string) => scopeChain(scopes, id).find((x) => layerOf.has(x));
   const walkNodes = (n: TraceNode, f: (n: TraceNode) => void): void => { f(n); n.kids.forEach((k) => walkNodes(k, f)); };
   const trace = (scope: string, via: Via) => { budget = 800; return visit(scope, via, 0, via.entry && [via.entry.line, via.entry.end]); };
 
