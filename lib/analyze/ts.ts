@@ -210,6 +210,14 @@ export function analyzeTs({ target, files, jsFiles, tracked, packageDirs }: { ta
     while (fn && !isFn(fn)) fn = fn.parent;
     return fn;
   };
-  const ctx = { ts, checker, sources, decls, declOfNode, topNode, topOf, symbolTarget, lineOf, rel, fileSet, resolve, sym, aliased, importOf, text, calleeText, isFn, unwrap, outer, returnedBy };
+  const stringOf = (n: ts.Node, unknown: string): string => {
+    const e = unwrap(n);
+    if (ts.isStringLiteralLike(e)) return e.text;
+    if (ts.isTaggedTemplateExpression(e)) return stringOf(e.template, unknown);
+    if (ts.isTemplateExpression(e)) return e.head.text + e.templateSpans.map((span) => stringOf(span.expression, unknown) + span.literal.text).join("");
+    const d = ts.isIdentifier(e) ? aliased(sym(e))?.valueDeclaration : undefined;
+    return d && ts.isVariableDeclaration(d) && d.initializer ? stringOf(d.initializer, unknown) : unknown;
+  };
+  const ctx = { ts, checker, sources, decls, declOfNode, topNode, topOf, symbolTarget, lineOf, rel, fileSet, resolve, sym, aliased, importOf, text, calleeText, isFn, unwrap, outer, returnedBy, stringOf };
   return { ctx, decls, refs: [...refs.values()], parseErrors: jsFiles.filter((f) => files[f].parseError).length, tsconfigs: tsconfigs.length };
 }
