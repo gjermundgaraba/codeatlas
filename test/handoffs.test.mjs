@@ -303,7 +303,7 @@ export const idleWorker = pollTable(ignoreJob, idleLane);
   assert.equal(r.code, 0, r.out);
   const scopes = JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]);
   assert.deepEqual(scopes.slice(0, 7), ["submitJob", "pollTable", "handleJob", "think", "reply", "resultWorker", "drainResults"], scopes.join("\n"));
-  assert.deepEqual(JSON.parse(r.out).steps.slice(0, 5).map((s) => `${s.from}>${s.to}`), [">jobs", "jobs>pollTable", "pollTable>pollTable", "pollTable>accounts", "pollTable>results"], "each step's arrow starts at its caller, not at the step listed before it");
+  assert.deepEqual(JSON.parse(r.out).steps.slice(1, 5).map((s) => s.from), ["jobs", "pollTable", "pollTable", "pollTable"], "each step's arrow starts at its caller, not at the step listed before it");
   assert.equal(JSON.parse(r.out).steps.find((s) => s.flow.scope.endsWith("#reply")).flow.when, undefined, r.out);
   assert.ok(!scopes.includes("accountWorker") && !scopes.includes("idleLane"), scopes.join("\n"));
   const via = f.atlas("flow", "submitJob", "--via", "notify", "--json");

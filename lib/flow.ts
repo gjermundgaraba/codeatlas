@@ -321,17 +321,16 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     ids.add(id);
     return id;
   };
-  const unitOf = (n: TraceNode): string => !n.parent ? (n.via?.entry?.label.replace(/\s*\(.*\)$/, "") ?? shortId(n.scope))
+  const unitOf = (n: TraceNode): string => !n.parent || n.via?.kind === "callback" ? shortId(n.scope)
     : n.via?.kind === "service" ? shortId(n.via.service!)
-    : n.via?.kind === "define" ? shortId(n.via.site!.scope).split(".").pop()!
-    : n.via?.kind === "callback" ? shortId(n.scope).split(".")[0]
+    : n.via?.kind === "define" ? shortId(n.via.site!.scope)
     : unitOf(n.parent);
-  const handOff = (s: Stop) => s.kind === "callback" ? s.system
+  const handOff = (s: Stop) => s.kind === "callback" || s.kind === "register" ? s.system
     : s.site.via === "sql" ? s.site.writes![0]
-    : s.site.via === "external" && !s.site.store && !CONTEXT_RE.test(s.site.system!) ? s.site.system : undefined;
+    : s.site.via === "external" && !/transaction/i.test(s.site.text) && !CONTEXT_RE.test(s.site.system!) ? s.site.system : undefined;
   const fromOf = (n: TraceNode) => n.via?.kind === "queue" ? n.via.table!
     : n.via?.kind === "define" || n.via?.kind === "callback" ? n.via.system!
-    : n.parent ? unitOf(n.parent) : "";
+    : n.parent ? unitOf(n.parent) : undefined;
   const toOf = (n: TraceNode) => n.crossed ?? n.stops.map(handOff).find((x) => x && x !== fromOf(n)) ?? unitOf(n);
   const node = (r: StepRec): Step => {
     const n = r.n;
@@ -361,7 +360,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
       id: idFor(r),
       label: "",
       sub: `${path.posix.basename(n.file)} · ${sc?.name ?? n.scope}`,
-      ...(r.branch ? {} : { from: fromOf(n), to: toOf(n) }),
+      ...(r.branch ? {} : { ...(fromOf(n) ? { from: fromOf(n) } : {}), to: toOf(n) }),
       path: n.file,
       lines,
       expect,

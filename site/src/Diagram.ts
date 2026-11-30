@@ -161,15 +161,15 @@ function flow<M>(h: Html.H<M>, d: DiagramSpec, w: number): Drawn<M> {
 
 function sequence<M>(h: Html.H<M>, d: DiagramSpec, avail: number): Drawn<M> {
   const NH = 44, row = 36, top = NH + 24;
-  const lane = new Map<string, { x: number; w: number }>();
   const natural = d.nodes.map((n) => textWidth(n.label, NAME_PX) + 28);
-  const spare = Math.max(0, avail - natural.reduce((a, b) => a + b, 0)) / d.nodes.length;
-  let width = 0;
-  for (const [i, n] of d.nodes.entries()) {
-    const colW = natural[i] + spare;
-    lane.set(n.id, { x: width + colW / 2, w: natural[i] - 8 });
-    width += colW;
-  }
+  const label = (e: DiagramSpec["edges"][number], i: number) => `${i + 1}. ${e.label ?? ""}`;
+  const index = new Map(d.nodes.map((n, i) => [n.id, i]));
+  const before = natural.map((_, i) => natural.slice(0, i).reduce((a, b) => a + b, 0) + natural[i] / 2);
+  const selfLabels = d.edges.flatMap((e, i) => e.from === e.to ? [{ j: index.get(e.from)!, end: 30 + textWidth(label(e, i), SMALL_PX) }] : []);
+  const total = natural.reduce((a, b) => a + b, 0);
+  const spare = Math.max(0, Math.min((avail - total) / d.nodes.length, ...selfLabels.map(({ j, end }) => (avail - before[j] - end) / (j + 0.5))));
+  const lane = new Map(d.nodes.map((n, i) => [n.id, { x: before[i] + spare * (i + 0.5), w: natural[i] - 8 }]));
+  const width = Math.max(total + spare * d.nodes.length, ...selfLabels.map(({ j, end }) => before[j] + spare * (j + 0.5) + end));
   const lanes = d.nodes.flatMap((n) => {
     const { x, w: nw } = lane.get(n.id)!;
     return [box(h, x - nw / 2, 0, nw, NH, n), h.line.attrs({ x1: String(x), x2: String(x), y1: String(NH), y2: String(top + d.edges.length * row), stroke: "var(--border)" })];
@@ -178,7 +178,7 @@ function sequence<M>(h: Html.H<M>, d: DiagramSpec, avail: number): Drawn<M> {
     const y = top + i * row + row / 2, a = lane.get(e.from)!.x, b = lane.get(e.to)!.x;
     const self = a === b;
     const line = self ? arrow(h, `M${a},${y - 6}h24v12h-22`, { highlight: e.highlight }) : arrow(h, `M${a},${y}H${b + (b > a ? -2 : 2)}`, e);
-    const text = `${i + 1}. ${e.label ?? ""}`, half = textWidth(text, SMALL_PX) / 2;
+    const text = label(e, i), half = textWidth(text, SMALL_PX) / 2;
     return [line, cite(h, e.k, text, h.svgText.class("dg-e").attrs({ x: String(self ? a + 30 : Math.min(Math.max((a + b) / 2, half), width - half)), y: String(y - 5), "text-anchor": self ? "start" : "middle" }).children(text))];
   });
   return { svg: [markers(h), ...lanes, ...messages], width, height: top + d.edges.length * row + 4 };
