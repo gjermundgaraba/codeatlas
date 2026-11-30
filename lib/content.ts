@@ -103,15 +103,17 @@ export function parseDiagram(name: string, raw: string): { name: string; spec?: 
   const refs: DiagramRef[] = [];
   const ref = (where: string, ev: unknown, text: string) => {
     const m = String(ev ?? "").match(/^(.+?)#L(\d+)(?:-L(\d+))?$/);
-    if (!m) { errors.push(`${where}: evidence must be path#La-Lb, not ${JSON.stringify(ev ?? null)}`); return; }
-    refs.push({ where, path: m[1], start: +m[2], end: +(m[3] ?? m[2]), text });
+    if (!m) { errors.push(`${where}: evidence must be path#La-Lb, not ${JSON.stringify(ev ?? null)}`); return undefined; }
+    const r = { where, path: m[1], start: +m[2], end: +(m[3] ?? m[2]), text };
+    refs.push(r);
+    return r;
   };
-  nodes.forEach((n) => { if (n.evidence) ref(`node ${n.id}`, n.evidence, `${n.label}${n.sub ? ` (${n.sub})` : ""}`); });
-  edges.forEach((e, i) => {
+  const refNodes = nodes.map((n) => ({ ...n, ref: n.evidence ? ref(`node ${n.id}`, n.evidence, `${n.label}${n.sub ? ` (${n.sub})` : ""}`) : undefined }));
+  const refEdges = edges.map((e, i) => {
     const where = `edge ${i + 1} ${e.from} -> ${e.to}`;
     for (const end of [e.from, e.to]) if (!ids.has(end)) errors.push(`${where}: ${end} is not a node`);
     if (!e.label) errors.push(`${where}: needs a label saying what it carries or does`);
-    ref(where, e.evidence, `${ids.has(e.from) ? nodes.find((n) => n.id === e.from).label : e.from} ${e.label ?? "->"} ${ids.has(e.to) ? nodes.find((n) => n.id === e.to).label : e.to}`);
+    return { ...e, ref: ref(where, e.evidence, `${ids.has(e.from) ? nodes.find((n) => n.id === e.from).label : e.from} ${e.label ?? "->"} ${ids.has(e.to) ? nodes.find((n) => n.id === e.to).label : e.to}`) };
   });
-  return { name, spec: { ...d, kind: d.kind ?? "flow", nodes, edges }, errors, refs };
+  return { name, spec: { ...d, kind: d.kind ?? "flow", nodes: refNodes, edges: refEdges }, errors, refs };
 }

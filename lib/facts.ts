@@ -84,6 +84,29 @@ export const WalkthroughSpec = Schema.Struct({
 });
 export type WalkthroughSpec = typeof WalkthroughSpec.Type;
 
+const DiagramNode = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  sub: Schema.optional(Schema.String),
+  highlight: Schema.optional(Schema.Boolean),
+  k: Schema.optional(Schema.String),
+});
+const DiagramEdge = Schema.Struct({
+  from: Schema.String,
+  to: Schema.String,
+  label: Schema.optional(Schema.String),
+  highlight: Schema.optional(Schema.Boolean),
+  dashed: Schema.optional(Schema.Boolean),
+  k: Schema.optional(Schema.String),
+});
+export const DiagramSpec = Schema.Struct({
+  title: Schema.optional(Schema.String),
+  kind: Schema.optional(Schema.Literals(["flow", "sequence"])),
+  nodes: Schema.Array(DiagramNode),
+  edges: Schema.Array(DiagramEdge),
+});
+export type DiagramSpec = typeof DiagramSpec.Type;
+
 export const REFLEXION_CLASSES = ["convergence", "divergence", "absence"] as const;
 export const ReflexionLevel = Schema.Struct({
   nodes: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String, title: Schema.String })),

@@ -15,6 +15,7 @@ import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
 import { CHANGE_CSS, changePage } from "./diff-site.ts";
 import { siteScript } from "./site-script.ts";
+import { bars, chip, commitChip, figure, island, type Cite } from "./html.ts";
 
 const MAX_LINES = 160;
 
@@ -27,9 +28,12 @@ interface WtSpec {
 interface EvalSpec { title?: string; columns?: string[]; rows?: (unknown[] | Record<string, unknown>)[]; notes?: string }
 interface ChartFacts { hot: any[]; coup: any[]; clusters: any; modules: Modules; gs: { months: number; commits: number } | null }
 interface ModelView { id: string; title: string; description: string; width: number | undefined }
-interface FigureNode { id: string; label: string; sub?: string; highlight?: boolean; evidence?: string }
-interface FigureEdge { from: string; to: string; label: string; highlight?: boolean; dashed?: boolean; evidence?: string }
-interface Figure { title: string; kind: "flow" | "sequence"; caption?: string; nodes: FigureNode[]; edges: FigureEdge[] }
+interface Ref { path: string; start: number; end: number }
+interface RefDiagram {
+  title: string; kind: "flow" | "sequence"; caption?: string;
+  nodes: { id: string; label: string; sub?: string; highlight?: boolean; ref?: Ref }[];
+  edges: { from: string; to: string; label: string; highlight?: boolean; dashed?: boolean; ref?: Ref }[];
+}
 interface NavItem { group: string; href: string; title: string; order: number }
 
 export const buildSite = (atlas: Atlas, { model = true } = {}) =>
@@ -131,7 +135,7 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, refresh, 
 <body><div data-mount="menu"></div><div class="shell"><nav class="side" aria-label="Atlas"><div class="brand">${esc(atlas.config.name)} atlas</div><div class="meta">${short}${atlas.config.repoUrl ? ` · <a href="${esc(link.commit(head))}">commit</a>` : ""}</div>${navHtml}
 <div class="theme" data-mount="theme"></div></nav>
 <main>${body}</main></div>
-<script type="application/json" id="ev">${JSON.stringify(ev).replace(/</g, "\\u003c")}</script><script src="${up}assets/site.js"></script>${body.includes("<likec4-view") ? `<script src="${up}assets/likec4-views.js"></script>` : ""}</body></html>`;
+${island(ev, "ev")}<script src="${up}assets/site.js"></script>${body.includes("<likec4-view") ? `<script src="${up}assets/likec4-views.js"></script>` : ""}</body></html>`;
   };
   const files: [string, string][] = [];
   const write = (rel: string, html: string) => void files.push([rel, html]);
@@ -145,15 +149,18 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, refresh, 
     if (claimText && ev[k].claims.length < 3 && !ev[k].claims.includes(claimText)) ev[k].claims.push(claimText);
     return k;
   };
+  const cite: Cite = (ev, { path: p, start, end, sha256 }, claimText) => {
+    const k = evidencePayload(ev, p, start, end, claimText);
+    if (sha256) ev[k].sha = sha256;
+    return chip(k, ev[k].gh, p, start, end);
+  };
   const citeHtml = (ev: CitedMap, m: (string | null | undefined)[], claim?: Pick<Claim, "claim"> & Partial<Claim>) => {
-    if (m[4]) return `<a class="commit" href="${esc(link.commit(m[4]))}" target="_blank" rel="noopener">${m[4].slice(0, 8)}</a>`;
+    if (m[4]) return commitChip(link.commit(m[4]), m[4]);
     const p = m[1]!.trim(), a = +m[2]!, b = +(m[3] ?? m[2]!);
     const text = (claim?.claim ?? "").replace(/`|\*\*/g, "").replace(/\[\[([^\]]+)\]\]/g, (_, x: string) => bySlug.get(x)?.title ?? x);
     const short = text.length > 280 ? text.slice(0, 260).replace(/\s+\S*$/, "") + " …" : text;
-    const k = evidencePayload(ev, p, a, b, short);
-    const e = claim && claim.evidence?.find((x) => x.path === p && "start" in x && x.start === a && x.end === b);
-    if (e && "sha256" in e && e.sha256) ev[k].sha = e.sha256;
-    return `<a class="cite" tabindex="0" href="${esc(ev[k].gh)}" data-k="${esc(k)}">${esc(path.posix.basename(p))}#L${a}${b !== a ? `-L${b}` : ""}</a>`;
+    const e = claim?.evidence?.find((x) => x.path === p && "start" in x && x.start === a && x.end === b);
+    return cite(ev, { path: p, start: a, end: b, sha256: e && "sha256" in e ? e.sha256 : undefined }, short);
   };
   const badge = (c: Claim | null | undefined) => (c?.audit ? `<span class="badge ${esc(c.audit.verdict)}" title="${esc(`${c.audit.verdict}${c.audit.fixed ? " (fixed)" : ""} — ${c.audit.note ?? ""} (${c.audit.by})`)}">${esc(c.audit.verdict)}${c.audit.fixed ? " · fixed" : ""}</span>` : "");
 
@@ -173,15 +180,15 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, refresh, 
     if (!w) return `<p class="marker">missing walkthrough ${esc(id)}</p>`;
     const edges = w.spec.steps.map((st) => {
       const [a, b] = st.lines[0];
-      return { from: st.from, to: st.to, label: st.label, evidence: `${st.path}#L${a}-L${b}`, dashed: !!st.boundary };
+      return { from: st.from, to: st.to, label: st.label, ref: { path: st.path, start: a, end: b }, dashed: !!st.boundary };
     });
     const nodes = [...new Set(edges.flatMap((e) => [e.from, e.to]))].map((id) => ({ id, label: id }));
     return diagramFigure({ title: w.spec.title, kind: "sequence", nodes, edges }, caption || w.spec.label || id, ev, ` <a href="${up}walkthroughs/${esc(id)}.html">Step through the code</a>`);
   };
-  const diagramFigure = (d: Figure, caption: string, ev: CitedMap, more = "") => {
-    const k = (x: { evidence?: string; label?: string }) => { const m = String(x.evidence ?? "").match(/^(.+?)#L(\d+)(?:-L(\d+))?$/); return m ? evidencePayload(ev, m[1], +m[2], +(m[3] ?? m[2]), x.label ?? "") : undefined; };
-    const data = { title: d.title, kind: d.kind, nodes: d.nodes.map((n) => ({ id: n.id, label: n.label, sub: n.sub, highlight: !!n.highlight, k: k(n) })), edges: d.edges.map((e) => ({ from: e.from, to: e.to, label: e.label, highlight: !!e.highlight, dashed: !!e.dashed, k: k(e) })) };
-    return `<figure class="diagram"><p class="dg-title">${esc(d.title)}</p><script type="application/json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script><figcaption class="ui-caption">${esc(String(caption || d.caption || "").replace(/([^.])$/, "$1."))}${caption || d.caption ? " " : ""}Select an arrow or box for the code behind it.${more}</figcaption></figure>`;
+  const diagramFigure = (d: RefDiagram, caption: string, ev: CitedMap, more = "") => {
+    const k = (ref: Ref | undefined, label: string) => (ref ? evidencePayload(ev, ref.path, ref.start, ref.end, label) : undefined);
+    const data = { title: d.title, kind: d.kind, nodes: d.nodes.map((n) => ({ id: n.id, label: n.label, sub: n.sub, highlight: !!n.highlight, k: k(n.ref, n.label) })), edges: d.edges.map((e) => ({ from: e.from, to: e.to, label: e.label, highlight: !!e.highlight, dashed: !!e.dashed, k: k(e.ref, e.label) })) };
+    return figure(data, `${esc(String(caption || d.caption || "").replace(/([^.])$/, "$1."))}${caption || d.caption ? " " : ""}Select an arrow or box for the code behind it.${more}`);
   };
   const agentDiff = (rel: string) => {
     const draft = drafts.get(rel);
@@ -253,7 +260,7 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, refresh, 
     const audited = claims.filter((c) => c.page === `walkthrough/${w.id}` && c.audit);
     const footer = `<p class="ui-caption" style="margin-top: 16px">Snippets are read from ${esc(atlas.config.name)} at <code>${short}</code>, and each of the ${count} boxes is checked against its lines by <code>atlas check</code>.${audited.length ? ` A verifier audited ${audited.length}: ${audited.filter((c) => c.audit!.verdict === "confirmed").length} confirmed.` : ""}</p>`;
     const rel = `walkthroughs/${w.id}.html`;
-    write(rel, shell(rel, rel, s.label ?? s.title, `<link rel="stylesheet" href="../assets/walkthrough.css"><div class="wt"><div data-mount="walkthrough"></div>${footer}</div><script type="application/json" id="wt-data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`));
+    write(rel, shell(rel, rel, s.label ?? s.title, `<link rel="stylesheet" href="../assets/walkthrough.css"><div class="wt"><div data-mount="walkthrough"></div>${footer}</div>${island(data, "wt-data")}`));
   }
 
   for (const { rel: name, text: html } of views) {
@@ -282,11 +289,11 @@ ${inferred.length ? `<h2>Inferred items (no direct evidence)</h2><ul>${inferred.
   }
 
   if (rules) {
-    const { body, ev } = invariantsPage(rules, { render: (md: string) => renderMarkdown(md, "invariants.html", "invariants"), cite: citeHtml });
+    const { body, ev } = invariantsPage(rules, { render: (md: string) => renderMarkdown(md, "invariants.html", "invariants"), cite });
     write("invariants.html", shell("invariants.html", "invariants.html", "Invariants", body, ev));
   }
 
-  if (reflexion) { const { body, ev } = reflexionPage(reflexion, evidencePayload); write("reflexion.html", shell("reflexion.html", "reflexion.html", "Reflexion", body, ev)); }
+  if (reflexion) { const { body, ev } = reflexionPage(reflexion, cite); write("reflexion.html", shell("reflexion.html", "reflexion.html", "Reflexion", body, ev)); }
 
   for (const c of changes) {
     const { body, ev } = c.page;
@@ -305,7 +312,7 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
   {
     const ev: CitedMap = {};
     const rows = claims.map((c) => {
-      const cites = c.evidence.filter((e): e is Extract<Evidence, { start: number }> => !!e.path).map((e) => { const k = evidencePayload(ev, e.path, e.start, e.end, ""); ev[k].sha = e.sha256 ?? ""; return `<a class="cite" tabindex="0" href="${esc(ev[k].gh)}" data-k="${esc(k)}">${esc(path.posix.basename(e.path))}#L${e.start}${e.end !== e.start ? `-L${e.end}` : ""}</a>`; }).join(" ") || esc(c.evidenceText ?? "");
+      const cites = c.evidence.filter((e): e is Extract<Evidence, { start: number }> => !!e.path).map((e) => cite(ev, e, "")).join(" ") || esc(c.evidenceText ?? "");
       const stale = refresh?.stale.some((s: Claim) => s.id === c.id);
       const embedding = c.kind === "view" && pages.find((p) => pageEmbeds(p.body).some((e) => e.kind === "view" && `view/${e.arg}` === c.page));
       const pageHref = c.kind === "page" ? `${c.page}.html` : c.kind === "walkthrough" ? `walkthroughs/${c.page.split("/")[1]}.html` : c.kind === "model" ? "architecture.html" : embedding ? `${embedding.slug}.html` : null;
@@ -348,13 +355,6 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
     write("index.html", shell("index.html", "index.html", "Home", body, ev));
   }
   return { files, shell, counts: { pages: pages.length, walkthroughs: walkthroughs.length, views: views.length + diagrams.size, viewer: viewerOk, claims: claims.length } };
-}
-
-interface Bar { label: string; value: number; ctx?: boolean }
-function bars(items: Bar[], { mono = true, fmt = (v: number, _i?: Bar) => String(v) } = {}) {
-  if (!items.length) return `<p class="ui-muted">No data.</p>`;
-  const max = Math.max(...items.map((i) => i.value), 1);
-  return `<div class="chart-bars">${items.map((i) => `<span class="lab" title="${esc(i.label)}" style="${mono ? "" : "font-family:var(--font-sans);font-size:12px"}">${esc(i.label)}</span><span class="bar${i.ctx ? " ctx" : ""}" style="width:${(100 * i.value) / max}%"></span><span class="val">${esc(fmt(i.value, i))}</span>`).join("")}</div>`;
 }
 
 function chart(kind: string, f: ChartFacts, caption?: string) {

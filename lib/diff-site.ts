@@ -1,10 +1,11 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { CITE_RE, GRAPH_BUDGET, ROOT, esc, type CitedMap } from "./util.ts";
-import { linker } from "./facts.ts";
+import { linker, type DiagramSpec } from "./facts.ts";
 import { loadLines, readJSON, readText, type Atlas } from "./io.ts";
 import { lineTotals, n, type Change } from "./diff.ts";
 import { siteScript } from "./site-script.ts";
+import { bars, chip, commitChip, figure, island } from "./html.ts";
 
 type Rev = "base" | "head";
 interface Story { intent?: string; callouts?: { text: string }[]; chapters?: { title: string; text?: string; files?: string[] }[] }
@@ -34,10 +35,10 @@ function renderChange(atlas: Atlas, r: Change, story: Story | null, hunks: Map<s
     }
     return k;
   };
-  const cite = (rev: Rev, p: string, a: number, b = a) => `<a class="cite" tabindex="0" href="${esc(ev[evKey(rev, p, a, b)].gh)}" data-k="${esc(evKey(rev, p, a, b))}">${esc(path.posix.basename(p))}:${a}</a>`;
+  const cite = (rev: Rev, p: string, a: number, b = a) => { const k = evKey(rev, p, a, b); return chip(k, ev[k].gh, p, a, b); };
   const names = [...r.components.map((c) => c.id), ...r.neighbors];
   const prose = (t: string | undefined) => esc(t ?? "").replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(CITE_RE, (_, p: string, a: string, b: string | undefined, c: string | undefined) => (c ? `<code>${c.slice(0, 8)}</code>` : cite("head", p.trim(), +a, +(b ?? a))));
+    .replace(CITE_RE, (_, p: string, a: string, b: string | undefined, c: string | undefined) => (c ? commitChip(links.head.commit(c), c) : cite("head", p.trim(), +a, +(b ?? a))));
   const short = (c: string) => { const last = c.split(".").slice(-1)[0]; return names.filter((x) => x.split(".").slice(-1)[0] === last).length > 1 ? c : last; };
   const { plus, minus } = lineTotals(r);
 
@@ -45,7 +46,7 @@ function renderChange(atlas: Atlas, r: Change, story: Story | null, hunks: Map<s
   const shown = [...new Set([...r.components.map((c) => c.id), ...r.neighbors.filter((x) => moved.includes(x))])].slice(0, GRAPH_BUDGET.nodes);
   const inView = new Set(shown);
   const budget = GRAPH_BUDGET.edgesPerNode * shown.length;
-  const edges: { from: string; to: string; label: string; highlight?: boolean; dashed?: boolean; k: string }[] = [];
+  const edges: DiagramSpec["edges"][number][] = [];
   for (const e of r.edgesAdded) if (inView.has(e.from) && inView.has(e.to)) edges.push({ from: e.from, to: e.to, label: `new: ${e.count > 1 ? `${e.count} imports` : "imports"}`, highlight: true, k: evKey("head", e.file, e.line) });
   for (const e of r.edgesRemoved) if (inView.has(e.from) && inView.has(e.to)) edges.push({ from: e.from, to: e.to, label: "removed", dashed: true, k: evKey("base", e.file, e.line) });
   for (const e of [...r.context].sort((a, b) => b.count - a.count)) if (edges.length < budget && inView.has(e.from) && inView.has(e.to)) edges.push({ from: e.from, to: e.to, label: "imports", k: evKey("head", e.file, e.line) });
@@ -55,13 +56,12 @@ function renderChange(atlas: Atlas, r: Change, story: Story | null, hunks: Map<s
     ? `This change ${[r.edgesAdded.length && `adds ${n(r.edgesAdded.length, "dependency", "dependencies")}`, r.edgesRemoved.length && `removes ${r.edgesRemoved.length}`].filter(Boolean).join(" and ")} between components, across ${n(r.components.length, "component")}`
     : `This change stays inside the existing dependencies of ${n(r.components.length, "component")}`;
   const diagram = nodes.length && edges.length
-    ? `<figure class="diagram"><p class="dg-title">${esc(title)}</p><script type="application/json">${JSON.stringify({ title, kind: "flow", nodes, edges: edges.slice(0, budget) }).replace(/</g, "\\u003c")}</script><figcaption class="ui-caption">Blue boxes changed; gray boxes are unchanged components on a dependency the change adds or removes. Blue arrows are dependencies the change adds, dashed arrows ones it removes. Select an arrow for the import behind it.</figcaption></figure>`
+    ? figure({ title, kind: "flow", nodes, edges: edges.slice(0, budget) }, "Blue boxes changed; gray boxes are unchanged components on a dependency the change adds or removes. Blue arrows are dependencies the change adds, dashed arrows ones it removes. Select an arrow for the import behind it.")
     : `<p class="dg-title">${esc(title)}</p><div class="chips">${r.components.map((c) => `<span class="ui-chip">${esc(short(c.id))} +${c.added} −${c.removed}</span>`).join(" ")}</div>`;
 
   const bc = Object.entries(r.blast.components).sort((a, b) => b[1] - a[1]).slice(0, 12);
-  const max = Math.max(1, ...bc.map(([, v]) => v));
   const blast = `<h2>Who it can break</h2><p>${n(r.blast.files, "other file")} in ${n(Object.keys(r.blast.components).length, "component")} reach the changed code${r.blast.entries.length ? `, from ${n(r.blast.entries.length, "entry point")}` : ""}.</p>
-${bc.length ? `<div class="chart-bars">${bc.map(([c, v]) => `<span class="lab">${esc(c)}</span><span class="bar" style="width:${(100 * v) / max}%"></span><span class="val">${n(v, "file")}</span>`).join("")}</div>` : ""}
+${bc.length ? bars(bc.map(([label, value]) => ({ label, value })), { fmt: (v) => n(v, "file") }) : ""}
 ${r.blast.entries.length ? `<ul class="entries">${r.blast.entries.slice(0, 15).map((e) => `<li><span class="ui-chip">${esc(e.kind)}</span> ${esc(e.label)} ${cite("head", e.file, e.line)}</li>`).join("")}</ul>` : ""}`;
 
   const k = r.risks, risk: [string, string, boolean?][] = [];
@@ -112,5 +112,5 @@ export const standalonePage = (atlas: Atlas, r: Change) =>
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(r.subject)} · ${esc(atlas.config.name)}</title>
 <style>${assets["kit.css"]}\n${assets["site.css"]}\n${CHANGE_CSS}\nmain.solo { max-width: 1000px; margin: 0 auto; padding: 24px 20px 48px; }</style></head>
 <body><main class="solo">${body}</main>
-<script type="application/json" id="ev">${JSON.stringify(ev).replace(/</g, "\\u003c")}</script><script>${inline(siteScript())}</script></body></html>`;
+${island(ev, "ev")}<script>${inline(siteScript())}</script></body></html>`;
   });

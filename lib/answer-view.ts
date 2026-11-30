@@ -9,9 +9,10 @@ export const citeSpan = ({ line = 1, end, decl }: Evidence, loc: number): [numbe
   decl ? [line, Math.min(end ?? line, line + 40, loc)] : [Math.max(1, line - 3), Math.min(loc, line + 5)];
 
 const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+export const chipLabel = (file: string, start: number, end = start) => `${base(file)}:${start}${end !== start ? `-${end}` : ""}`;
 
 export const AnswerView = <M>(h: Html.H<M>, ix: Index, a: Answer, { cite, href }: { cite: Cite; href: (thing: string) => string }) => {
-  const chip = (ev: Evidence, label?: string) => h.a.class("cite").attrs({ tabindex: "0", ...cite(ev) }).children(label ?? `${base(ev.file)}:${ev.line}`);
+  const chip = (ev: Evidence, label?: string) => h.a.class("cite").attrs({ tabindex: "0", ...cite(ev) }).children(label ?? chipLabel(ev.file, ev.line ?? 1));
   if (a.error !== undefined) {
     return [h.div.class("qa-error").children(
       h.p(a.error.split("\n")[0]),

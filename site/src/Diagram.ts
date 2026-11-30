@@ -4,30 +4,9 @@ import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { DiagramSpec } from "../../lib/facts.ts";
 
-const DiagramNode = Schema.Struct({
-  id: Schema.String,
-  label: Schema.String,
-  sub: Schema.optional(Schema.String),
-  highlight: Schema.optional(Schema.Boolean),
-  k: Schema.optional(Schema.String),
-});
-const DiagramEdge = Schema.Struct({
-  from: Schema.String,
-  to: Schema.String,
-  label: Schema.optional(Schema.String),
-  highlight: Schema.optional(Schema.Boolean),
-  dashed: Schema.optional(Schema.Boolean),
-  k: Schema.optional(Schema.String),
-});
-export const DiagramSpec = Schema.Struct({
-  title: Schema.optional(Schema.String),
-  kind: Schema.optional(Schema.Literals(["flow", "sequence"])),
-  nodes: Schema.Array(DiagramNode),
-  edges: Schema.Array(DiagramEdge),
-});
-export type DiagramSpec = typeof DiagramSpec.Type;
-type DiagramNode = typeof DiagramNode.Type;
+type DiagramNode = DiagramSpec["nodes"][number];
 type Drawn<M> = { readonly svg: ReadonlyArray<View.Input<M>>; readonly width: number; readonly height: number };
 
 const MeasureWidth = Mount.makeStream("MeasureWidth", {}, (svg: SVGSVGElement) =>
