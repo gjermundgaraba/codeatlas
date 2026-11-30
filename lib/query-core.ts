@@ -1,4 +1,4 @@
-import type { Decl, Def, Entry, FileEdge, FileRecord, Graph, Layer, Service, Units } from "./facts.ts";
+import { entryId, entryNamed, type Decl, type Def, type Entry, type FileEdge, type FileRecord, type Graph, type Layer, type Service, type Units } from "./facts.ts";
 import { cycles, layerOrder, lift, pageRank } from "./digraph.ts";
 import { EDGES, EDGE_RANK, depEdges, follows, importGraph, typeOnly, type EdgeKind } from "./edges.ts";
 
@@ -52,7 +52,7 @@ export function buildIndex({ graph, units, entries, files, fileEdges, owner, mod
     for (const x of units.externals) node(`external:${x.name}`, { label: x.name, kind: "External", module: x.module });
     for (const s of units.services) node(s.id, {}).service = s;
   }
-  for (const e of entries) node(`entry:${e.kind}:${e.file}:${e.line}`, { label: `${e.kind} ${e.label}`, file: e.file, line: e.line, kind: "Entry" });
+  for (const e of entries) node(entryId(e), { label: `${e.kind} ${e.label}`, file: e.file, line: e.line, kind: "Entry" });
   for (const d of depEdges({ graph, units, entries, fileEdges })) {
     if (d.from.id === d.to.id || ((d.kind === "import" || d.kind === "import-type") && (covered.has(d.from.id) || covered.has(d.to.id)))) continue;
     const e: Edge = { from: d.from.id, to: d.to.id, kind: d.kind, file: d.file, line: d.line, count: d.count, ...(d.names && { names: d.names }) };
@@ -107,6 +107,9 @@ export function resolveThing(ix: Index, raw: unknown): Resolved {
   const prefix = q.replace(/\/$/, "") + "/";
   const mod = Object.keys(ix.files).filter((f) => ix.files[f].module === q || f.startsWith(prefix));
   if (mod.length) { const set = new Set(mod); return { ids: inFiles(set), label: q, module: q, filesIn: set }; }
+  const entries = ix.entries.filter((e) => entryNamed(e, q)).map(entryId);
+  if (entries.length > 1) return { ambiguous: entries };
+  if (entries.length) return { ids: entries, label: ix.nodes.get(entries[0])!.label };
   return { ids: [] };
 }
 type Unanswered = Extract<Answer, { error: string }>;
@@ -174,7 +177,7 @@ export function ask(ix: Index, q: string, params: Params = {}, opts: QueryOpts =
       frontier = next;
     }
     const title = `How does ${a.label} reach ${b.label}?`;
-    if (!hit) return res(title, `No path from ${a.label} to ${b.label}${opts.types ? "" : " over value references (try --types)"}.`, { from: params.thing, to: params.to, path: null }, true);
+    if (!hit) return res(title, `No path from ${a.label} to ${b.label}${opts.types ? "" : " over value references (try --types)"}.${a.filesIn || b.filesIn ? "" : ` A hop through a queue, a callback or an agent's tool call is not a dependency: trace it with \`atlas flow ${JSON.stringify(params.thing)} --to ${JSON.stringify(params.to)}\`.`}`, { from: params.thing, to: params.to, path: null }, true);
     const chain: Edge[] = [];
     for (let e = prev.get(hit); e; e = prev.get(e.from)) chain.unshift(e);
     row({ node: chain[0].from });

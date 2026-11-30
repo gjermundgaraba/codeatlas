@@ -36,10 +36,12 @@ export const CONTEXT_RE = /^(HttpServerRequest|HttpServerResponse|HttpRouter|Htt
 export interface External { name: string; module: string; requiredBy: string[] }
 export interface Entry { kind: string; label: string; file: string; line: number; unit: string; method?: string; path?: string }
 export interface CallEntry extends Entry { end: number }
+export const entryId = (e: Pick<Entry, "kind" | "file" | "line">) => `entry:${e.kind}:${e.file}:${e.line}`;
+export const entryNamed = (e: Pick<Entry, "kind" | "label">, q: string) => [e.label, `${e.kind} ${e.label}`].some((x) => x.toLowerCase() === q.toLowerCase());
 export interface Use { from: string; to: string; count: number; file: string; line: number }
 export interface Units { framework: string; services: Service[]; layers: Layer[]; externals: External[]; uses: Use[] }
 
-export interface Cond { kind: string; test?: string; line: number }
+export interface Cond { kind: "if" | "else" | "guard" | "case" | "catch" | "handler" | "dynamic" | "callback" | "&&" | "||" | "??"; test?: string; line: number }
 export interface Scope { id: string; file: string; name: string; start: number; end: number; parent?: string; fn?: true; inline?: boolean }
 export const FUNCTION_PARAMETER_MEMBER = "()";
 export interface At { scope: string; file: string; line: number; end: number; text: string; cond?: Cond }

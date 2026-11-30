@@ -1,4 +1,4 @@
-import type { Entry, FileEdge, Files, Ref, Units } from "./facts.ts";
+import { entryId, type Entry, type FileEdge, type Files, type Ref, type Units } from "./facts.ts";
 import type { Digraph } from "./digraph.ts";
 
 export const EDGES = {
@@ -44,7 +44,7 @@ export function depEdges({ graph, units, entries, fileEdges }: EdgeFacts): Edge[
       edges.push({ from: unit(s.id), to: unit(p), kind: "provided-by", file: at?.file ?? p.split("#")[0], line: at?.start ?? 1 });
     }
   }
-  for (const e of entries) edges.push({ from: { id: `entry:${e.kind}:${e.file}:${e.line}`, file: e.file }, to: unit(e.unit), kind: "runs", file: e.file, line: e.line });
+  for (const e of entries) edges.push({ from: { id: entryId(e), file: e.file }, to: unit(e.unit), kind: "runs", file: e.file, line: e.line });
   return edges;
 }
 

@@ -6,7 +6,8 @@
 
 - `flow-trace` prints the traced steps and writes `work/flows/<id>.json`.
 - `flow-start` starts from a declaration name, an entry label, or a `file:line` inside a declaration.
-- `flow-steer` steers the trace with `--to`, `--via` and `--then`, and fails with a reason when no traced path reaches the target.
+- `flow-steer` steers the trace with `--to`, `--via` and `--then`, and fails with a reason when no traced path reaches the target. With `--to`, every route the same run takes to the target stays in the skeleton, the path whole; `--max` caps only the steps beside it.
+- `flow-lanes` gives each main step a `from` and `to`; a step that stays in its caller's part is folded into the next step's `flow.via`, or made a branch, so no arrow loops back on itself.
 - `flow-json` prints the skeleton as JSON with `--json`, and `--tree` prints every traced hop.
 - `walkthrough-check` makes `atlas check` require 3 to 12 main steps, a `from` and `to` on each, a `label`, `text` and matching `expect` on every box, and no `flow` fields left from the skeleton.
 - `site-walkthrough` plays the walkthrough step by step at `walkthroughs/<id>.html`, with code, Prev and Next, branches and a quiz.
@@ -24,7 +25,7 @@ Preconditions:
 - The README's baseline atlas.
 
 - **Trace by name.** Run `$A flow handleRequest`. It prints `Flow from packages/api/src/server.ts#handleRequest`, steps `handle-request  packages/api/src/server.ts:3-6  start` and `save-order  packages/store/src/orders.ts:3-6  called at packages/api/src/server.ts:5`, then `skeleton: work/flows/handlerequest.json (2 steps, 0 boundaries); …`. With `--tree` it prints `saveOrder  packages/store/src/orders.ts:3` under `handleRequest  packages/api/src/server.ts:3`.
-- **Trace by line.** Run `$A flow packages/api/src/server.ts:5 --json`. Its `steps[].path` are `packages/api/src/server.ts` then `packages/store/src/orders.ts`, every `label` is empty, only the second step has a `from`, and the walkthrough and each step carry a `flow` field.
+- **Trace by line.** Run `$A flow packages/api/src/server.ts:5 --json`. Its `steps[].path` are `packages/api/src/server.ts` then `packages/store/src/orders.ts`, every `label` is empty, only the second step has a `from`, the second step's arrow is `handleRequest` → `saveOrder`, not a loop, and the walkthrough and each step carry a `flow` field.
 - **Unreachable target.** Run `$A flow handleRequest --to health; echo $?`. It prints `atlas: no traced path from handleRequest reaches health; …` and `1`.
 - **The raw skeleton fails check.** Copy `work/flows/handlerequest.json` to `content/walkthroughs/` and append `![Order flow](walkthrough:handlerequest)` to `content/pages/orders.md`. `$A check` prints `walkthrough/handlerequest: delete the flow fields \`atlas flow\` left once every step is written`, `walkthrough/handlerequest: 2 main steps (3-12; branches do not count)`, `walkthrough/handlerequest/handle-request: name its from and to, …`, and `write its label and text (a skeleton from \`atlas flow\` leaves them empty)` for both steps.
 - **Publish.** In the copy, delete the `flow` field of the walkthrough and of each step, give the walkthrough a `label` and `title`, give each step a `label` and `text`, set the first step's `from` to `Client`, and add a third step `{"id":"persist","label":"Push to db","from":"saveOrder","to":"db","path":"packages/store/src/orders.ts","lines":[[4,4]],"expect":["db.push(order)"],"text":"Appends the order to the in-memory array."}`. `$A check` prints `no problems`, and `$A build` reports `1 walkthroughs`.
