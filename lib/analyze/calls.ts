@@ -9,13 +9,14 @@ export interface Framework {
   holdsFn: RegExp;
   handler: RegExp;
   services: ReadonlyMap<string, readonly ts.TypeElement[]>;
+  shapes: ReadonlyMap<ts.Node, string>;
   wired: ReadonlySet<string>;
   serviceOf: (expr: ts.Expression) => ServiceRef | null;
   implemented: (obj: ts.ObjectLiteralExpression) => string | null;
 }
 
 const NOTHING = /(?!)/;
-export const noFramework: Framework = { runtime: NOTHING, holdsFn: NOTHING, handler: NOTHING, services: new Map(), wired: new Set(), serviceOf: () => null, implemented: () => null };
+export const noFramework: Framework = { runtime: NOTHING, holdsFn: NOTHING, handler: NOTHING, services: new Map(), shapes: new Map(), wired: new Set(), serviceOf: () => null, implemented: () => null };
 
 type Binding =
   | { kind: "service"; service: string }
@@ -212,10 +213,9 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     }
     return null;
   };
-  const serviceOfShape = new Map([...fw.services].flatMap(([svc, ms]) => (ms[0] ? [[ms[0].parent as ts.Node, svc] as const] : [])));
   const nameBinding = (n: any, left?: any): Binding | null => {
     const s = sym(n);
-    const svc = symbolTarget(s) ?? undefined, shaped = aliased(s)?.declarations?.map((d) => serviceOfShape.get(d)).find(Boolean);
+    const svc = symbolTarget(s) ?? undefined, shaped = aliased(s)?.declarations?.map((d) => fw.shapes.get(d)).find(Boolean);
     if (svc && fw.services.has(svc)) return { kind: "service", service: svc };
     if (shaped) return { kind: "service", service: shaped };
     const spec = libraryImport(left && ts.isIdentifier(left) ? sym(left) : s);
@@ -527,7 +527,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
           const b = root && ts.isIdentifier(root) ? bindingOf(root) : yieldedBinding(root, callee);
           const member = root && unwrap(callee.expression) === root ? callee.name.text : null;
           const chain = callee.getText().replace(/\s+/g, "");
-          const pm = !t && !iface?.service && !b && member ? paramMember(root, member) : null;
+          const pm = !t && !iface?.service && !(iface?.key && ifaceImpls[iface.key]?.[callee.name.text]?.length) && !b && member ? paramMember(root, member) : null;
           const made = !t && b?.kind === "made" && member && scopes[`${b.made}.${member}`] ? `${b.made}.${member}` : null;
           const contract = !t && b?.kind === "contract" && member && ifaceImpls[b.contract]?.[member] ? b : null;
           if (t) add(callee, owner, scopeNode, { via: "call", to: t, text: chain });
@@ -536,7 +536,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
             const contractDecl = scopes[contractId];
             add(callee, owner, scopeNode, { via: "dynamic", iface: `${contractDecl?.name ?? contractId} (served through ${contract.client})`, ifaceKey: contract.contract, member: member!, decl: contractDecl ? `${contractDecl.file}:${contractDecl.start}` : "", text: chain });
           } else if (made) add(callee, owner, scopeNode, { via: "call", to: made, text: chain });
-          else if (pm) add(callee, owner, scopeNode, { via: "dynamic", ...pm, ...(iface?.key ? { iface: iface.iface, ifaceKey: iface.key, decl: `${iface.file}:${iface.line}` } : {}), text: chain });
+          else if (pm) add(callee, owner, scopeNode, { via: "dynamic", ...pm, text: chain });
           else if (b?.kind === "service" && (member || iface?.service)) add(callee, owner, scopeNode, { via: "service", service: b.service, member: member ?? callee.name.text, text: chain });
           else if (iface?.service) add(callee, owner, scopeNode, { via: "service", service: iface.service, member: callee.name.text, text: chain });
           else if (iface) add(callee, owner, scopeNode, { via: "dynamic", iface: iface.iface, ifaceKey: iface.key ?? undefined, member: callee.name.text, decl: `${iface.file}:${iface.line}`, text: chain });
@@ -581,11 +581,8 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
       entries.push({ kind: "handler", label: m === FUNCTION_PARAMETER_MEMBER ? contractName(key) : `${contractName(key)}.${m}`, file: scopes[h].file, line: scopes[h].start, end: scopes[h].end, unit: h });
   for (const s of sites) if (s.via === "define" && s.name) entries.push({ kind: "handler", label: s.name, file: s.file, line: s.line, end: s.line, unit: s.scope });
   for (let i = sites.length - 1; i >= 0; i--) {
-    const s = sites[i];
-    if (!s.param) continue;
-    if (s.ifaceKey && (ifaceImpls[s.ifaceKey]?.[s.member!]?.length || !paramTargets(binds, s.param, s.member!).length)) delete s.param;
-    else if (s.ifaceKey) delete s.ifaceKey;
-    else if (!paramTargets(binds, s.param, s.member!).length) sites.splice(i, 1);
+    const { param, member } = sites[i];
+    if (param && !paramTargets(binds, param, member!).length) sites.splice(i, 1);
   }
   for (const [site, input] of inputs) if (Object.keys(input).length && callTargets(impls, site).some((t) => definitions.has(t))) site.input = input;
   return { scopes, sites, impls, ifaceImpls, entries, binds };

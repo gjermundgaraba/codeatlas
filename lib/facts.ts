@@ -53,15 +53,15 @@ export interface Guard { field: string; values: string[]; is: boolean }
 export const contradicts = (when: Guard[], input: Record<string, string>) => when.some((g) => g.field in input && g.values.includes(input[g.field]) !== g.is);
 export interface Param { fn: string; i: number }
 export interface Bind { scope: string; file: string; line: number; args: (Record<string, string | Param> | null)[] }
-export const boundTargets = (binds: Calls["binds"], v: string | Param, seen = new Set<string>()): string[] => {
-  if (typeof v === "string") return [v];
-  const key = `${v.fn}#${v.i}`;
-  if (seen.has(key)) return [];
-  seen.add(key);
-  return paramTargets(binds, v, FUNCTION_PARAMETER_MEMBER, seen);
-};
-export const paramTargets = (binds: Calls["binds"], p: Param, member: string, seen = new Set<string>()): string[] =>
-  (binds[p.fn] ?? []).flatMap((b) => { const v = b.args[p.i]?.[member]; return v ? boundTargets(binds, v, seen) : []; });
+const bound = (binds: Calls["binds"], p: Param, member: string, seen: Set<string>): string[] =>
+  (binds[p.fn] ?? []).flatMap((b) => {
+    const v = b.args[p.i]?.[member];
+    if (typeof v === "string" || !v) return v ? [v] : [];
+    const key = `${v.fn}#${v.i}`;
+    return seen.has(key) ? [] : (seen.add(key), bound(binds, v, FUNCTION_PARAMETER_MEMBER, seen));
+  });
+export const paramTargets = (binds: Calls["binds"], p: Param, member: string) => bound(binds, p, member, new Set());
+export const boundTargets = (binds: Calls["binds"], v: string | Param) => typeof v === "string" ? [v] : paramTargets(binds, v, FUNCTION_PARAMETER_MEMBER);
 export const callTargets = (impls: Calls["impls"], s: Site): string[] => (s.via === "call" ? [s.to!] : s.via === "service" ? impls[s.service!]?.[s.member!] ?? [] : []);
 export const scopeChain = (scopes: Calls["scopes"], id: string) => { const out: string[] = []; for (let p = scopes[id]; p; p = scopes[p.parent!]) out.push(p.id); return out; };
 export function findScopes(calls: Calls, q: string) {
@@ -71,6 +71,8 @@ export function findScopes(calls: Calls, q: string) {
   if (!xs.length) xs = all.filter((s) => s.name.split(".").pop() === q);
   if (!xs.length) xs = all.filter((s) => !s.parent && (s.file === q || s.file.endsWith("/" + q)));
   if (xs.length) return xs.map((s) => s.id);
+  const defined = calls.sites.filter((s) => s.via === "define" && s.name === q).flatMap((s) => s.handlers!);
+  if (defined.length) return defined;
   const [service, ...member] = q.split(".");
   return Object.entries(calls.impls).filter(([id]) => id.split("#")[1] === service).flatMap(([, members]) => members[member.join(".")] ?? []);
 }

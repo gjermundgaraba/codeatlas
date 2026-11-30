@@ -231,6 +231,7 @@ export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) =>
     holdsFn: /^(Effect\.(gen|fn\w*)|Action\.\w+|\w+\.implement)$/,
     handler: /^(orElse\w*|on(Failure|Interrupt|Exit)|tapError\w*|tapCause\w*|ensuring|ifFailure|whenFalse)$/,
     services: members,
+    shapes,
     wired: new Set([...Object.keys(services), ...Object.keys(layers)]),
     serviceOf: (expr) => { const r = lookup(expr); return r?.kind === "external" && !externals[r.name] ? null : r; },
     implemented: (obj) => {
