@@ -297,18 +297,18 @@ test("atlas flow --to tries each queue reader on its own, whichever order the re
   f.write("facts/calls.json", analyzed);
 });
 
-test("atlas flow follows the handler nearest the flow that a worker factory is given, in run order and main path first, and every queue after it but no table its reader only looks up, without steering flags", () => {
+test("atlas flow follows the handler nearest the flow that a worker factory is given, in run order and main path first, and every queue after it but no table its reader only looks up, with tables named by schema, without steering flags", () => {
   f.writeRepo("packages/jobs/src/jobs.ts", `import { Effect, Layer } from "effect";
 import { sql } from "some-db";
 import { createWorker } from "some-queue";
 
 export function submitJob(body: string) {
-  return sql\`INSERT INTO jobs (body) VALUES (\${body})\`;
+  return sql\`INSERT INTO app.jobs (body) VALUES (\${body})\`;
 }
 
 export const pollTable = (handle: (row: string) => Effect.Effect<void>, laneOf: (row: string) => string) =>
   Layer.effectDiscard(Effect.gen(function* () {
-    const waiting = sql\`SELECT body FROM jobs WHERE done = 0\`;
+    const waiting = sql\`SELECT body FROM "app"."jobs" WHERE done = 0\`;
     const rows = yield* sql\`\${waiting} ORDER BY id\`;
     for (const row of rows) {
       yield* Effect.log(laneOf(row));
@@ -317,7 +317,7 @@ export const pollTable = (handle: (row: string) => Effect.Effect<void>, laneOf: 
   }));
 
 function think(row: string) {
-  return sql\`UPDATE accounts SET last_job = \${row} WHERE id = 1\`;
+  return sql\`UPDATE app.accounts SET last_job = \${row} WHERE id = 1\`;
 }
 
 export function reply(body: string) {
@@ -356,7 +356,7 @@ export function resultWorker() {
 }
 
 export const accountWorker = Layer.effectDiscard(Effect.gen(function* () {
-  const account = yield* sql\`SELECT last_job FROM accounts WHERE id = 1 ORDER BY id\`;
+  const account = yield* sql\`SELECT last_job FROM app.accounts WHERE id = 1 ORDER BY id\`;
   yield* notify(String(account));
 }));
 `);
