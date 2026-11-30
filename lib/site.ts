@@ -23,7 +23,7 @@ interface ChartFacts { hot: any[]; coup: any[]; clusters: any; modules: Modules;
 interface ModelView { id: string; title: string; description: string; width: number | undefined }
 interface NavItem { group: string; href: string; title: string; order: number }
 
-export const buildSite = (atlas: Atlas, { model = true } = {}) =>
+export const buildSite = (atlas: Atlas, { model }: { model: boolean }) =>
   Effect.gen(function* () {
     const out = atlas.build("site");
     yield* remove(out);
@@ -44,17 +44,16 @@ const loadSite = (atlas: Atlas, out: string, model: boolean) =>
   Effect.gen(function* () {
     const texts = (dir: string, ext?: string) => Effect.flatMap(listFiles(dir, ext), (files) => Effect.forEach(files, (f) => Effect.map(readText(f), (text) => ({ rel: path.relative(dir, f).replace(/\\/g, "/"), text }))));
     const mdir = atlas.content("model");
-    const hasModel = model && (yield* listFiles(mdir, ".c4")).length > 0;
     const build = (args: string[], failure: string) =>
-      hasModel ? Effect.gen(function* () {
+      model ? Effect.gen(function* () {
         const r = yield* likec4(args);
         if (r.code !== 0) yield* Console.error(`atlas: ${failure}\n` + (r.stderr || r.stdout).slice(-800));
         return r.code === 0;
       }) : Effect.succeed(false);
     const changes = ((yield* Effect.forEach(yield* listFiles(atlas.facts("changes"), ".json"), (f) => readJSON(f))) as Change[]).sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
     const graphFacts = yield* loadFacts(atlas);
-    const likec4Model = yield* readJSON(atlas.build("likec4-model.json"), null);
-    const linked = hasModel && !!atlas.config.repoUrl && !!likec4Model;
+    const likec4Model = model ? yield* readJSON(atlas.build("likec4-model.json")) : null;
+    const linked = !!likec4Model && !!atlas.config.repoUrl;
     const src = linked ? atlas.build("model-src") : mdir;
     if (linked) {
       yield* remove(src);
@@ -79,7 +78,7 @@ const loadSite = (atlas: Atlas, out: string, model: boolean) =>
       inlineOk: yield* build(["gen", "webcomponent", src, "-o", path.join(out, "assets", "likec4-views.js")], "likec4 gen webcomponent failed; model views render as links"),
       rules: (yield* readJSON(atlas.build("rules.json"), null)) as RulesResult | null,
       changes: yield* Effect.forEach(changes, (c) => Effect.map(changePage(atlas, c), (page) => ({ ...c, page }))),
-      reflexion: (yield* readJSON(atlas.build("reflexion.json"), null)) as Reflexion | null,
+      reflexion: (model ? yield* readJSON(atlas.build("reflexion.json")) : null) as Reflexion | null,
       summary: (yield* exists(atlas.facts("SUMMARY.md"))) ? yield* readText(atlas.facts("SUMMARY.md")) : "",
     };
   });

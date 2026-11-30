@@ -283,6 +283,7 @@ export function ask(ix: Index, q: string, params: Params = {}, opts: QueryOpts =
   if (q === "map") {
     const focus = String(params.focus ?? "");
     const words = focus.toLowerCase().match(/[a-z][a-z0-9]{2,}/g) ?? [];
+    if (!words.length) return { q, error: "name a word of three or more letters to rank files toward", choices: [] };
     const top = repoMap(ix, words, +(opts.limit ?? 20));
     const title = `Which files matter for "${focus}"?`;
     if (!top) return res(title, `No file or definition matches ${JSON.stringify(words)}.`, [], true);

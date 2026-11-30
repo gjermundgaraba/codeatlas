@@ -88,7 +88,7 @@ const build = Command.make("build", { model, warnings: bool("warnings"), force: 
     const r = yield* check(atlas, { model: c.model });
     report(r, c.warnings);
     if (r.problems.length && !c.force) return yield* new AtlasError({ message: `${r.problems.length} problems; fix them or pass --force to build anyway` });
-    const s = yield* buildSite(atlas, { model: c.model });
+    const s = yield* buildSite(atlas, { model: r.model !== null });
     console.log(`site: ${s.out} (${s.pages} pages, ${s.walkthroughs} walkthroughs, ${s.views} views, viewer ${s.viewer ? "ok" : "absent"}, ${s.claims} claims)`);
 }))).pipe(described("build/site (static); runs check first"));
 

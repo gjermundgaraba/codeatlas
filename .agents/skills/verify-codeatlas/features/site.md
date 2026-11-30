@@ -39,7 +39,7 @@ Preconditions:
 ## Gotchas
 
 - Open the site over HTTP, not `file://`: Explore and the matrix fetch `data/explore.json` and show `Could not load the facts` otherwise. `query:` answers are rendered at build time and need no server.
-- `--no-model`, or no `.c4` file, renders `model:` embeds as card links.
+- `--no-model`, or no `.c4` file, renders `model:` embeds as card links and leaves out the Architecture model and Declared vs actual pages, even after an earlier build with the model.
 - `atlas build --force` leaves out a walkthrough, diagram, change or eval file that fails to decode; the summary's counts drop by it.
 - `atlas build` deletes `build/site` first, so evidence saved inside it is lost.
 - A page named `index.md` or `overview.md` becomes Home's intro and replaces the `shop atlas` heading.
