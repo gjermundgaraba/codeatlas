@@ -161,14 +161,13 @@ export function citationGroups(line: string) {
 
 const FACTS_RE = /\(facts:[^)]*\)/g;
 const TABLE_RULE_RE = /^\s*\|?\s*:?-{3,}/;
-const CONTINUES_RE = /^(?!\s*(?:[-*+>|#]|\d+[.)]\s|```|!\[|<))\s*\S/;
-/** The words a prose line of a cited page leaves after its last citation (or `(facts: …)`), which
- *  `citationGroups` gives to no claim; null for a heading, a table's header or rule, an UNVERIFIED: line, or a
- *  line the next line continues, since a wrapped sentence ends on its last line. */
-export function uncitedText(line: string, next = "") {
-  if (/^\s*#{1,6}\s/.test(line) || /\bUNVERIFIED:/.test(line) || TABLE_RULE_RE.test(line) || TABLE_RULE_RE.test(next) || CONTINUES_RE.test(next)) return null;
-  const end = Math.max(0, ...[...line.matchAll(CITE_RE), ...line.matchAll(FACTS_RE)].map((m) => m.index + m[0].length));
-  const tail = line.slice(end).replace(EMBED_RE, "").replace(/\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)|<[^>]*>/g, "").replace(/^\s*(?:[-*+>]|\d+[.)])\s+|^[\s.,;:)]+/, "").trim();
+const CONTINUATION_RE = /^(?!\s*(?:[-*+>|#]|\d+[.)]\s|```|!\[|<))\s*\S/;
+
+export function uncitedLineEnding(line: string, nextLine = "") {
+  if (/^\s*#{1,6}\s/.test(line) || /\bUNVERIFIED:/.test(line) || TABLE_RULE_RE.test(line)) return null;
+  if (TABLE_RULE_RE.test(nextLine) || CONTINUATION_RE.test(nextLine)) return null;
+  const citedThrough = Math.max(0, ...[...line.matchAll(CITE_RE), ...line.matchAll(FACTS_RE)].map((m) => m.index + m[0].length));
+  const tail = line.slice(citedThrough).replace(EMBED_RE, "").replace(/\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)|<[^>]*>/g, "").replace(/^\s*(?:[-*+>]|\d+[.)])\s+|^[\s.,;:)]+/, "").trim();
   return /[\p{L}\p{N}]/u.test(tail) ? tail : null;
 }
 

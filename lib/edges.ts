@@ -48,10 +48,10 @@ export function depEdges({ graph, units, entries, fileEdges }: EdgeFacts): Edge[
   return edges;
 }
 
-/** depEdges at the finest level the facts give: an import into or out of a file the declaration graph covers is dropped, because its references carry it. */
-export function finestEdges(facts: EdgeFacts): Edge[] {
-  const covered = new Set(Object.values(facts.graph.decls).map((d) => d.file));
-  return depEdges(facts).filter((e) => !((e.kind === "import" || e.kind === "import-type") && (covered.has(e.from.id) || covered.has(e.to.id))));
+export function finestEdges({ fileEdges, ...facts }: EdgeFacts): Edge[] {
+  const filesWithDeclarations = new Set(Object.values(facts.graph.decls).map((d) => d.file));
+  const fallbackImports = fileEdges.filter(({ from, to }) => !filesWithDeclarations.has(from) && !filesWithDeclarations.has(to));
+  return depEdges({ ...facts, fileEdges: fallbackImports });
 }
 
 export function packageEdges(files: Files): Edge[] {

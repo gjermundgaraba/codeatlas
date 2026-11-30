@@ -60,11 +60,12 @@ test("a diagram edge without evidence, or to a missing node, fails check", () =>
 });
 
 test("an embed must name an existing view, chart, eval or agent file", () => {
-  f.write("content/pages/orders.md", "# Orders\n\nThe API hands each order to the store. ⟦packages/api/src/server.ts#L3-L6⟧\n\n![Flow](view:nope)\n![Chart](chart:hotspotz)\n![Eval](eval:nope)\n![Draft](agentfile:NOPE.md)\n![Containers](model:containers)\n\nIt has 91 revisions and no tests.\n\nEach order is saved once (facts: hotspots).\n");
+  f.write("content/pages/orders.md", "# Orders\n\nThe API hands each order to the store. ⟦packages/api/src/server.ts#L3-L6⟧\n\n![Flow](view:nope)\n![Chart](chart:hotspotz)\n![Eval](eval:nope)\n![Draft](agentfile:NOPE.md)\n![Containers](model:containers)\n\nIt has 91 revisions and no tests.\n\nEach order is saved once (facts: hotspots).\n\nThe store saves each order\nand returns its ID. ⟦packages/store/src/orders.ts#L3-L6⟧ This can never fail.\n");
   const out = f.atlas("check", "--no-model").out;
   assert.match(out, /^model: not checked \(--no-model\): model evidence, reflexion and 1 model: embeds \(orders:9 model:containers\)$/m);
   assert.match(out, /orders:11: ends without a citation: "It has 91 revisions and no tests\."/);
-  assert.doesNotMatch(out, /orders:(3|13):/);
+  assert.match(out, /orders:16: ends without a citation: "This can never fail\."/);
+  assert.doesNotMatch(out, /orders:(3|13|15):/);
   assert.match(out, /orders:5: view:nope has no content\/views\/nope\.json or \.html/);
   assert.match(out, /orders:6: chart:hotspotz is not a chart/);
   assert.match(out, /orders:7: eval:nope has no content\/evals\/nope\.json/);

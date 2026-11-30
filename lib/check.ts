@@ -2,7 +2,7 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import { loadFacts, exists, listFiles, readJSON, readJSONL, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Facts, type Io, type Lines } from "./io.ts";
 import { CITE_RE, citedRange, hash16, overBudget } from "./util.ts";
-import { CHARTS, EMBED_RE, VERDICTS, citationGroups, uncitedText, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
+import { CHARTS, EMBED_RE, VERDICTS, citationGroups, uncitedLineEnding, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
 import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
 import { parseRules, ruleFacts, runRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./query.ts";
@@ -64,7 +64,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const at = `${file}:${li + 1 + offset}`;
       if (/\bUNVERIFIED:/.test(line)) unverified++;
       if (/\bTODO:/.test(line)) todos.push(at);
-      const uncited = cited ? uncitedText(line, md[li + 1]?.line) : null;
+      const uncited = cited ? uncitedLineEnding(line, md[li + 1]?.line) : null;
       if (uncited) problems.push(`${at}: ends without a citation: ${JSON.stringify(uncited.length > 80 ? uncited.slice(0, 79) + "…" : uncited)}; cite it, mark it UNVERIFIED:, or make the page kind: note`);
       for (const [, , kind, arg] of line.matchAll(EMBED_RE)) {
         const missing = embedMissing[kind]?.(arg);
