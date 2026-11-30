@@ -149,17 +149,19 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     if (ts.isCallExpression(call) && /^Layer\.(effect|scoped|sync)$/.test(calleeText(call))) return service(serviceOf(call.arguments[0]));
     return ts.isCallExpression(call) ? contractOf(call) : null;
   };
-  const libraryArg = (obj: ts.Node): boolean => {
+  const libraryArg = (obj: ts.Node): { call: ts.CallExpression | ts.NewExpression; first: boolean } | null => {
     const p = outer(obj);
     if (ts.isPropertyAssignment(p) && ts.isObjectLiteralExpression(p.parent)) return libraryArg(p.parent);
-    if (!(ts.isCallExpression(p) || ts.isNewExpression(p)) || !p.arguments?.includes(obj as ts.Expression)) return false;
+    if (!(ts.isCallExpression(p) || ts.isNewExpression(p)) || !p.arguments?.includes(obj as ts.Expression)) return null;
     const r = rootOf(p.expression);
-    if (!r || !ts.isIdentifier(r)) return false;
+    if (!r || !ts.isIdentifier(r)) return null;
     const s = sym(r);
     const imp = importOf(s);
-    if (imp) return imp.external;
-    return !symbolTarget(s) && !s?.declarations?.length;
+    const arg = { call: p, first: p.arguments[0] === obj };
+    if (imp) return imp.external ? arg : null;
+    return !symbolTarget(s) && !s?.declarations?.length ? arg : null;
   };
+  const defined = new Map<ts.Node, { system: string; handlers: string[] }>();
   const ifaceImpls: Record<string, Record<string, string[]>> = {};
   const objectMembers: { obj: ts.ObjectLiteralExpression; member: string; scope: string }[] = [];
   const ifaceKey = (d: ts.InterfaceDeclaration | ts.TypeAliasDeclaration) => { const f = rel(d.getSourceFile().fileName); return ctx.fileSet.has(f) && d.name ? `${f}#${d.name.text}` : null; };
@@ -235,8 +237,12 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
       else if ((ts.isPropertyAssignment(n) || ts.isMethodDeclaration(n)) && ts.isObjectLiteralExpression(n.parent) && nameOf(n.name) && (ts.isMethodDeclaration(n) || containsFn(n.initializer)) && parent) {
         const owner = implOf(n.parent);
         const svc = owner?.kind === "service" ? owner.id : null;
-        const lib = libraryArg(n.parent) && !svc;
+        const arg = svc ? null : libraryArg(n.parent);
+        const system = arg?.first && (ts.isMethodDeclaration(n) || isFn(unwrap(n.initializer))) && libraryCall(arg.call) ? libraryImport(sym(rootOf(arg.call.expression))) : null;
+        const handedTo = system ? arg!.call : null;
+        const lib = !!arg && !handedTo;
         here = addScope(n, nameOf(n.name)!, parent, "member", lib ? { inline: true } : { callable: true, implements: svc ?? undefined });
+        if (handedTo) (defined.get(handedTo) ?? defined.set(handedTo, { system: system!, handlers: [] }).get(handedTo)!).handlers.push(here!);
         if (svc) ((impls[svc] ??= {})[nameOf(n.name)!] ??= []).push(here!);
         else if (owner) ((ifaceImpls[owner.id] ??= {})[nameOf(n.name)!] ??= []).push(here!);
         else if (!lib) objectMembers.push({ obj: n.parent, member: nameOf(n.name)!, scope: here! });
@@ -426,11 +432,15 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
       if (scopeOfNode.has(n)) { scope = scopeOfNode.get(n)!; scopeNode = n; }
       if (ts.isImportDeclaration(n) || ts.isExportDeclaration(n) || ts.isTypeNode(n) || ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n)) return;
       const owner = scope ?? topLevel;
-      if (ts.isCallExpression(n) || ts.isNewExpression(n)) {
+      const call = ts.isCallExpression(n) || ts.isNewExpression(n);
+      if (call) {
+        ts.forEachChild(n, (c: ts.Node) => visit(c, scope, scopeNode));
         const contract = ts.isVariableDeclaration(scopeNode) && unwrap(scopeNode.initializer) === n ? contractOf(n)?.id : null;
         if (contract && Object.keys(ifaceImpls[contract] ?? {}).every((m) => m === FUNCTION_PARAMETER_MEMBER) && (n.arguments ?? []).some((a: ts.Node) => containsFn(a)))
           ((ifaceImpls[contract] ??= {})[FUNCTION_PARAMETER_MEMBER] ??= []).push(scope!);
         const callee = unwrap(n.expression);
+        const definition = defined.get(n);
+        if (definition) add(callee, owner, scopeNode, { via: "define", ...definition, text: text(callee) });
         const tcall = ts.isIdentifier(callee) ? declTarget(callee) : ts.isPropertyAccessExpression(callee) ? declTarget(callee.name) : null;
         if (tcall) (n.arguments ?? []).forEach((a: any, i: number) => {
           a = unwrap(a);
@@ -485,7 +495,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
         const t = scopeTarget(n);
         if (t && t !== owner && !scopes[owner]?.id?.startsWith(t + ".")) add(n, owner, scopeNode, { via: "call", to: t, ref: true, text: n.text });
       }
-      ts.forEachChild(n, (c: ts.Node) => visit(c, scope, scopeNode));
+      if (!call) ts.forEachChild(n, (c: ts.Node) => visit(c, scope, scopeNode));
     };
     visit(sf, null, sf);
   }

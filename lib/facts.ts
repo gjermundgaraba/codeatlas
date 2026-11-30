@@ -52,7 +52,7 @@ export interface Site {
   op?: string; from?: string; writes?: string[]; reads?: string[]; keyword?: string; ordered?: boolean;
 }
 /** facts/calls.json */
-export interface Calls { scopes: Record<string, Scope>; sites: Site[]; impls: Record<string, Record<string, string[]>>; ifaceImpls: Record<string, Record<string, string[]>>; entries: CallEntry[] }
+export interface Calls { scopes: Record<string, Scope>; /** Each file's call sites in run order: a call after the calls in its arguments. */ sites: Site[]; impls: Record<string, Record<string, string[]>>; ifaceImpls: Record<string, Record<string, string[]>>; entries: CallEntry[] }
 
 export interface ModuleRecord { package: string; files: number; testFiles: number; loc: number; langs: Record<string, number>; inbound: number; outbound: number }
 /** facts/modules.json */
