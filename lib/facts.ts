@@ -23,14 +23,11 @@ export interface FileRecord {
   inbound?: number;
   rank?: number;
 }
-/** facts/files.json */
 export type Files = Record<string, FileRecord>;
-/** facts/edges.json */
 export interface FileEdge { from: string; to: string; weight: number; names: string[]; typeOnly?: true | undefined }
 
 export interface Decl extends Def { file: string }
 export interface Ref { from: string; to: string; kind: "type" | "value"; count: number; line: number }
-/** facts/graph.json */
 export interface Graph { head?: string; decls: Record<string, Decl>; refs: Ref[] }
 
 export interface Service { id: string; name: string; key?: string; file: string; start: number; end: number; style: string; providedBy: string[]; usedBy: string[] }
@@ -39,7 +36,6 @@ export interface External { name: string; module: string; requiredBy: string[] }
 export interface Entry { kind: string; label: string; file: string; line: number; unit: string; method?: string; path?: string }
 export interface CallEntry extends Entry { end: number }
 export interface Use { from: string; to: string; count: number; file: string; line: number }
-/** facts/units.json */
 export interface Units { framework: string; services: Service[]; layers: Layer[]; externals: External[]; uses: Use[] }
 
 export interface Cond { kind: string; test?: string; line: number }
@@ -51,13 +47,10 @@ export interface Site {
   handlers?: string[]; iface?: string; ifaceKey?: string; decl?: string;
   op?: string; from?: string; writes?: string[]; reads?: string[]; keyword?: string; ordered?: boolean;
 }
-/** facts/calls.json */
-export interface Calls { scopes: Record<string, Scope>; /** Each file's call sites in run order: a call after the calls in its arguments. */ sites: Site[]; impls: Record<string, Record<string, string[]>>; ifaceImpls: Record<string, Record<string, string[]>>; entries: CallEntry[] }
+export interface Calls { scopes: Record<string, Scope>; sites: Site[]; impls: Record<string, Record<string, string[]>>; ifaceImpls: Record<string, Record<string, string[]>>; entries: CallEntry[] }
 
 export interface ModuleRecord { package: string; files: number; testFiles: number; loc: number; langs: Record<string, number>; inbound: number; outbound: number }
-/** facts/modules.json */
 export type Modules = Record<string, ModuleRecord>;
-/** facts/module-edges.json */
 export interface ModuleEdge { from: string; to: string; imports: number; example: string }
 
 export interface Cited { path: string; start: number; end: number; lines: string[]; cut: number; gh: string; claims: string[]; sha: string; hl?: number }
