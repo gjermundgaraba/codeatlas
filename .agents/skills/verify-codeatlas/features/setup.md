@@ -25,7 +25,7 @@ Preconditions:
 - Doctor passes.
 
 - **Status before analyze.** Run `$A status`. Exit 0; `facts (atlas analyze)` reads `MISSING`, `model (.c4 files)` reads `0` and `built site` reads `no`.
-- **Analyze.** Run `$A analyze`. Exit 0; its `graph:` line counts the fixture's 4 files and 2 import edges, and its `model:` line names `content/model/components.generated.c4`. `facts/SUMMARY.md`, `content/model/system.c4` and `content/model/components.generated.c4` exist.
+- **Analyze.** Run `$A analyze`. Exit 0; its `graph:` line counts the fixture's 4 files and 2 import edges, and a `model:` line names `content/model/components.generated.c4`. `facts/SUMMARY.md`, `content/model/system.c4` and `content/model/components.generated.c4` exist.
 - **Status after analyze.** Run `$A status`. `facts (atlas analyze)` reads `yes` and `model (.c4 files)` reads `2`.
 - **Hand edits survive.** Change the `description` line in `content/model/system.c4`, rerun `$A analyze`, and grep for the new text. It is still there.
 - **Brief.** Run `$A brief rules | sed -n 3p`. It names `$REPO` and `$ATLAS/content/rules.md`. `$A brief rules | grep -cE '\{\{(ATLAS|TARGET|READER)\}\}|<codeatlas>'` prints `0`. `$A brief nope` exits 1 and lists the valid stages.
