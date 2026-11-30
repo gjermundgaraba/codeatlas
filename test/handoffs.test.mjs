@@ -37,6 +37,10 @@ test("a fresh atlas builds before any agent stage and analyze preserves hand edi
   const m = f.atlas("query", "matrix", "--level", "component", "--json");
   assert.equal(m.code, 0, m.out);
   assert.deepEqual(JSON.parse(m.out).rows.map((r) => r.key).sort(), [...new Set(owners)].sort());
+  assert.ok(fs.existsSync(path.join(f.dir, "build/site/architecture.html")));
+  const noModel = f.atlas("build", "--no-model");
+  assert.equal(noModel.code, 0, noModel.out);
+  for (const page of ["architecture.html", "reflexion.html"]) assert.ok(!fs.existsSync(path.join(f.dir, "build/site", page)), `${page} left from the model build`);
 
   const edited = starter.replace(/^    description '.*'$/m, "    description 'Accepts and stores orders'");
   assert.notEqual(edited, starter);
@@ -173,6 +177,12 @@ test("query path takes --to like the query: embeds do", () => {
   const flag = f.atlas("query", "path", "handleRequest", "--to", "saveOrder", "--json");
   assert.equal(flag.code, 0, flag.out);
   assert.deepEqual(JSON.parse(flag.out), JSON.parse(positional.out));
+});
+
+test("query map with no words is bad input and exits 1", () => {
+  const empty = f.atlas("query", "map");
+  assert.equal(empty.code, 1, empty.out);
+  assert.match(empty.out, /^atlas: name a word/);
 });
 
 test("a failing git command prints an atlas error, not a stack trace, and exits 1", () => {
