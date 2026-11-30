@@ -166,16 +166,15 @@ const flowCmd = Command.make("flow", {
   to: opt(Flag.String("to").pipe(Flag.withDescription("stop each hop at this declaration, service, external system or table:<name>"))),
   via: opt(Flag.String("via").pipe(Flag.withDescription("a,b: declarations the flow must pass through"))),
   then: opt(Flag.String("then").pipe(Flag.withDescription("e2,e3: entry points that continue the flow, in order"))),
-  max: opt(Flag.Int("max").pipe(Flag.withDescription("steps besides the path's ends in the skeleton (default 12)"))),
   depth: opt(Flag.Int("depth").pipe(Flag.withDescription("call depth to trace (default 16)"))),
   noCross: bool("no-cross").pipe(Flag.withDescription("cross no queue tables")),
-  id: opt(Flag.String("id")), tree: bool("tree").pipe(Flag.withDescription("print every traced hop")), json: bool("json"),
+  id: opt(Flag.String("id")), json: bool("json"),
   out: opt(Flag.String("out")),
 }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const r = yield* flow(atlas, c.entry, c);
     if (c.json) { process.stdout.write(JSON.stringify(r.walkthrough, null, 1) + "\n"); return; }
     console.log(r.text);
-    console.log(`\nskeleton: ${path.relative(process.cwd(), yield* writeFlow(atlas, r, c))} (${r.walkthrough.steps.length} steps, ${r.boundaries.length} boundaries); write its text, then copy it to content/walkthroughs/${r.id}.json`);
+    console.log(`\nskeleton: ${path.relative(process.cwd(), yield* writeFlow(atlas, r, c))} (${r.walkthrough.steps.length} traced steps, ${r.boundaries.length} boundaries); choose 5–12 steps from it, write their text, then copy it to content/walkthroughs/${r.id}.json`);
 }))).pipe(described("walkthrough skeleton from the call graph -> work/flows/<id>.json"));
 
 const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argument.withDefault("HEAD~1..HEAD")), id: opt(Flag.String("id")), json: bool("json") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
