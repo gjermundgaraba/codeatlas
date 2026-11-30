@@ -187,7 +187,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     return system ? { system, name: name.text } : null;
   };
   const ifaceImpls: Record<string, Record<string, string[]>> = {};
-  const objectMembers: { obj: ts.ObjectLiteralExpression; member: string; scope: string }[] = [];
+  const objectMembers: { obj: ts.ObjectLiteralExpression; prop: ts.ObjectLiteralElementLike }[] = [];
   const ifaceKey = (d: ts.InterfaceDeclaration | ts.TypeAliasDeclaration) => { const f = rel(d.getSourceFile().fileName); return ctx.fileSet.has(f) && d.name ? `${f}#${d.name.text}` : null; };
   const ifaceOfObject = (obj: ts.Expression) => {
     const t = checker.getContextualType(obj);
@@ -277,7 +277,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
         }
         if (svc) byMember(memberImpls, svc, nameOf(n.name)!).push(here!);
         else if (owner) byMember(ifaceImpls, owner.id, nameOf(n.name)!).push(here!);
-        else if (!lib) objectMembers.push({ obj: n.parent, member: nameOf(n.name)!, scope: here! });
+        else if (!lib) objectMembers.push({ obj: n.parent, prop: n });
       } else if (ts.isPropertyAssignment(n) && ts.isObjectLiteralExpression(n.parent) && nameOf(n.name) && parent && implOf(n.parent)?.kind === "service") {
         const members = byMember(memberImpls, implOf(n.parent)!.id, nameOf(n.name)!), v = unwrap(n.initializer);
         if (ts.isIdentifier(v)) { valueScope(aliased(sym(v))?.valueDeclaration, parent); members.push({ callee: v }); }
@@ -285,6 +285,8 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
       } else if (ts.isShorthandPropertyAssignment(n) && parent && implOf(n.parent)?.kind === "service") {
         const t = checker.getShorthandAssignmentValueSymbol(n)?.valueDeclaration;
         if (t) { valueScope(t, parent); byMember(memberImpls, implOf(n.parent)!.id, n.name.text).push({ node: t }); }
+      } else if ((ts.isShorthandPropertyAssignment(n) || (ts.isPropertyAssignment(n) && (ts.isIdentifier(unwrap(n.initializer)) || ts.isPropertyAccessExpression(unwrap(n.initializer))))) && ts.isObjectLiteralExpression(n.parent) && nameOf(n.name) && parent && !implOf(n.parent)) {
+        objectMembers.push({ obj: n.parent, prop: n });
       } else if (parent && isFn(n) && (ts.isCallExpression(outer(n)) || ts.isNewExpression(outer(n)))) {
         const call: ts.CallExpression | ts.NewExpression = outer(n), callee = unwrap(call.expression);
         const name = ts.isPropertyAccessExpression(callee) ? callee.name : callee;
@@ -391,7 +393,6 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     } finally { returnDepth--; }
     return null;
   };
-  for (const { obj, member, scope } of objectMembers) { const i = ifaceOfObject(obj); if (i) byMember(ifaceImpls, i, member).push(scope); }
   const paramOf = (d: ts.Declaration | undefined): Param | null => {
     if (!d || !ts.isParameter(d) || !isFn(d.parent)) return null;
     let up: ts.Node = d.parent;
@@ -460,6 +461,10 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     return scopeOfDecl(t?.valueDeclaration ?? t?.declarations?.[0]);
   };
 
+  for (const { obj, prop } of objectMembers) {
+    const scope = memberValue(prop), i = typeof scope === "string" && ifaceOfObject(obj);
+    if (i) byMember(ifaceImpls, i, nameOf(prop.name)!).push(scope);
+  }
   const routeOf = (verb: string, url: ts.Node | undefined) => {
     const p = url && stringOf(url, "*");
     return p && /^(\*?\/|\w+:\/\/)/.test(p) ? `${verb === "del" ? "DELETE" : verb.toUpperCase()} ${p}` : undefined;

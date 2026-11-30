@@ -467,7 +467,7 @@ export function packFacts({ graph, units, entries, names, files, fileEdges, owne
     edges: fileEdges.map((e): [number, number, number, number, string[], number] => [fi.get(e.from)!, fi.get(e.to)!, e.typeOnly ? 1 : 0, e.weight, e.names, e.line]),
     owner: fl.map((f) => owner[f] ?? null),
     scopes: Object.fromEntries(Object.values(names.scopes).map((s) => [s.id, s.parent ?? null])),
-    impls: names.impls, sites: names.sites.filter((s) => s.via === "define"),
+    impls: names.impls, ifaceImpls: names.ifaceImpls, sites: names.sites.filter((s) => s.via === "define"),
   };
 }
 export function unpackFacts(p: Packed): IndexFacts {
@@ -479,7 +479,7 @@ export function unpackFacts(p: Packed): IndexFacts {
   const fileEdges = p.edges.map(([a, b, t, weight, names, line]) => ({ from: fl[a], to: fl[b], typeOnly: !!t || undefined, weight, names, line }));
   const owner = Object.fromEntries(fl.map((f, i) => [f, p.owner[i]]).filter((x): x is [string, string] => !!x[1]));
   const scopes = Object.fromEntries(Object.entries(p.scopes).map(([id, parent]) => { const [file, name] = id.split("#"); return [id, { id, file, name, ...(parent ? { parent } : {}) }]; }));
-  return { graph: { decls, refs }, units: p.units, entries: p.entries, names: { scopes, impls: p.impls, sites: p.sites }, files, fileEdges, owner, moduleOrder: p.moduleOrder };
+  return { graph: { decls, refs }, units: p.units, entries: p.entries, names: { scopes, impls: p.impls, ifaceImpls: p.ifaceImpls, sites: p.sites }, files, fileEdges, owner, moduleOrder: p.moduleOrder };
 }
 
 export function parseQueryEmbed(arg: string) {

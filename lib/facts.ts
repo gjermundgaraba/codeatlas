@@ -76,7 +76,7 @@ export const paramTargets = (binds: Calls["binds"], p: Param, member: string) =>
 export const boundTargets = (binds: Calls["binds"], v: string | Param) => typeof v === "string" ? [v] : paramTargets(binds, v, FUNCTION_PARAMETER_MEMBER);
 export const callTargets = (impls: Calls["impls"], s: Site): string[] => (s.via === "call" ? [s.to] : s.via === "service" ? impls[s.service]?.[s.member] ?? [] : []);
 export const scopeChain = (scopes: Calls["scopes"], id: string) => { const out: string[] = []; for (let p = scopes[id]; p; p = scopes[p.parent!]) out.push(p.id); return out; };
-export type Names = { scopes: Record<string, Pick<Scope, "id" | "file" | "name" | "parent">> } & Pick<Calls, "impls" | "sites">;
+export type Names = { scopes: Record<string, Pick<Scope, "id" | "file" | "name" | "parent">> } & Pick<Calls, "impls" | "ifaceImpls" | "sites">;
 export function findScopes(calls: Names, q: string) {
   if (calls.scopes[q]) return [q];
   const all = Object.values(calls.scopes);
@@ -86,8 +86,8 @@ export function findScopes(calls: Names, q: string) {
   if (xs.length) return xs.map((s) => s.id);
   const defined = calls.sites.filter((s) => s.via === "define").filter((s) => s.name === q).flatMap((s) => s.handlers);
   if (defined.length) return defined;
-  const [service, ...member] = q.split(".");
-  return Object.entries(calls.impls).filter(([id]) => id.split("#")[1] === service).flatMap(([, members]) => members[member.join(".")] ?? []);
+  const [owner, ...member] = q.split(".");
+  return [...Object.entries(calls.impls), ...Object.entries(calls.ifaceImpls)].filter(([id]) => id.split("#")[1] === owner).flatMap(([, members]) => members[member.join(".")] ?? []);
 }
 export interface Calls { scopes: Record<string, Scope>; sites: Site[]; impls: Record<string, Record<string, string[]>>; ifaceImpls: Record<string, Record<string, string[]>>; entries: CallEntry[]; binds: Record<string, Bind[]> }
 

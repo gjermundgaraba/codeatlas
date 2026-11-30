@@ -126,7 +126,7 @@ export const loadFacts = (atlas: Atlas) =>
       graph: (yield* readJSON(atlas.facts("graph.json"))) as Graph,
       units: (yield* readJSON(atlas.facts("units.json"), null)) as Units | null,
       entries: calls?.entries ?? [],
-      names: calls ?? { scopes: {}, impls: {}, sites: [] },
+      names: calls ?? { scopes: {}, impls: {}, ifaceImpls: {}, sites: [] },
       fileEdges: (yield* readJSON(atlas.facts("edges.json"))) as FileEdge[],
       owner: (yield* readJSON(atlas.facts("model-map.json"))) as Record<string, string>,
       unitMap: (yield* readJSON(atlas.facts("unit-map.json"), {})) as Record<string, string>,
