@@ -6,7 +6,7 @@ import { REFLEXION_CLASSES } from "./facts.ts";
 import { EDGES, EDGE_RANK, declName, depEdges, packageEdges, typeOnly, type Edge, type EdgeKind } from "./edges.ts";
 
 interface Item { kind: EdgeKind; file: string; line: number; target?: string; targetLine?: number; detail: string }
-interface Declared { id: string; from: string; to: string; title: string; source: string; evidence: string; declaredAs?: string }
+interface Declared { id: string; from: string; to: string; title: string; evidence: string; declaredAs?: string }
 export interface ReflexionRow {
   level: string; from: string; to: string; declared: Declared[]; via: Declared[]; total: number; byKind: Partial<Record<EdgeKind, number>>; files: number; filePairs: number;
   typeOnly: boolean; weak: boolean; items: Item[]; class: ReflexionClass; fromTitle: string; toTitle: string;
@@ -75,10 +75,10 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
 
   const declared: Declared[] = [], unchecked: (Declared & { reason: string })[] = [];
   for (const [id, r] of Object.entries<any>(model?.relations ?? {})) {
-    const from = r.source?.model ?? r.source, to = r.target?.model ?? r.target;
+    const from = r.source.model, to = r.target.model;
     if (r.tags?.includes("generated")) continue;
     const asCode = (e: string) => (checkable(e) ? e : [...components].filter((k) => e.startsWith(k + ".")).sort((x, y) => y.length - x.length)[0] ?? e);
-    const d: Declared = { id, from: asCode(from), to: asCode(to), title: r.title ?? "", source: r.metadata?.source ?? "", evidence: r.metadata?.evidence ?? "" };
+    const d: Declared = { id, from: asCode(from), to: asCode(to), title: r.title ?? "", evidence: r.metadata?.evidence ?? "" };
     if (d.from !== from || d.to !== to) d.declaredAs = `${from} -> ${to}`;
     if (d.from === d.to) { unchecked.push({ ...d, from, to, reason: `both ends are inside ${d.from}` }); continue; }
     const bad = [d.from, d.to].filter((e) => !checkable(e));

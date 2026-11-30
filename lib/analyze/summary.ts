@@ -14,7 +14,7 @@ export const writeSummary = (atlas: Atlas) => Effect.gen(function* () {
   for (const [l, v] of Object.entries<any>(inv.langs).sort((a, b) => b[1].loc - a[1].loc)) L.push(row([l, v.files, v.testFiles, v.loc]));
   L.push("", `Tracked files: ${inv.files}; in scope: ${inv.inScope}; analysed as code: ${inv.analysedFiles}.`);
   const noEdges = Object.keys(inv.langs).filter((l) => !IMPORT_LANGS.includes(l));
-  if (noEdges.length) L.push(`No import adapter for: ${noEdges.join(", ")}. Their dependencies must come from LSP, grep or build files, and the model must mark them inferred.`);
+  if (noEdges.length) L.push(`No import adapter for: ${noEdges.join(", ")}. Their dependencies must come from LSP, grep or build files, and the model cites the lines that show them.`);
   for (const [k, v] of Object.entries<any>(inv.adapters)) if (v.parseErrors || v.error) L.push(`Adapter ${k}: ${v.parseErrors ?? 0} parse errors${v.error ? `, error: ${v.error}` : ""}.`);
   L.push("", "## Where to start reading", "");
   const list = (title: string, arr: string[] | undefined) => arr?.length && L.push(`**${title}:** ${arr.map((x) => `\`${x}\``).join(", ")}`, "");

@@ -1,4 +1,4 @@
-import { esc, type CitedMap } from "./util.ts";
+import { CITE_RE, citedRange, esc, type CitedMap } from "./util.ts";
 import { island, type CiteChip } from "./html.ts";
 import type { Reflexion, ReflexionRow } from "./reflexion.ts";
 import { REFLEXION_CLASSES, type ReflexionLevel } from "./facts.ts";
@@ -13,7 +13,7 @@ export function reflexionPage(r: Reflexion, cite: CiteChip) {
   const rowHtml = (row: ReflexionRow, n: number) => {
     const kinds = Object.entries(row.byKind).map(([k, v]) => `${EDGES[k as EdgeKind]} ×${v}`).join(", ");
     const decl = row.declared.length
-      ? row.declared.map((d) => `<div>'${esc(d.title)}' <span class="ui-muted">(${esc(d.source)}: ${esc(d.evidence)})</span></div>`).join("")
+      ? row.declared.map((d) => `<div>'${esc(d.title)}' <span class="ui-muted">${esc(d.evidence.replace(CITE_RE, "").replace(/\s+/g, " ").trim())}</span> ${[...d.evidence.matchAll(CITE_RE)].flatMap((m) => (m[1] ? [cite(ev, citedRange(m), d.title)] : [])).join(" ")}</div>`).join("")
       : row.via.length ? `<div class="ui-muted">allowed by ${row.via.map((d) => `<code>${esc(short(d.from))} → ${esc(short(d.to))}</code>`).join(", ")}</div>` : `<span class="ui-muted">not declared</span>`;
     const evid = row.total
       ? `<details><summary>${row.total} ${row.total === 1 ? "dependency" : "dependencies"} from ${row.files} ${row.files === 1 ? "file" : "files"}${row.weak ? ' <span class="rx-weak">weak</span>' : row.typeOnly ? ' <span class="rx-weak">types only</span>' : ""}<div class="ui-caption">${esc(kinds)}</div></summary><ul class="rx-ev">${row.items.slice(0, EVIDENCE_SHOWN).map(evidenceItem).join("")}</ul>${row.total > EVIDENCE_SHOWN ? `<p class="ui-caption">${row.total - EVIDENCE_SHOWN} more: <code>atlas reflexion --level ${row.level} --evidence ${row.total}</code></p>` : ""}</details>`

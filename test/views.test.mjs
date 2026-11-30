@@ -9,7 +9,7 @@ before(() => {
   f = makeFixture();
   const a = f.atlas("analyze");
   assert.equal(a.code, 0, a.out);
-  f.write("content/model/views.c4", "views {\n  view context {\n    include user, system\n  }\n  view containers {\n    include system, system.*, user\n  }\n}\n");
+  f.write("content/model/views.c4", "views {\n  view context {\n    include system\n  }\n  view containers {\n    include system, system.*\n  }\n}\n");
 });
 after(() => f?.cleanup());
 
@@ -73,13 +73,31 @@ test("pages draw diagrams and model views inline instead of linking them", () =>
 });
 
 test("a model view with more relations than twice its elements fails check", () => {
-  const meta = "    metadata {\n      source 'docs'\n      evidence 'README.md'\n    }";
+  const meta = "    metadata {\n      evidence '⟦README.md#L1⟧'\n    }";
   const people = [0, 1, 2, 3].map((i) => `  p${i} = person 'Person ${i}' {\n${meta}\n  }`);
   const pairs = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3], [1, 0], [2, 0], [3, 0]];
   const rels = pairs.map(([a, b]) => `  p${a} -> p${b} 'talks to' {\n${meta}\n  }`);
   f.write("content/model/crowd.c4", `model {\n${[...people, ...rels].join("\n")}\n}\nviews {\n  view crowd {\n    include p0, p1, p2, p3\n  }\n}\n`);
   assert.match(f.atlas("check").out, /model view crowd: 4 nodes and 9 edges/);
   fs.rmSync(path.join(f.dir, "content/model/crowd.c4"));
+});
+
+test("model evidence that cites no lines, or lines that do not reach its target, fails check", () => {
+  const item = (head, evidence) => `  ${head} {\n    metadata {\n      evidence '${evidence}'\n    }\n  }`;
+  f.write("content/model/made-up.c4", `model {
+  extend system.store {
+${item("orders = store 'Order array'", "⟦packages/store/src/db.ts#L1⟧")}
+  }
+${item("payments = external 'Payments'", "the payments service, see packages/pay/src/client.ts")}
+${item("system.api.src -> system.store.orders 'keeps orders'", "⟦packages/api/src/server.ts#L5⟧")}
+${item("system.api.src -> system.store.src 'saves orders'", "⟦packages/api/src/server.ts#L5⟧")}
+}
+`);
+  const out = f.atlas("check").out;
+  assert.match(out, /model element payments: cites no lines/);
+  assert.match(out, /model relation system\.api\.src -> system\.store\.orders: its evidence calls saveOrder, not code in system\.store\.orders/);
+  assert.doesNotMatch(out, /system\.api\.src -> system\.store\.src:/);
+  fs.rmSync(path.join(f.dir, "content/model/made-up.c4"));
 });
 
 test("the guide needs at least three diagrams, a walkthrough is drawn as one with an arrow from each step's from to its to, and an embed must name what exists", () => {

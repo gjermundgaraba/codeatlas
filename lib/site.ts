@@ -3,7 +3,7 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import { marked } from "marked";
 import { diffLines } from "diff";
-import { ROOT, esc, type CitedMap } from "./util.ts";
+import { CITE_RE, ROOT, citation, citedRange, esc, q, type CitedMap } from "./util.ts";
 import { loadFacts, copyFile, exists, listFiles, makeDirectory, readDirectory, readJSON, readJSONL, readText, remove, likec4, loadLines, writeText, type Atlas } from "./io.ts";
 import type { Reflexion } from "./reflexion.ts";
 import type { Change } from "./diff.ts";
@@ -60,6 +60,14 @@ const loadSite = (atlas: Atlas, out: string, model: boolean) =>
       }) : Effect.succeed(false);
     const changes = ((yield* Effect.forEach(yield* listFiles(atlas.facts("changes"), ".json"), (f) => readJSON(f))) as Change[]).sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
     const graphFacts = yield* loadFacts(atlas);
+    const likec4Model = yield* readJSON(atlas.build("likec4-model.json"), null);
+    const linked = hasModel && !!atlas.config.repoUrl && !!likec4Model;
+    const src = linked ? atlas.build("model-src") : mdir;
+    if (linked) {
+      yield* remove(src);
+      for (const f of yield* listFiles(mdir)) yield* writeText(path.join(src, path.relative(mdir, f)), yield* readText(f));
+      yield* writeText(path.join(src, "links.generated.c4"), modelLinks(likec4Model, linker(atlas.config.repoUrl, graphFacts.head)));
+    }
     return {
       head: graphFacts.head,
       graphFacts,
@@ -73,9 +81,9 @@ const loadSite = (atlas: Atlas, out: string, model: boolean) =>
       evals: Object.fromEntries((yield* texts(atlas.content("evals"), ".json")).map((e) => [path.posix.basename(e.rel, ".json"), JSON.parse(e.text) as EvalSpec])),
       agentFiles: new Map((yield* texts(atlas.content("agent-files"))).map((a) => [a.rel, a.text])),
       facts: { hot: yield* readJSON(atlas.facts("hotspots.json"), []), coup: yield* readJSON(atlas.facts("coupling.json"), []), clusters: yield* readJSON(atlas.facts("clusters.json"), null), modules: yield* readJSON(atlas.facts("modules.json"), {}), gs: yield* readJSON(atlas.facts("git-summary.json"), null) } as ChartFacts,
-      likec4Model: yield* readJSON(atlas.build("likec4-model.json"), null),
-      viewerOk: yield* build(["build", mdir, "-o", path.join(out, "model"), "--base", "./", "--use-hash-history", "--title", `${atlas.config.name} architecture`], "likec4 build failed; the model page will list views without the viewer"),
-      inlineOk: yield* build(["gen", "webcomponent", mdir, "-o", path.join(out, "assets", "likec4-views.js")], "likec4 gen webcomponent failed; model views render as links"),
+      likec4Model,
+      viewerOk: yield* build(["build", src, "-o", path.join(out, "model"), "--base", "./", "--use-hash-history", "--title", `${atlas.config.name} architecture`], "likec4 build failed; the model page will list views without the viewer"),
+      inlineOk: yield* build(["gen", "webcomponent", src, "-o", path.join(out, "assets", "likec4-views.js")], "likec4 gen webcomponent failed; model views render as links"),
       rules: (yield* readJSON(atlas.build("rules.json"), null)) as RulesResult | null,
       changes: yield* Effect.forEach(changes, (c) => Effect.map(changePage(atlas, c), (page) => ({ ...c, page }))),
       reflexion: (yield* readJSON(atlas.build("reflexion.json"), null)) as Reflexion | null,
@@ -149,7 +157,7 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script>${body.includes("<
   };
   const citeHtml = (ev: CitedMap, m: (string | null | undefined)[], claim?: Pick<Claim, "claim"> & Partial<Claim>) => {
     if (m[4]) return commitChip(link.commit(m[4]), m[4]);
-    const p = m[1]!.trim(), a = +m[2]!, b = +(m[3] ?? m[2]!);
+    const { path: p, start: a, end: b } = citedRange(m);
     const text = (claim?.claim ?? "").replace(/`|\*\*/g, "").replace(/\[\[([^\]]+)\]\]/g, (_, x: string) => bySlug.get(x)?.title ?? x);
     const short = text.length > 280 ? text.slice(0, 260).replace(/\s+\S*$/, "") + " …" : text;
     const e = claim?.evidence?.find((x) => x.path === p && "start" in x && x.start === a && x.end === b);
@@ -262,15 +270,10 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script>${body.includes("<
   }
 
   if (modelViews.length || viewerOk) {
-    const modelClaims = claims.filter((c) => c.kind === "model");
-    const src = modelClaims.reduce((a: Record<string, number>, c) => ((a[c.source!] = (a[c.source!] ?? 0) + 1), a), {});
-    const inferred = modelClaims.filter((c) => c.source === "inferred");
-    const body = `<article class="prose"><h1>Architecture model</h1><p>One LikeC4 model, many views. Every element and relationship carries its evidence; open an element's details in the viewer to see it. Containers come from the atlas's configuration, and components and their dependencies are generated${atlas.config.model?.componentsFrom === "units" ? " from the services, layers and entry points the code declares, grouped by folder" : " from the import graph"}; people, stores and deployment are hand-owned and cite config or docs.</p>
-<div class="stats"><div class="stat"><div class="v">${modelClaims.length}</div><div class="l">model items with evidence</div></div>${Object.entries(src).map(([k, v]) => `<div class="stat"><div class="v">${v}</div><div class="l">from ${esc(k)}</div></div>`).join("")}</div>
+    const body = `<article class="prose"><h1>Architecture model</h1><p>One LikeC4 model, many views. Every element and relationship cites the code that backs it; open its links in the viewer. Containers come from the atlas's configuration, and components and their dependencies are generated${atlas.config.model?.componentsFrom === "units" ? " from the services, layers and entry points the code declares, grouped by folder" : " from the import graph"}; people, external systems, stores and deployment are hand-owned.</p>
 ${modelViews.filter((v) => v.id !== "index").map((v) => `<h2>${esc(v.title)}</h2>${v.description ? `<p>${esc(v.description)}</p>` : ""}${modelFigure(v.id, v.title, "")}`).join("")}
 ${hasReflexion ? `<p><a href="reflexion.html">Declared vs actual</a> compares the hand-owned relations with the dependencies in the code.</p>` : ""}
-${viewerOk ? "" : `<p class="marker">The interactive viewer did not build; see the build log.</p>`}
-${inferred.length ? `<h2>Inferred items (no direct evidence)</h2><ul>${inferred.map((c) => `<li><code>${esc(c.id.replace(/^model\//, ""))}</code>: ${esc(c.evidenceText)}</li>`).join("")}</ul>` : ""}</article>`;
+${viewerOk ? "" : `<p class="marker">The interactive viewer did not build; see the build log.</p>`}</article>`;
     write("architecture.html", shell("architecture.html", "architecture.html", "Architecture model", body));
   }
 
@@ -305,7 +308,7 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
   {
     const ev: CitedMap = {};
     const rows = claims.map((c) => {
-      const cites = c.evidence.filter((e): e is Extract<Evidence, { start: number }> => !!e.path).map((e) => cite(ev, e, "")).join(" ") || esc(c.evidenceText ?? "");
+      const cites = c.evidence.filter((e): e is Extract<Evidence, { start: number }> => !!e.path).map((e) => cite(ev, e, "")).join(" ");
       const stale = refresh?.stale.some((s: Claim) => s.id === c.id);
       const embedding = c.kind === "view" && pages.find((p) => pageEmbeds(p.body).some((e) => e.kind === "view" && `view/${e.arg}` === c.page));
       const pageHref = c.kind === "page" ? `${c.page}.html` : c.kind === "walkthrough" ? `walkthroughs/${c.page.split("/")[1]}.html` : c.kind === "model" ? "architecture.html" : embedding ? `${embedding.slug}.html` : null;
@@ -370,4 +373,21 @@ function evalTable(e: EvalSpec | undefined, name: string) {
   if (!e) return `<p class="marker">missing eval ${esc(name)}</p>`;
   const cols = e.columns ?? Object.keys(e.rows?.[0] ?? {});
   return `<table><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${(e.rows ?? []).map((r) => `<tr>${cols.map((c) => `<td>${esc(Array.isArray(r) ? r[cols.indexOf(c)] : r[c] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table>${e.notes ? `<p class="ui-caption">${esc(e.notes)}</p>` : ""}`;
+}
+
+function modelLinks(model: any, link: ReturnType<typeof linker>) {
+  const extend = (target: string, item: any) => {
+    const links = [...String(item.metadata?.evidence ?? "").matchAll(CITE_RE)].flatMap((m) => (m[1] ? [citedRange(m)] : [])).map((r) => `    link ${link.file(r.path, r.start, r.end)} '${q(citation(r.path, r.start, r.end).slice(1, -1))}'`);
+    return links.length ? [`  extend ${target} {`, ...links, "  }"] : [];
+  };
+  return [
+    "model {",
+    ...Object.entries<any>(model.elements ?? {}).flatMap(([id, e]) => extend(id, e)),
+    ...Object.values<any>(model.relations ?? {}).flatMap((r) => extend(`${r.source.model} ${r.kind ? `-[${r.kind}]->` : "->"} ${r.target.model}${r.title ? ` '${q(r.title)}'` : ""}`, r)),
+    "}",
+    "deployment {",
+    ...Object.entries<any>(model.deployments?.elements ?? {}).flatMap(([id, e]) => extend(id, e)),
+    "}",
+    "",
+  ].join("\n");
 }

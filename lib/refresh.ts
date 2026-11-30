@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import { exists, listFiles, readJSONL, readText, writeJSON, writeText, type Atlas } from "./io.ts";
-import { AtlasError, hash16 } from "./util.ts";
+import { AtlasError, citation, hash16 } from "./util.ts";
 import type { Claim, Evidence } from "./content.ts";
 
 type Cited = Extract<Evidence, { start: number }>;
@@ -36,8 +36,7 @@ export const refresh = (atlas: Atlas, rev = "HEAD", { relink = false } = {}) => 
     else result.ok++;
   }
   if (relink) {
-    const cite = (p: string, a: number, b: number) => (a === b ? `⟦${p}#L${a}⟧` : `⟦${p}#L${a}-L${b}⟧`);
-    const moves = new Map(result.moved.flatMap((m) => m.moves).map((e) => [cite(e.path, e.start, e.end), cite(e.path, e.newStart, e.newEnd)]));
+    const moves = new Map(result.moved.flatMap((m) => m.moves).map((e) => [citation(e.path, e.start, e.end), citation(e.path, e.newStart, e.newEnd)]));
     let n = 0;
     const rules = atlas.content("rules.md");
     for (const file of [...(yield* listFiles(atlas.content("pages"), ".md")), ...((yield* exists(rules)) ? [rules] : [])]) {
