@@ -1,6 +1,5 @@
 
 import type { Decl, Def, Entry, FileEdge, FileRecord, Graph, Layer, Service, Units } from "./facts.ts";
-import { providers } from "./facts.ts";
 
 export type IndexFile = Pick<FileRecord, "module" | "test" | "loc"> & { defs: Pick<Def, "name" | "start">[] };
 export interface IndexFacts {
@@ -70,7 +69,7 @@ export function buildIndex({ graph, units = null, entries = [], files = {}, file
     for (const s of units.services) {
       const n = node(s.id, {});
       n.service = s;
-      for (const p of providers(s)) edge(s.id, p, "provided-by", { file: nodes.get(p)?.file, line: nodes.get(p)?.line });
+      for (const p of s.providedBy) edge(s.id, p, "provided-by", { file: nodes.get(p)?.file, line: nodes.get(p)?.line });
     }
     for (const u of units.uses) edge(u.from, u.to, "yields", { file: u.file, line: u.line, count: u.count });
   }
@@ -140,7 +139,7 @@ function unitOwners(ix: Index) {
   const own = new Map<string, string>();
   for (const s of ix.units?.services ?? []) {
     own.set(s.id, s.id);
-    for (const p of providers(s)) if (!own.has(p)) own.set(p, s.id);
+    for (const p of s.providedBy) if (!own.has(p)) own.set(p, s.id);
   }
   for (const n of ix.nodes.values()) {
     if (n.kind === "External") own.set(n.id, n.id);

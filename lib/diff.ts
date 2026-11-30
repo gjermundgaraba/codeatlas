@@ -7,7 +7,7 @@ import { componentKey, containerId, fileOwners } from "./analyze/model.ts";
 import { layerOrder, scc } from "./query-core.ts";
 import { ruleFacts, runRules, type EvidenceRow } from "./rules.ts";
 import type { FileEdge, Files } from "./facts.ts";
-import { loadGenerated, reflexion } from "./reflexion.ts";
+import { reflexion } from "./reflexion.ts";
 
 export const COUPLING_MIN = 50;
 const LIMIT = 40;
@@ -142,8 +142,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   let divergences: { level: string; from: string; to: string; evidence: { file: string; line: number; detail: string }[] }[] | null = null;
   const model = yield* readJSON(atlas.build("likec4-model.json"), null);
   if (model) {
-    const generated = yield* loadGenerated(atlas);
-    const rows = (S: Snapshot) => { const r = reflexion(atlas.config, model, { ...S, head: S.rev, generated }); return new Map([...r.levels.container!, ...r.levels.component!].filter((x) => x.class === "divergence" && !x.weak).map((x) => [`${x.level}\t${x.from}\t${x.to}`, x])); };
+    const rows = (S: Snapshot) => { const r = reflexion(atlas.config, model, { ...S, head: S.rev }); return new Map([...r.levels.container!, ...r.levels.component!].filter((x) => x.class === "divergence" && !x.weak).map((x) => [`${x.level}\t${x.from}\t${x.to}`, x])); };
     const rb = rows(B);
     divergences = [...rows(H)].filter(([k]) => !rb.has(k)).map(([, x]) => ({ level: x.level, from: x.from, to: x.to, evidence: x.items.slice(0, 3).map((i) => ({ file: i.file, line: i.line, detail: i.detail })) }));
   }

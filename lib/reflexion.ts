@@ -1,8 +1,8 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { exists, likec4, listFiles, makeDirectory, readJSON, readText, writeJSON, type Atlas, type Facts } from "./io.ts";
+import { exists, likec4, listFiles, makeDirectory, readJSON, writeJSON, type Atlas, type Facts } from "./io.ts";
 import { AtlasError, type AtlasConfig } from "./util.ts";
-import { REFLEXION_CLASSES, providers as providersOf } from "./facts.ts";
+import { REFLEXION_CLASSES } from "./facts.ts";
 
 interface Item { kind: string; file: string; line: number; target?: string; targetLine?: number; detail: string }
 interface Declared { id: string; from: string; to: string; title: string; source: string; evidence: string; declaredAs?: string }
@@ -25,18 +25,16 @@ export const exportModel = (atlas: Atlas) => Effect.gen(function* () {
   return yield* readJSON(out);
 });
 
-type ReflexionFacts = Pick<Facts, "head" | "files" | "owner" | "graph" | "units"> & { generated: string[] };
-
-export const loadGenerated = (atlas: Atlas) => Effect.flatMap(listFiles(atlas.content("model"), ".generated.c4"), (fs) => Effect.forEach(fs, readText));
+type ReflexionFacts = Pick<Facts, "head" | "files" | "owner" | "graph" | "units">;
 
 export const writeReflexion = (atlas: Atlas, model: unknown, facts: Facts) => Effect.gen(function* () {
   if (!(yield* exists(atlas.facts("model-map.json")))) return yield* new AtlasError({ message: "facts/model-map.json is missing; run `atlas analyze` first" });
-  const r = reflexion(atlas.config, model, { ...facts, generated: yield* loadGenerated(atlas) });
+  const r = reflexion(atlas.config, model, facts);
   yield* writeJSON(atlas.build("reflexion.json"), r);
   return r;
 });
 
-export function reflexion(config: AtlasConfig, model: any, { head, files, owner, graph, units, generated: generatedC4 }: ReflexionFacts) {
+export function reflexion(config: AtlasConfig, model: any, { head, files, owner, graph, units }: ReflexionFacts) {
   const cfg = config.reflexion ?? {};
   const elements = model?.elements ?? {};
   const title = (id: string): string => elements[id]?.title ?? id;
@@ -71,7 +69,7 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   }
   if (units) {
     const layerById = new Map(units.layers.map((L) => [L.id, L]));
-    const providers = new Map(units.services.map((s) => [s.id, providersOf(s)]));
+    const providers = new Map(units.services.map((s) => [s.id, s.providedBy]));
     const svcName = new Map(units.services.map((s) => [s.id, s.name]));
     for (const u of units.uses) {
       const a = keyOf(u.file);
@@ -87,14 +85,10 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     }
   }
 
-  const generated = new Set<string>();
-  for (const text of generatedC4) {
-    for (const m of text.matchAll(/^\s*([\w.]+)\s+-(?:\[[\w-]+\])?>\s+([\w.]+)\s+'((?:[^'\\]|\\.)*)'/gm)) generated.add(`${m[1]}\t${m[2]}\t${m[3].replace(/\\(.)/g, "$1")}`);
-  }
   const declared: Declared[] = [], unchecked: (Declared & { reason: string })[] = [];
   for (const [id, r] of Object.entries<any>(model?.relations ?? {})) {
     const from = r.source?.model ?? r.source, to = r.target?.model ?? r.target;
-    if (generated.has(`${from}\t${to}\t${r.title ?? ""}`)) continue;
+    if (r.tags?.includes("generated")) continue;
     const asCode = (e: string) => (checkable(e) ? e : [...code].filter((k) => e.startsWith(k + ".")).sort((x, y) => y.length - x.length)[0] ?? e);
     const d: Declared = { id, from: asCode(from), to: asCode(to), title: r.title ?? "", source: r.metadata?.source ?? "", evidence: r.metadata?.evidence ?? "" };
     if (d.from !== from || d.to !== to) d.declaredAs = `${from} -> ${to}`;
