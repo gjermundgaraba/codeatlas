@@ -27,7 +27,7 @@ export function reflexionPage(r: Reflexion, cite: CiteChip) {
     const nodes = [...new Set(rows.flatMap((x) => [x.from, x.to]))].map((id) => ({ id, label: short(id), title: rows.find((x) => x.from === id)?.fromTitle ?? rows.find((x) => x.to === id)?.toTitle ?? id }));
     data[level] = { nodes, arrows: rows.map((x, n) => ({ from: x.from, to: x.to, cls: x.class, total: x.total, weak: x.weak, row: `rx-${level}-${n}` })) };
     const c = r.counts[level];
-    return `<h2>${HEADINGS[level]}</h2><p class="ui-muted">${c.convergence} convergences, ${c.divergence} divergences, ${c.absence} absences${c.weak ? `; ${c.weak} weak (only type-only evidence from one file pair)` : ""}.</p>
+    return `<h2>${HEADINGS[level]}</h2><p class="ui-muted">${c.convergence} convergences, ${c.divergence} divergences, ${c.absence} absences${c.weakDivergence ? `; ${c.weakDivergence} of the divergences are weak (only type-only evidence from one file pair)` : ""}.</p>
 <div class="rx-view" data-level="${level}"></div>
 <table class="rx-table" id="rx-table-${level}"><thead><tr><th>Class</th><th>Arrow</th><th>Declared</th><th>Evidence</th></tr></thead><tbody>${rows.map(rowHtml).join("")}</tbody></table>`;
   });

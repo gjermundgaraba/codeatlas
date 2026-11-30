@@ -7,7 +7,7 @@ import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
-import { AtlasError, ROOT, type AtlasConfig } from "../lib/util.ts";
+import { AtlasError, ROOT, plural, type AtlasConfig } from "../lib/util.ts";
 import { loadFacts, exists, listFiles, loadAtlas, makeDirectory, readJSON, readText, run, writeJSON, writeText, type Atlas } from "../lib/io.ts";
 import { analyzeGraph } from "../lib/analyze/graph.ts";
 import { analyzeGit } from "../lib/analyze/git-signals.ts";
@@ -21,7 +21,7 @@ import { query } from "../lib/query.ts";
 import { LEVEL_NAMES, QUESTIONS } from "../lib/query-core.ts";
 import { describeRules, draftRule, parseRules, ruleFacts, runRules, violationLabel, type Violation } from "../lib/rules.ts";
 import { describeAudits } from "../lib/content.ts";
-import { loadModel, reflexionText, writeReflexion } from "../lib/reflexion.ts";
+import { describeReflexion, loadModel, reflexionText, writeReflexion } from "../lib/reflexion.ts";
 import { flow, writeFlow } from "../lib/flow.ts";
 import { diff, diffText } from "../lib/diff.ts";
 import { standalonePage } from "../lib/diff-site.ts";
@@ -194,20 +194,16 @@ const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argu
 }))).pipe(described("what a change (<base>..<head>) does to the architecture, with no agent: touched components, new and removed dependencies, blast radius, new cycles, rules and divergences, missing co-change partners -> facts/changes/<id>.json and build/changes/<id>.html"));
 
 function report(r: CheckResult, warnings: boolean) {
-  const s = r.sources;
-  console.log(`check @ ${r.head.slice(0, 8)}: ${r.claims} claims across ${s.pages} pages, ${s.walkthroughs} walkthroughs, ${s.views} views${r.model ? `; model ${r.model.items} items` : ""}`);
+  console.log(`check @ ${r.head.slice(0, 8)}: ${plural(r.claims, "claim")}${r.sources.length ? `: ${r.sources.map((s) => `${s.claims} in ${s.at}`).join(", ")}` : ""}`);
   if (r.modelSkipped) console.log(`model: not checked (--no-model): model evidence, reflexion and ${r.modelSkipped.length} model: embeds${r.modelSkipped.length ? ` (${r.modelSkipped.join(", ")})` : ""}`);
   if (r.audits.length) console.log(`audits: ${describeAudits(r.audits)}`);
   if (r.unverified) console.log(`UNVERIFIED markers: ${r.unverified}`);
   if (r.todos.length) console.log(`TODO markers: ${r.todos.length} (${r.todos.join(", ")})`);
   if (r.rules) console.log(`rules: ${r.rules.rules} (${describeRules(r.rules)}); details in build/rules.json and \`atlas rules\``);
-  const rx = r.reflexionWarnings;
-  if (rx.length && !warnings) {
-    const n: Record<string, number> = {};
-    for (const w of rx) { const k = `${w.class} (${w.level})`; n[k] = (n[k] ?? 0) + 1; }
-    console.log(`reflexion: ${Object.entries(n).map(([k, c]) => `${c} ${k}`).join(", ")}; \`atlas reflexion\` or --warnings lists them`);
-  }
-  if (warnings) for (const x of rx) console.log("warning: " + x.text);
+  const rx = r.model?.reflexion;
+  const found = rx && describeReflexion(rx);
+  if (found) console.log(`reflexion: ${found}; \`atlas reflexion\` lists them`);
+  if (warnings) for (const x of rx?.warnings ?? []) console.log("warning: " + x.text);
   console.log(r.problems.length ? `${r.problems.length} problems:` : "no problems");
   for (const p of r.problems.slice(0, 60)) console.log("  " + p);
   if (r.problems.length > 60) console.log(`  … ${r.problems.length - 60} more`);

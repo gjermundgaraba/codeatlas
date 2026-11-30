@@ -38,13 +38,20 @@ test("a diagram edge must call the declaration it points at", () => {
   f.write("content/views/order.json", edge("saveOrder"));
   const ok = f.atlas("check", "--no-model");
   assert.equal(ok.code, 0, ok.out);
+  f.write("content/views/order.json", edge("saveOrder").replace("api/src/server.ts#L5", "store/src/orders.ts#L3-L6"));
+  const own = f.atlas("check", "--no-model");
+  assert.equal(own.code, 0, own.out);
   f.writeRepo("packages/api/src/audit.ts", 'import { saveOrder } from "../../store/src/orders.js";\nimport { db } from "../../store/src/db.js";\n\nexport const size = () => db.length;\nexport const keep = (o: { id: string }) => saveOrder(o);\n');
+  f.writeRepo("packages/api/src/clock.ts", 'import { Context, Effect, Layer } from "effect";\n\nexport class Clock extends Context.Service<Clock, { readonly now: () => number }>()("Clock") {}\nexport const ClockLive = Layer.succeed(Clock, Clock.of({ now: () => Date.now() }));\nexport const stamp = Effect.gen(function* () {\n  const clock = yield* Clock;\n  return clock.now();\n});\n');
   f.git("add", ".");
   f.git("commit", "-qm", "audit");
   assert.equal(f.atlas("analyze").code, 0);
   f.write("content/views/order.json", edge("saveOrder").replace("server.ts#L5", "audit.ts#L1-L4"));
   const imported = f.atlas("check", "--no-model");
   assert.equal(imported.code, 0, imported.out);
+  f.write("content/views/order.json", edge("Clock").replace("server.ts#L5", "clock.ts#L7"));
+  const service = f.atlas("check", "--no-model");
+  assert.equal(service.code, 0, service.out);
   fs.rmSync(path.join(f.dir, "content/views/order.json"));
 });
 

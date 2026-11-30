@@ -54,7 +54,7 @@ test("a fresh atlas builds before any agent stage and analyze preserves hand edi
 
 test("reflexion warnings fold into one count line", () => {
   const c = f.atlas("check");
-  assert.match(c.out, /^reflexion: 1 divergence \(container\), 1 divergence \(component\);/m);
+  assert.match(c.out, /^reflexion: container: 1 divergence; component: 1 divergence;/m);
   assert.doesNotMatch(c.out, /reflexion divergence/);
   assert.match(f.atlas("check", "--warnings").out, /warning: reflexion divergence \(container\): system\.api -> system\.store/);
 });
