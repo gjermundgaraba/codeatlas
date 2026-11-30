@@ -137,7 +137,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     for (const { where, text } of texts) for (const g of citationGroups(text)) yield* citations(g.items, `${slug} ${where} at ${facts.head.slice(0, 8)}`, atHead);
   }
 
-  const checkModel = (model: any, at: Record<string, string>) => Effect.gen(function* () {
+  const checkModel = (model: any, at: Record<string, string>, parsedViews: any[]) => Effect.gen(function* () {
     const items: [string, string, any][] = [
       ...Object.entries<any>(model.elements ?? {}).map(([k, v]): [string, string, any] => ["element", k, v]),
       ...Object.entries<any>(model.relations ?? {}).map(([k, v]): [string, string, any] => ["relation", k, v]),
@@ -181,6 +181,11 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
         problems.push(`${where}: edge ${e.source} -> ${e.target} merges ${e.relations.length} relations (${titles.slice(0, 3).map((t) => `'${t}'`).join(", ")}${titles.length > 3 ? ", …" : ""}) and reads [...]; say what they carry in one title in the view: include ${e.source} -> ${e.target} with { title '…' }`);
       }
     }
+    const refs = (x: unknown): string[] => Array.isArray(x) ? x.flatMap(refs) : x && typeof x === "object" ? Object.entries(x).flatMap(([k, v]) => (k === "model" && typeof v === "string" ? [v] : refs(v))) : [];
+    for (const v of parsedViews) if (v.viewOf) for (const id of new Set(refs(v.rules))) {
+      const name = id.slice(id.lastIndexOf(".") + 1);
+      if (id !== name && model.elements[name]) problems.push(`${at[`view ${v.id}`]}: model view ${v.id}: ${id} shares its name with the top-level ${name}, and a view of ${v.viewOf} resolves a bare \`${name}\` to ${id}; drop \`of ${v.viewOf}\` and name nested elements by their full id`);
+    }
     return { items: items.length, views: modelViews };
   });
 
@@ -189,7 +194,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     Effect.flatMap((loaded) => Effect.gen(function* () {
       for (const e of modelEmbeds) if (!loaded?.model.views[e.view]) problems.push(`${e.at}: model:${e.view} is not a view in content/model`);
       if (!loaded) return null;
-      const stats = yield* checkModel(loaded.model, loaded.at);
+      const stats = yield* checkModel(loaded.model, loaded.at, loaded.parsedViews);
       const reflexion = yield* writeReflexion(atlas, loaded.model, yield* facts);
       problems.push(...reflexion.problems);
       return { ...stats, reflexion };

@@ -142,6 +142,9 @@ export const DiagramSpec = Schema.Struct({
 });
 export type DiagramSpec = typeof DiagramSpec.Type;
 
+const SITE_EDGE_LABEL_PX = 11, LIKEC4_EDGE_LABEL_PX = 14;
+export const READABLE_VIEW_SCALE = SITE_EDGE_LABEL_PX / LIKEC4_EDGE_LABEL_PX;
+
 export const REFLEXION_CLASSES = ["convergence", "divergence", "absence"] as const;
 export const REFLEXION_LEVELS = ["container", "component", "unit"] as const;
 export type ReflexionLevelId = (typeof REFLEXION_LEVELS)[number];

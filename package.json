@@ -26,6 +26,7 @@
     "test": "npm run check && node --test \"test/*.test.mjs\""
   },
   "devDependencies": {
-    "@types/node": "^22.20.7"
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3"
   }
 }

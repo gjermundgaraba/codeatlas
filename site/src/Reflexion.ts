@@ -23,6 +23,8 @@ const ViewMessage = UiSchema.TaggedEnum({
   ClickedArrow: { row: Schema.String },
 });
 
+const MIN_SPOKE_GAP = Math.PI / 3;
+
 const group = (id: string) => id.split(".").slice(0, id.startsWith("system.") ? 2 : 1).join(".");
 
 export const ReflexionView = Html.component({
@@ -54,16 +56,28 @@ export const ReflexionView = Html.component({
     }
     const max = Math.max(...arrows.map((a) => a.total), 1);
     const shrink = (x: number, y: number, tx: number, ty: number, d: number) => { const l = Math.hypot(tx - x, ty - y) || 1; return [x + ((tx - x) * d) / l, y + ((ty - y) * d) / l]; };
-    const lines = arrows.map((a) => {
+    const curves = arrows.map((a) => {
       const p = pos.get(a.from)!, q = pos.get(a.to)!;
       const dx = q.x - p.x, dy = q.y - p.y, len = Math.hypot(dx, dy) || 1;
       const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
       const qx = mx + (cx - mx) * 0.45 + (-dy / len) * 10, qy = my + (cy - my) * 0.45 + (dx / len) * 10;
-      const [sx, sy] = shrink(p.x, p.y, qx, qy, 8), [ex, ey] = shrink(q.x, q.y, qx, qy, 9);
+      return { a, p, q, qx, qy, spoke: Math.atan2(qy - q.y, qx - q.x) };
+    });
+    for (const to of new Set(arrows.map((a) => a.to))) {
+      const q = pos.get(to)!, inward = Math.atan2(cy - q.y, cx - q.x);
+      const into = curves.filter((c) => c.a.to === to).map((c) => ({ c, rel: Math.atan2(Math.sin(c.spoke - inward), Math.cos(c.spoke - inward)) })).sort((x, y) => x.rel - y.rel);
+      let prev = -Infinity;
+      const spread = into.map(({ rel }) => (prev = Math.max(rel, prev + MIN_SPOKE_GAP)));
+      const recentre = (spread.at(-1)! - into.at(-1)!.rel) / 2;
+      into.forEach(({ c }, i) => (c.spoke = inward + spread[i]! - recentre));
+    }
+    const lines = curves.map(({ a, p, q, qx, qy, spoke }) => {
+      const [sx, sy] = shrink(p.x, p.y, qx, qy, 8);
+      const at = (d: number) => `${q.x + d * Math.cos(spoke)},${q.y + d * Math.sin(spoke)}`;
       const on = model.focus !== null && (a.from === model.focus || a.to === model.focus);
       return h.path
         .class(`rx-arrow ${a.cls}${a.weak ? " weak" : ""}${on ? " on" : ""}`)
-        .attrs({ d: `M${sx},${sy} Q${qx},${qy} ${ex},${ey}`, "stroke-width": (1 + 3 * Math.sqrt(a.total / max)).toFixed(2), "marker-end": `url(#rx-head-${level}-${a.cls})` })
+        .attrs({ d: `M${sx},${sy} C${qx},${qy} ${at(40)} ${at(9)}`, "stroke-width": (1 + 3 * Math.sqrt(a.total / max)).toFixed(2), "marker-end": `url(#rx-head-${level}-${a.cls})` })
         .on("click", ViewMessage.ClickedArrow({ row: a.row }));
     });
     const dots = sorted.map((n) => {

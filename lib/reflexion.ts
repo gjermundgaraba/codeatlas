@@ -30,6 +30,7 @@ export const loadModel = (atlas: Atlas) => Effect.gen(function* () {
       const errors = lc.getErrors().map((e) => `${where(e.sourceFsPath, e.line)}: ${e.message}`);
       if (errors.length) return yield* new ModelInvalid({ errors });
       const model = (yield* lc4("layout", () => lc.layoutedModel())).$data;
+      const parsed = (yield* lc4("parse", () => lc.parsedModel())).$data;
       const at: Record<string, string> = {};
       const ls = lc.languageServices;
       const located = [
@@ -40,7 +41,7 @@ export const loadModel = (atlas: Atlas) => Effect.gen(function* () {
       ];
       for (const [key, loc] of located) if (loc) at[key] = where(fileURLToPath(loc.uri), loc.range.start.line);
       yield* writeJSON(atlas.build("likec4-model.json"), model);
-      return { model: model as any, at };
+      return { model: model as any, at, parsedViews: Object.values<any>(parsed.views) };
     }),
     (lc) => Effect.promise(() => lc.dispose()),
   );
