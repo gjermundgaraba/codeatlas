@@ -386,7 +386,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   for (const seg of reachingHops) walkNodes(seg, (n) => {
     if (!spine.has(n)) return;
     if (n.cond && "site" in n.via) choices.add(`${nameOf(n.scope)}, ${condText(n.cond)} of ${n.via.site.file}`);
-    for (const s of ahead(n)) for (const g of s.unless ?? []) choices.add(`${nameOf(n.scope)}, when not ${g.test}, which returns early before \`${s.text}\` (line ${g.line}) of ${s.file}`);
+    for (const s of ahead(n)) for (const g of s.unless ?? []) choices.add(`${nameOf(n.scope)}, when not ${g.test}, which returns early (line ${g.line}) of ${s.file}`);
     const others = [...callersInTrace.get(n.scope) ?? []].filter((c) => !spineScopes.has(c));
     if (n.parent && others.length) choices.add(`${nameOf(n.scope)}, reached from ${nameOf(n.parent.scope)}; the trace also reaches it from ${others.slice(0, 3).map(nameOf).join(", ")}`);
   });

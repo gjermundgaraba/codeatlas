@@ -960,12 +960,12 @@ import { sql } from "some-db";
 export const lookupPlan = (id: string) => sql\`SELECT plan FROM plans WHERE id = \${id}\`;
 
 export class Account extends Context.Service<Account, {
-  readonly owner: Effect.Effect<string>;
+  readonly owner: Effect.Effect<void>;
   readonly plan: Effect.Effect<unknown>;
 }>()("Account") {
   static readonly layer = Layer.effect(Account, Effect.gen(function* () {
     const plan = lookupPlan("pro");
-    return Account.of({ owner: Effect.succeed("me"), plan });
+    return Account.of({ owner: Effect.void, plan });
   }));
 }
 
@@ -987,7 +987,7 @@ export const renew = (id: string | undefined) => Effect.gen(function* () {
   const all = wt.steps.flatMap((s) => [s, ...(s.branches ?? [])]);
   assert.deepEqual(all.flatMap((s) => s.flow.stops).filter((s) => s.startsWith("unresolved")), [], r.out);
   assert.deepEqual(wt.steps.map((s) => s.flow.scope.split("#")[1]), ["renew", "Account.layer.plan", "lookupPlan"], r.out);
-  assert.ok(wt.flow.choices.includes("renew, when not id === undefined, which returns early before `account.plan` (line 19) of packages/accounts/src/accounts.ts"), JSON.stringify(wt.flow.choices));
+  assert.ok(wt.flow.choices.includes("renew, when not id === undefined, which returns early (line 19) of packages/accounts/src/accounts.ts"), JSON.stringify(wt.flow.choices));
   assert.ok(wt.steps[0].lines.some(([a, b]) => a <= 20 && 20 <= b), JSON.stringify(wt.steps[0].lines));
 });
 
