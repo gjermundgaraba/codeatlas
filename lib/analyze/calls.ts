@@ -161,6 +161,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     return !symbolTarget(s) && !s?.declarations?.length;
   };
   const ifaceImpls: Record<string, Record<string, string[]>> = {};
+  const objectMembers: { obj: ts.ObjectLiteralExpression; member: string; scope: string }[] = [];
   const ifaceKey = (d: ts.InterfaceDeclaration | ts.TypeAliasDeclaration) => { const f = rel(d.getSourceFile().fileName); return ctx.fileSet.has(f) && d.name ? `${f}#${d.name.text}` : null; };
   const ifaceOfObject = (obj: ts.Expression) => {
     let t: ts.Type | undefined;
@@ -237,7 +238,8 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
         const lib = libraryArg(n.parent) && !svc;
         here = addScope(n, nameOf(n.name)!, parent, "member", lib ? { inline: true } : { callable: true, implements: svc ?? undefined });
         if (svc) ((impls[svc] ??= {})[nameOf(n.name)!] ??= []).push(here!);
-        else { const i = owner ? owner.id : lib ? null : ifaceOfObject(n.parent); if (i) ((ifaceImpls[i] ??= {})[nameOf(n.name)!] ??= []).push(here!); }
+        else if (owner) ((ifaceImpls[owner.id] ??= {})[nameOf(n.name)!] ??= []).push(here!);
+        else if (!lib) objectMembers.push({ obj: n.parent, member: nameOf(n.name)!, scope: here! });
       } else if (ts.isPropertyAssignment(n) && ts.isObjectLiteralExpression(n.parent) && nameOf(n.name) && parent && (ts.isCallExpression(unwrap(n.initializer)) || ts.isIdentifier(unwrap(n.initializer)))) {
         const owner = implOf(n.parent);
         const svc = owner?.kind === "service" ? owner.id : null;
@@ -266,6 +268,12 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
   }
 
 
+  const keyAt = (n: ts.Node) => `${rel(n.getSourceFile().fileName)}:${lineOf(n.getSourceFile(), n.getStart())}`;
+  const yieldedBinding = (y: ts.Node | undefined, at: ts.Node): Binding | null => {
+    const svc = y && ts.isYieldExpression(y) && y.asteriskToken && y.expression ? serviceOf(y.expression) : null;
+    if (!svc) return null;
+    return svc.startsWith("external:") ? { kind: "client", client: svc.slice(9), key: keyAt(at), store: isStoreName(svc) } : { kind: "service", service: svc };
+  };
   const bindCache = new Map<ts.Node, Binding | null>();
   const bindingOf = (id: ts.Identifier): Binding | null => {
     const s = sym(id);
@@ -284,22 +292,18 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     if (ts.isVariableDeclaration(d) && d.initializer) {
       const init = unwrap(d.initializer);
       if (ts.isYieldExpression(init) && init.asteriskToken && init.expression) {
-        const svc = serviceOf(init.expression);
-        const maker = svc || !ts.isIdentifier(unwrap(init.expression)) ? null : scopeTarget(unwrap(init.expression));
-        if (svc) b = svc.startsWith("external:") ? { kind: "client", client: svc.slice(9), key: `${rel(d.getSourceFile().fileName)}:${lineOf(d.getSourceFile(), d.getStart())}`, store: isStoreName(svc) } : { kind: "service", service: svc };
-        else if (maker) b = { kind: "made", made: maker };
-        else b = returnedBinding(unwrap(init.expression));
+        const maker = ts.isIdentifier(unwrap(init.expression)) ? scopeTarget(unwrap(init.expression)) : null;
+        b = yieldedBinding(init, d) ?? (maker ? { kind: "made", made: maker } : returnedBinding(unwrap(init.expression)));
       } else if (ts.isCallExpression(init) && (b = returnedBinding(init))) {
       } else if (ts.isNewExpression(init) || ts.isCallExpression(init)) {
         const r = rootOf(init.expression);
-        const y = r && ts.isYieldExpression(r) && r.asteriskToken && r.expression ? serviceOf(r.expression) : null;
-        if (y) b = y.startsWith("external:") ? { kind: "client", client: y.slice(9), key: `${rel(d.getSourceFile().fileName)}:${lineOf(d.getSourceFile(), d.getStart())}`, store: isStoreName(y) } : { kind: "service", service: y };
+        b = yieldedBinding(r, d);
         const rb = r && ts.isIdentifier(r) ? bindingOf(r) : null;
         const callee = text(init.expression);
         const contract = b ? null : contractOf(init)?.id;
         if (b) {}
-        else if (contract && ifaceImpls[contract] && rb?.kind === "imported") b = { kind: "contract", contract, client: rb.imported, key: `${rel(d.getSourceFile().fileName)}:${lineOf(d.getSourceFile(), d.getStart())}` };
-        else if (rb?.kind === "imported" && !FRAMEWORK.test(rb.imported) && (ts.isNewExpression(init) || /create|connect|client|init|open|adapter/i.test(callee))) b = { kind: "client", client: rb.imported, key: `${rel(d.getSourceFile().fileName)}:${lineOf(d.getSourceFile(), d.getStart())}` };
+        else if (contract && ifaceImpls[contract] && rb?.kind === "imported") b = { kind: "contract", contract, client: rb.imported, key: keyAt(d) };
+        else if (rb?.kind === "imported" && !FRAMEWORK.test(rb.imported) && (ts.isNewExpression(init) || /create|connect|client|init|open|adapter/i.test(callee))) b = { kind: "client", client: rb.imported, key: keyAt(d) };
         else if (rb?.kind === "client") b = rb;
       } else if (ts.isPropertyAccessExpression(init) || ts.isIdentifier(init)) {
         const r = rootOf(init);
@@ -342,6 +346,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     } finally { returnDepth.n--; }
     return null;
   };
+  for (const { obj, member, scope } of objectMembers) { const i = ifaceOfObject(obj); if (i) ((ifaceImpls[i] ??= {})[member] ??= []).push(scope); }
   const paramMember = (root: ts.Identifier, member: string) => {
     const d = sym(root)?.valueDeclaration;
     if (!d || !ts.isParameter(d) || !isFn(d.parent)) return null;
@@ -350,7 +355,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     if (!up) return null;
     const fnScope = scopeOfNode.get(up)!;
     const i = (d.parent as ts.SignatureDeclaration).parameters.indexOf(d);
-    return { iface: `${root.text} (parameter ${i + 1} of ${fnScope.split("#")[1]})`, ifaceKey: `param:${fnScope}#${i}`, member, decl: `${rel(d.getSourceFile().fileName)}:${lineOf(d.getSourceFile(), d.getStart())}` };
+    return { iface: `${root.text} (parameter ${i + 1} of ${fnScope.split("#")[1]})`, ifaceKey: `param:${fnScope}#${i}`, member, decl: keyAt(d) };
   };
   const interfaceOf = (nameNode: ts.Node) => {
     const s = sym(nameNode);
@@ -444,8 +449,8 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
           const t = scopeTarget(callee.name);
           const iface = t ? null : interfaceOf(callee.name);
           const root = rootOf(callee);
-          const b = root && ts.isIdentifier(root) ? bindingOf(root) : null;
-          const member = root && ts.isIdentifier(root) && unwrap(callee.expression) === root ? callee.name.text : null;
+          const b = root && ts.isIdentifier(root) ? bindingOf(root) : yieldedBinding(root, callee);
+          const member = root && unwrap(callee.expression) === root ? callee.name.text : null;
           const chain = callee.getText().replace(/\s+/g, "");
           const pm = !t && !iface && !b && member ? paramMember(root, member) : null;
           const made = !t && b?.kind === "made" && member && scopes[`${b.made}.${member}`] ? `${b.made}.${member}` : null;
