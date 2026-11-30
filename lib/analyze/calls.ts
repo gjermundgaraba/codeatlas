@@ -456,10 +456,11 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
   };
 
   const sites: Site[] = [], called: CallEntry[] = [], binds: Calls["binds"] = {}, inputs = new Map<Site & { via: "call" | "service" }, Record<string, string>>(), definitions = new Set<string>();
+  const exits = (st: ts.Statement): boolean => ts.isReturnStatement(st) || ts.isThrowStatement(st) || (ts.isBlock(st) && !!st.statements.length && exits(st.statements.at(-1)!));
   const condOf = (n: ts.Node, scopeNode: ts.Node): Cond | undefined => {
     for (let c: ts.Node = n, p: any = n.parent; p && p !== scopeNode; c = p, p = p.parent) {
       const sf = p.getSourceFile();
-      if (ts.isIfStatement(p) && c !== p.expression) return { kind: c === p.thenStatement ? "if" : "else", test: p.expression.getText().replace(/\s+/g, " ").slice(0, 80), line: lineOf(sf, p.getStart(sf)) };
+      if (ts.isIfStatement(p) && c !== p.expression) return { kind: c !== p.thenStatement ? "else" : !p.elseStatement && exits(p.thenStatement) ? "guard" : "if", test: p.expression.getText().replace(/\s+/g, " ").slice(0, 80), line: lineOf(sf, p.getStart(sf)) };
       if (ts.isConditionalExpression(p) && c !== p.condition) return { kind: c === p.whenTrue ? "if" : "else", test: p.condition.getText().replace(/\s+/g, " ").slice(0, 80), line: lineOf(sf, p.getStart(sf)) };
       if (ts.isCatchClause(p)) return { kind: "catch", line: lineOf(sf, p.getStart(sf)) };
       if (ts.isCaseClause(p)) return { kind: "case", test: p.expression.getText().slice(0, 80), line: lineOf(sf, p.getStart(sf)) };
@@ -469,6 +470,8 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
         if (HANDLER.test(name) || fw.handler.test(name)) return { kind: "handler", test: calleeText(p).slice(0, 60), line: lineOf(sf, p.getStart(sf)) };
       }
     }
+    const arms = (ts.isPropertyAssignment(scopeNode) || ts.isMethodDeclaration(scopeNode)) && ts.isObjectLiteralExpression(scopeNode.parent) ? scopeNode.parent.properties.filter((p) => ts.isMethodDeclaration(p) || (ts.isPropertyAssignment(p) && isFn(unwrap(p.initializer)))) : [];
+    if (arms.length > 1 && scopes[scopeOfNode.get(scopeNode)!]?.inline) return { kind: "case", test: nameOf((scopeNode as ts.PropertyAssignment).name)!, line: lineOf(scopeNode.getSourceFile(), scopeNode.getStart()) };
     return undefined;
   };
   for (const [f, sf] of sources) {

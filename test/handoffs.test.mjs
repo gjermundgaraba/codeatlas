@@ -196,6 +196,7 @@ test("atlas flow starts from a file:line inside a declaration, as the walkthroug
   const r = f.atlas("flow", "packages/api/src/server.ts:5", "--json");
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.path), ["packages/api/src/server.ts", "packages/store/src/orders.ts"]);
+  assert.deepEqual(JSON.parse(r.out).steps.map((s) => [s.from, s.to]), [[undefined, "handleRequest"], ["handleRequest", "saveOrder"]]);
   f.write("content/walkthroughs/server.json", r.out);
   const c = f.atlas("check", "--no-model").out;
   assert.match(c, /walkthrough\/server\/\S+: write its label and text/);

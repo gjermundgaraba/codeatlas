@@ -107,6 +107,8 @@ export function resolveThing(ix: Index, raw: unknown): Resolved {
   const prefix = q.replace(/\/$/, "") + "/";
   const mod = Object.keys(ix.files).filter((f) => ix.files[f].module === q || f.startsWith(prefix));
   if (mod.length) { const set = new Set(mod); return { ids: inFiles(set), label: q, module: q, filesIn: set }; }
+  const entry = [...ix.nodes.values()].filter((n) => n.kind === "Entry" && (n.label === q || n.label.slice(n.label.indexOf(" ") + 1) === q));
+  if (entry.length) return { ids: entry.map((n) => n.id), label: entry[0].label };
   return { ids: [] };
 }
 type Unanswered = Extract<Answer, { error: string }>;
@@ -174,7 +176,7 @@ export function ask(ix: Index, q: string, params: Params = {}, opts: QueryOpts =
       frontier = next;
     }
     const title = `How does ${a.label} reach ${b.label}?`;
-    if (!hit) return res(title, `No path from ${a.label} to ${b.label}${opts.types ? "" : " over value references (try --types)"}.`, { from: params.thing, to: params.to, path: null }, true);
+    if (!hit) return res(title, `No path from ${a.label} to ${b.label}${opts.types ? "" : " over value references (try --types)"}; a hop through a queue, a callback or an agent's tool call is not a dependency: trace it with \`atlas flow ${params.thing} --to ${params.to}\`.`, { from: params.thing, to: params.to, path: null }, true);
     const chain: Edge[] = [];
     for (let e = prev.get(hit); e; e = prev.get(e.from)) chain.unshift(e);
     row({ node: chain[0].from });

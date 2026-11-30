@@ -6,7 +6,7 @@
 
 - `query-uses` lists the direct users of a declaration, file or module.
 - `query-blast` lists what can break if a thing changes, grouped by module.
-- `query-path` and `query-why` show how one thing reaches another and every direct edge between them; `--to` is the same as the second argument.
+- `query-path` and `query-why` show how one thing reaches another and every direct edge between them; `--to` is the same as the second argument. An entry point's label, with or without its kind, names it when no declaration, file or module does, and a path that isn't there names the `atlas flow` command that traces runtime hops.
 - `query-entries`, `query-cycles` and `query-map` list entry points, import cycles and the files that matter for some words.
 - `query-who-provides` lists the layers that provide an Effect service, and refuses anything else.
 - `query-matrix` prints the dependency matrix by module, component or, with Effect units, service.
@@ -29,7 +29,7 @@ Preconditions:
 
 - **Uses.** Run `$A query uses saveOrder`. It prints `1 direct users of saveOrder:` and `handleRequest  packages/api/src/server.ts:3  uses  (packages/api/src/server.ts:5)`.
 - **Blast.** Run `$A query blast packages/store/src/db.ts`. It prints `… can affect 2 declarations in 2 files …`, then `packages/store/src: 1  (direct: saveOrder)` and `packages/api/src: 1`.
-- **Path both ways.** Run `$A query path handleRequest saveOrder --json` and `$A query path handleRequest --to saveOrder --json`. Both exit 0 and `diff` finds no difference.
+- **Path both ways.** Run `$A query path handleRequest saveOrder --json` and `$A query path handleRequest --to saveOrder --json`. Both exit 0 and `diff` finds no difference. `$A query path saveOrder handleRequest` exits 0 with `No path from saveOrder to handleRequest …`, ending in `` trace it with `atlas flow saveOrder --to handleRequest`. ``
 - **Why.** Run `$A query why handleRequest saveOrder`. It prints `handleRequest → saveOrder: 1 declaration-level edges` and `handleRequest uses saveOrder  (packages/api/src/server.ts:5)`.
 - **Entries, cycles, map.** `$A query entries` prints `No entry points found; …`; `$A query cycles` prints `0 module cycles, 0 file cycles …`; `$A query map orders` ranks `packages/store/src/orders.ts` first; `$A query map` with no words exits 1 with `atlas: name a word …`.
 - **Who provides.** `$A query who-provides saveOrder` exits 1, saying `saveOrder` is not an Effect service or external.
