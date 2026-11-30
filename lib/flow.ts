@@ -53,7 +53,7 @@ const isBound = (st: Stop): st is Extract<Stop, { kind: "queue" | "callback" | "
 interface Start { scope: string; entry?: CallEntry | undefined }
 type Span = [number, number];
 interface StepRec { n: TraceNode; branch: boolean; parentStep: StepRec | null; hops: TraceNode[]; json?: Step }
-interface Traced { flow: { scope: string; via: string; when?: string; calls: string[]; stops: string[]; hops?: string[]; alsoCalls?: string[] } }
+interface Traced { flow: { scope: string; via: string; when?: string; calls: string[]; stops: string[]; hops?: string[] } }
 type Branch = typeof WalkthroughNode.Encoded & Traced;
 type Step = Omit<typeof WalkthroughStep.Encoded, "branches"> & Traced & { branches?: Branch[] };
 
@@ -157,6 +157,10 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     return ids.map((id, i) => ({ id, i, passed: onPath(from, (scope) => id.startsWith(scope + ".")), n: nearness(w, scopeOf(id)?.file ?? "") })).sort((a, b) => +b.passed - +a.passed || b.n - a.n || a.i - b.i)[0];
   };
   const isHit = (scopeId: string) => !!target && (target.scopes.has(scopeId) || scopeChain(scopes, scopeId).some((x) => target.scopes.has(x)));
+  const foldedInto = (to: string, node: TraceNode) => {
+    for (let o = to; scopes[o]?.inline && scopes[o].parent;) { o = scopes[o].parent!; if (onPath(node, (scope) => scope === o)) return true; }
+    return false;
+  };
   const hop = <V extends Via>(scopeId: string, via: V, cond: Cond | undefined, depth: number, parent: TraceNode | undefined): TraceNode<V> => {
     const sc = scopeOf(scopeId);
     return { scope: scopeId, file: sc?.file!, start: sc?.start!, end: sc?.end!, via, cond, depth, kids: [], stops: [], keys: [], hit: isHit(scopeId), parent };
@@ -171,11 +175,9 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     }
     const repeat = (to: string, how: Hop, cond: Cond | undefined, first: TraceNode) => node.kids.push({ ...hop(to, how, cond, depth + 1, node), repeats: first });
     const follow = (to: string, how: Hop, cond: Cond | undefined) => {
-      let owner = to;
-      while (scopes[owner]?.inline && scopes[owner].parent) owner = scopes[owner].parent!;
-      const first = w.visited.get(to) ?? (owner !== to ? pathTo(node, owner) : undefined);
+      const first = w.visited.get(to);
       if (first) return repeat(to, how, cond, first);
-      if (depth >= maxDepth) return;
+      if (foldedInto(to, node) || depth >= maxDepth) return;
       node.kids.push(visit(w, to, how, cond, depth + 1, undefined, node));
     };
     const handed = via.kind === "call" || via.kind === "service" ? via.site : undefined;
@@ -272,7 +274,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const writtenBy = (t: string) => writers.get(t) ?? writers.set(t, new Set(sqlSites.filter((s) => s.writes.includes(t)).flatMap((s) => entriesReaching(s).map(({ e }) => e)))).get(t)!;
   const annotateQueues = (w: Walk, root: TraceNode) => {
     const lastWrite = new Map<string, { n: TraceNode; site: SiteVia<"sql"> }>();
-    for (const n of runOrder(root)) if (!n.hit) for (const st of does(n)) if (st.kind === "store" && st.site.via === "sql") for (const t of st.site.writes) lastWrite.set(t, { n: n.repeats ? n.parent! : n, site: st.site });
+    for (const n of runOrder(root)) if (!n.hit) for (const st of does(n)) if (st.kind === "store" && st.site.via === "sql") for (const t of st.site.writes) lastWrite.set(t, { n: caller(n), site: st.site });
     for (const [t, { n, site }] of lastWrite) {
       const readers = sqlSites.filter((s) => s.from === t && s.ordered && !w.visited.has(s.scope) && !/migrat/i.test(s.scope))
         .flatMap((s) => entriesReaching(s).filter(({ e }) => e.unit !== root.scope && ["main", "worker", "process", "background"].includes(e.kind) && writtenBy(t).has(e)).map(({ e, hops }) => ({ e, hops, at: `${s.file}:${s.line}` })))
@@ -281,7 +283,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
       if (readers.length) n.stops.push({ kind: "queue", table: t, site, readers, note: `writes table \`${t}\`, which ${readers.slice(0, 3).map((r) => `${r.e.kind} ${r.e.label} (reads at ${r.at})`).join(", ")} picks up later; static tracing cannot follow the row, so the flow continues at the reader` });
     }
   };
-  const reached = (n: TraceNode): boolean => n.hit || n.kids.some(reached);
+  const reached = (n: TraceNode): boolean => n.hit || n.kids.some((k) => !k.repeats && reached(k));
   const segments: TraceNode<Root>[] = [], reachingHops: TraceNode[] = [];
   const crossed = new Set<string>();
   const roots: { scope: string; via: Root }[] = [{ scope: start.scope, via: { kind: "entry", entry: start.entry } }, ...then.map((h) => ({ scope: h.scope, via: { kind: "then" as const, entry: h.entry, named: h.named } }))];
@@ -302,7 +304,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     const handedTo = new Map<string, TraceNode>();
     const calledBack = viaSystem(seg.via);
     if (calledBack) handedTo.set(calledBack, seg);
-    for (const n of runOrder(seg)) for (const st of n.stops) { const sys = systemOf(st.site); if (sys) handedTo.set(sys, n); }
+    for (const n of runOrder(seg)) for (const st of does(n)) { const sys = systemOf(st.site); if (sys) handedTo.set(sys, caller(n)); }
     const defined = defineSites.filter((d) => handedTo.has(d.system));
     const seen = w.visited;
     const tries: { n: TraceNode; scope: string; crossing: NonNullable<TraceNode["crossed"]>; via: Root }[] = [
@@ -332,9 +334,8 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   }));
   for (const q = [...acting]; q.length;) for (const up of callersInTrace.get(q.pop()!) ?? []) if (!acting.has(up)) { acting.add(up); q.push(up); }
   const keep = (n: TraceNode, segRoot: TraceNode): boolean => {
-    if (n.repeats) return n.via.kind !== "call" || acting.has(n.scope);
+    if (n.repeats) return n.via.kind !== "call" || acting.has(n.scope) || reached(n.repeats);
     n.kids = n.kids.filter((k) => keep(k, segRoot));
-    n.keys = [...n.kids.map((k) => k.via.site), ...n.stops.map((s) => s.site)].sort((a, b) => order.get(a)! - order.get(b)!).filter((s, i, a) => a.findIndex((x) => x.line === s.line && x.text === s.text) === i);
     if (n === segRoot || viaScopes.has(n.scope)) return true;
     const walked = n.kids.some((k) => !k.repeats);
     if (reachingHops.includes(segRoot)) return n.hit || !!n.crossed || walked || acting.has(n.scope);
@@ -356,6 +357,9 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const unreached = viaNamed.filter(({ xs }) => !xs.some((x) => traced.has(x)));
   if (unreached.length) return { error: `--via ${unreached.map(({ v }) => `"${v}"`).join(", ")}: no traced path from ${entryArg} reaches it; ${deadEnd(unreached.flatMap(({ xs }) => xs))}` };
   segments.forEach((s) => keep(s, s));
+  segments.forEach((seg) => walkNodes(seg, (n) => {
+    n.keys = [...n.kids.map((k) => k.via.site), ...n.stops.map((s) => s.site)].sort((a, b) => order.get(a)! - order.get(b)!).filter((s, i, a) => a.findIndex((x) => x.line === s.line && x.text === s.text) === i);
+  }));
   if (target && !reachingHops.length) return { error: calls.entries.some((e) => target.scopes.has(e.unit))
     ? `${opts.to} is an entry point that nothing traced from ${entryArg} calls; when something outside the code hands over to it, such as a browser, a person or a scheduler, name it with --then`
     : `no traced path from ${entryArg} reaches ${opts.to}; ${deadEnd(targetSeeds)} (calls, services, callbacks${opts.noCross ? "" : " and queues"}; try a larger --depth, or \`atlas query path\`)` };
@@ -368,12 +372,12 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     walkNodes(seg, (n) => { if (n.hit) hits.push(n); else if (n.crossed || viaScopes.has(n.scope)) ends.push(n); });
     const viaHits = hits.filter(throughVia);
     ends.push(...(viaHits.length ? viaHits : hits));
-    if (!ends.length) { const last = runOrder(seg).findLast((n) => does(n).some(actsOn)); ends.push(last?.repeats ? last.parent! : last ?? seg); }
+    if (!ends.length) { const last = runOrder(seg).findLast((n) => does(n).some(actsOn)); ends.push(last ? caller(last) : seg); }
     for (const n of ends) for (let p: TraceNode | undefined = n; p; p = p.parent) spine.add(p);
     const toGoal = new Set<string>();
     walkNodes(seg, (n) => { if (n.hit) for (let p: TraceNode | undefined = n; p; p = p.parent) toGoal.add(p.scope); });
     walkNodes(seg, (n) => {
-      if (!n.kids.some((k) => k.repeats && toGoal.has(k.repeats.scope) && !recursive(k))) return;
+      if (!n.kids.some((k) => k.repeats && toGoal.has(k.repeats.scope) && acts(k))) return;
       const route: TraceNode[] = [];
       for (let p: TraceNode | undefined = n; p && !spine.has(p); p = p.parent) route.push(p);
       if (!route.at(-1)?.cond) route.forEach((p) => spine.add(p));
@@ -490,7 +494,6 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
         calls: n.keys.map((s) => `${s.file}:${s.line} ${s.text}`),
         stops: foldedStops(n).filter((s) => s.kind !== "target").map(stopText),
         ...(r.hops.length ? { hops: r.hops.map((h) => `${h.scope} (${h.file}:${h.start})`) } : {}),
-        ...(n.kids.some((k) => k.repeats) ? { alsoCalls: [...new Set(n.kids.filter((k) => k.repeats).map((k) => nameOf(k.scope)))] } : {}),
       },
     };
     return out;
@@ -575,20 +578,21 @@ const actsOn = (s: Stop): string | undefined => {
   }
 };
 const runOrder = (seg: TraceNode) => {
-  const out: { n: TraceNode; failing: boolean; later: number }[] = [];
-  const walk = (n: TraceNode, failing: boolean, later: number): void => {
-    out.push({ n, failing, later });
-    n.kids.forEach((k) => walk(k, failing || (!!k.cond && ERROR_BRANCH.has(k.cond.kind)), later + +(k.via.kind === "define" || k.via.kind === "next")));
+  const out: { n: TraceNode; later: number }[] = [];
+  const walk = (n: TraceNode, later: number): void => {
+    if (n !== seg && n.cond && ERROR_BRANCH.has(n.cond.kind)) return;
+    out.push({ n, later });
+    n.kids.forEach((k) => walk(k, later + +(k.via.kind === "define" || k.via.kind === "next")));
   };
-  walk(seg, false, 0);
-  return out.sort((a, b) => +b.failing - +a.failing || a.later - b.later).map((x) => x.n);
+  walk(seg, 0);
+  return out.sort((a, b) => a.later - b.later).map((x) => x.n);
 };
-const pathTo = (n: TraceNode, scope: string) => { for (let p: TraceNode | undefined = n; p; p = p.parent) if (p.scope === scope) return p; };
 const rootOf = (n: TraceNode): TraceNode => n.parent ? rootOf(n.parent) : n;
-const recursive = (n: TraceNode) => !!n.repeats && onPath(n.parent!, (scope) => scope === n.repeats!.scope);
-const counts = (n: TraceNode) => !recursive(n) && rootOf(n.repeats!) === rootOf(n) && !("site" in n.repeats!.via && "site" in n.via && n.repeats!.via.site === n.via.site);
-const effects = (n: TraceNode, seen: Set<TraceNode>): Stop[] => seen.has(n) ? [] : (seen.add(n), [...n.stops, ...n.kids.flatMap((k) => !k.repeats ? effects(k, seen) : counts(k) ? effects(k.repeats, seen) : [])]);
-const does = (n: TraceNode) => !n.repeats ? n.stops : counts(n) ? effects(n.repeats, new Set()) : [];
+const recursive = (n: TraceNode) => onPath(n.parent!, (scope) => scope === n.repeats!.scope);
+const acts = (n: TraceNode) => !recursive(n) && rootOf(n) === rootOf(n.repeats!);
+const effects = (n: TraceNode, seen: Set<TraceNode>): Stop[] => seen.has(n) ? [] : (seen.add(n), [...n.stops, ...n.kids.flatMap((k) => !k.repeats ? effects(k, seen) : acts(k) ? effects(k.repeats, seen) : [])]);
+const does = (n: TraceNode) => !n.repeats ? n.stops : acts(n) ? effects(n.repeats, new Set()) : [];
+const caller = (n: TraceNode) => n.repeats ? n.parent! : n;
 const onPath = (n: TraceNode, test: (scope: string) => boolean) => { for (let p: TraceNode | undefined = n; p; p = p.parent) if (test(p.scope)) return true; return false; };
 const shortId = (id: string) => (id.startsWith("external:") ? id.slice(9) : id.split("#")[1] ?? id);
 const slug = (s: string) => s.toLowerCase().replace(/\(.*$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "flow";

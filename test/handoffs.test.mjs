@@ -882,6 +882,22 @@ export const outboxWorker = Layer.effectDiscard(Effect.gen(function* () {
   assert.deepEqual(steps.map((s) => [s.flow.scope.split("#")[1], s.boundary?.kind, (s.branches ?? []).map((b) => b.flow.scope.split("#")[1])]), [["handleMessage", undefined, ["showStatus"]], ["sendReply", "queue", []], ["outboxWorker", "queue", ["post"]], ["markSent", undefined, []]], r.out);
 });
 
+test("atlas flow --to keeps on the path a second route that calls a helper on the way to the target again, when the target does no I/O", () => {
+  f.writeRepo("packages/api/src/pure.ts", `import { sql } from "some-db";
+export function total(x: number) { return x + 1; }
+export function price(x: number) { return total(x); }
+function audit(x: number) { return sql\`INSERT INTO audit (x) VALUES (\${x})\`; }
+export function checkout(x: number) { audit(x); return price(x); }
+export function order(x: number) { price(x); return checkout(x); }
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "pure");
+  assert.equal(f.atlas("analyze").code, 0);
+  const r = f.atlas("flow", "order", "--to", "total", "--json");
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]), ["order", "price", "total", "checkout"], r.out);
+});
+
 test("atlas flow traces a Python route's body and crosses the queue table it writes to the console script that reads it, but not to a program whose route reads it", () => {
   f.writeRepo("packages/jobs-py/pyproject.toml", `[project]\nname = "jobq"\n\n[project.scripts]\njobq-worker = "jobq.worker:main"\n`);
   f.writeRepo("packages/jobs-py/src/jobq/__init__.py", "");
