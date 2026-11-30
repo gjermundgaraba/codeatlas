@@ -216,7 +216,7 @@ function think(row: string) {
   return sql\`UPDATE accounts SET last_job = \${row} WHERE id = 1\`;
 }
 
-function reply(body: string) {
+export function reply(body: string) {
   return sql\`INSERT INTO results (body) VALUES (\${body})\`;
 }
 
@@ -257,10 +257,10 @@ export const accountWorker = Layer.effectDiscard(Effect.gen(function* () {
 }));
 `);
   f.writeRepo("packages/archive/src/idle.ts", `import { Effect } from "effect";
-import { pollTable } from "../../jobs/src/jobs.js";
+import { pollTable, reply } from "../../jobs/src/jobs.js";
 
 function ignoreJob(row: string) {
-  return Effect.log(row);
+  return reply(row);
 }
 
 export const idleWorker = pollTable(ignoreJob);
@@ -276,6 +276,10 @@ export const idleWorker = pollTable(ignoreJob);
   assert.ok(!scopes.includes("accountWorker"), scopes.join("\n"));
   const via = f.atlas("flow", "submitJob", "--via", "notify", "--json");
   assert.deepEqual(JSON.parse(via.out).steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 8), [...scopes.slice(0, 7), "notify"], via.out);
+  const shared = f.atlas("flow", "submitJob", "--via", "reply", "--json");
+  const sharedScopes = JSON.parse(shared.out).steps.map((s) => s.flow.scope.split("#")[1]);
+  assert.deepEqual(sharedScopes.slice(0, 3), scopes.slice(0, 3), shared.out);
+  assert.ok(!sharedScopes.includes("ignoreJob"), shared.out);
   const off = f.atlas("flow", "submitJob", "--via", "accountWorker", "--json");
   assert.equal(off.code, 1, off.out);
   assert.match(off.out, /--via "accountWorker": no traced path from submitJob reaches it/);
@@ -289,7 +293,7 @@ import * as Action from "some-actions";
 import { WebClient } from "some-chat";
 import { modifyFields } from "some-store";
 import { makeLogger, withLogger } from "some-log";
-import { defineTask } from "some-tasks";
+import { defineTask, defineTool } from "some-tasks";
 import { sql } from "some-db";
 import type { Driver } from "some-driver";
 
@@ -343,6 +347,7 @@ export const useBox = Effect.gen(function* () {
   yield* box.put("x");
 });
 export const remindLater = (tasks: { create: (task: unknown) => void }) => tasks.create(Reminder);
+export const remindTool = defineTool({ name: "remind_me", execute: (tasks: { create: (task: unknown) => void }) => remindLater(tasks) });
 
 export const driver = (): Driver => ({ connect: () => note("x") });
 
@@ -356,7 +361,13 @@ export function main() {
   const a = f.atlas("analyze");
   assert.equal(a.code, 0, a.out);
   const entries = JSON.parse(f.atlas("query", "entries", "--json").out).filter((e) => e.kind === "handler").map((e) => e.label);
-  assert.deepEqual(entries.sort(), ["ChatApi.send", "Ping"]);
+  assert.deepEqual(entries.sort(), ["ChatApi.send", "Ping", "remind_me.execute"]);
+  const tool = JSON.parse(f.atlas("flow", "remind_me", "--to", "Notes.add", "--json").out);
+  assert.equal(tool.steps[0].flow.scope.split("#")[1], "remindTool.execute");
+  assert.ok(tool.flow.choices.some((c) => c.startsWith("Reminder.phases.remind, when some-tasks calls it back")), JSON.stringify(tool.flow.choices));
+  const toEntry = f.atlas("flow", "remindLater", "--to", "Ping");
+  assert.equal(toEntry.code, 1, toEntry.out);
+  assert.match(toEntry.out, /Ping is an entry point .* name it with --then/);
   const r = f.atlas("flow", "ChatApi.send", "--to", "chat.postMessage", "--json");
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]), ["chatActions.send"]);

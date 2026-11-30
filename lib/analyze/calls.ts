@@ -152,6 +152,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     return !symbolTarget(s) && !s?.declarations?.length ? arg : null;
   };
   const defined = new Map<ts.Node, { system: string; handlers: string[]; text: string }>();
+  const namedHandlers: { label: string; scope: string }[] = [];
   const libraryTyped = (obj: ts.Node) => {
     const p = outer(obj);
     const t = ts.isVariableDeclaration(p) ? p.type : returnedBy(obj)?.type;
@@ -238,7 +239,11 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
         const handedTo = typed ? n.parent : system ? arg!.call : null;
         const lib = !!arg && !handedTo;
         here = addScope(n, nameOf(n.name)!, parent, lib ? { inline: true } : {});
-        if (handedTo) (defined.get(handedTo) ?? defined.set(handedTo, { system: system!, handlers: [], text: typed?.name ?? text(unwrap(arg!.call.expression)) }).get(handedTo)!).handlers.push(here!);
+        if (handedTo) {
+          (defined.get(handedTo) ?? defined.set(handedTo, { system: system!, handlers: [], text: typed?.name ?? text(unwrap(arg!.call.expression)) }).get(handedTo)!).handlers.push(here!);
+          const name = n.parent.properties.find((p: ts.ObjectLiteralElementLike) => ts.isPropertyAssignment(p) && nameOf(p.name) === "name" && ts.isStringLiteralLike(p.initializer)) as ts.PropertyAssignment | undefined;
+          if (name) namedHandlers.push({ label: `${(name.initializer as ts.StringLiteralLike).text}.${nameOf(n.name)}`, scope: here! });
+        }
         if (svc) ((impls[svc] ??= {})[nameOf(n.name)!] ??= []).push(here!);
         else if (owner) ((ifaceImpls[owner.id] ??= {})[nameOf(n.name)!] ??= []).push(here!);
         else if (!lib) objectMembers.push({ obj: n.parent, member: nameOf(n.name)!, scope: here! });
@@ -505,6 +510,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
   for (const [key, members] of Object.entries(ifaceImpls)) if (key.startsWith(CONTRACT_DISPATCH_PREFIX))
     for (const [m, hs] of Object.entries(members)) for (const h of hs)
       entries.push({ kind: "handler", label: m === FUNCTION_PARAMETER_MEMBER ? contractName(key) : `${contractName(key)}.${m}`, file: scopes[h].file, line: scopes[h].start, end: scopes[h].end, unit: h });
+  for (const { label, scope } of namedHandlers) entries.push({ kind: "handler", label, file: scopes[scope].file, line: scopes[scope].start, end: scopes[scope].end, unit: scope });
   for (let i = sites.length - 1; i >= 0; i--) {
     const { ifaceKey, member } = sites[i];
     if (ifaceKey?.startsWith("param:") && !ifaceImpls[ifaceKey]?.[member!]) sites.splice(i, 1);
