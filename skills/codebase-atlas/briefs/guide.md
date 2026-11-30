@@ -49,7 +49,7 @@ Draw your own diagram only for a mechanism no walkthrough or model view shows, s
  "edges": [{"from": "api", "to": "store", "label": "saveOrder(order)", "evidence": "packages/api/src/server.ts#L5", "highlight": true}]}
 ```
 
-`kind` is `flow` (boxes laid out along the arrows) or `sequence` (one lane per node, messages numbered in order, at most 8 lanes). Every edge needs a label saying what it carries or does and `evidence` (`path#La-Lb`) pointing at the line that makes the call, write or read, drawn from the node that makes it; `check` fails an edge whose range does not exist. A node's evidence is optional. Mark the path the title is about with `highlight: true`, and responses or async hops with `dashed: true`. Keep a flow diagram to 12 nodes and at most twice as many edges as nodes (a sequence diagram to 8 lanes and 30 messages); draw the mechanism the title names, not an inventory.
+`kind` is `flow` (boxes laid out along the arrows) or `sequence` (one lane per node, messages numbered in order, at most 8 lanes). Every edge needs a label saying what it carries or does and `evidence` (`path#La-Lb`) pointing at the line that makes the call, write or read, drawn from the node that makes it; `check` fails an edge whose range does not exist, and an edge whose target node is labelled with a declaration (`saveOrder`, `Billing.charge`) that no call in its range reaches. A node's evidence is optional. Mark the path the title is about with `highlight: true`, and responses or async hops with `dashed: true`. Keep a flow diagram to 12 nodes and at most twice as many edges as nodes (a sequence diagram to 8 lanes and 30 messages); draw the mechanism the title names, not an inventory.
 
 ## Done when
 

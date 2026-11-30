@@ -55,6 +55,17 @@ export interface Param { fn: string; i: number }
 export interface Bind { scope: string; file: string; line: number; args: (Record<string, string> | null)[] }
 export const paramTargets = (binds: Calls["binds"], p: Param, member: string) => (binds[p.fn] ?? []).flatMap((b) => b.args[p.i]?.[member] ?? []);
 export const callTargets = (impls: Calls["impls"], s: Site): string[] => (s.via === "call" ? [s.to!] : s.via === "service" ? impls[s.service!]?.[s.member!] ?? [] : []);
+export const scopeChain = (scopes: Calls["scopes"], id: string) => { const out: string[] = []; for (let p = scopes[id]; p; p = scopes[p.parent!]) out.push(p.id); return out; };
+export function findScopes(calls: Calls, q: string) {
+  if (calls.scopes[q]) return [q];
+  const all = Object.values(calls.scopes);
+  let xs = all.filter((s) => s.name === q);
+  if (!xs.length) xs = all.filter((s) => s.name.split(".").pop() === q);
+  if (!xs.length) xs = all.filter((s) => !s.parent && (s.file === q || s.file.endsWith("/" + q)));
+  if (xs.length) return xs.map((s) => s.id);
+  const [service, ...member] = q.split(".");
+  return Object.entries(calls.impls).filter(([id]) => id.split("#")[1] === service).flatMap(([, members]) => members[member.join(".")] ?? []);
+}
 export interface Calls { scopes: Record<string, Scope>; sites: Site[]; impls: Record<string, Record<string, string[]>>; ifaceImpls: Record<string, Record<string, string[]>>; entries: CallEntry[]; binds: Record<string, Bind[]> }
 
 interface ModuleRecord { package: string; files: number; testFiles: number; loc: number; langs: Record<string, number>; inbound: number; outbound: number }

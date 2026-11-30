@@ -2,7 +2,8 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import { loadFacts, exists, likec4, listFiles, readJSON, readJSONL, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
 import { hash16, overBudget } from "./util.ts";
-import { EMBED_RE, VERDICTS, citationGroups, loadDiagrams, loadPages, markdownLines, pageEmbeds, type Claim, type Evidence } from "./content.ts";
+import { EMBED_RE, VERDICTS, citationGroups, loadDiagrams, loadPages, markdownLines, pageEmbeds, type Claim, type Evidence, type ParsedDiagram } from "./content.ts";
+import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
 import { ruleFacts, runRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./query.ts";
 import { exportModel, writeReflexion, type Reflexion } from "./reflexion.ts";
@@ -101,9 +102,12 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   }
 
   const diagrams = yield* loadDiagrams(atlas);
+  const calls: Calls | null = yield* readJSON(atlas.facts("calls.json"), null);
+  const called = calls ? calls.sites.flatMap((s) => callTargets(calls.impls, s)) : [];
   for (const dg of diagrams) {
     const slug = `view/${dg.name}`;
     for (const e of dg.errors) problems.push(`${slug}: ${e}`);
+    if (calls && dg.spec) problems.push(...missedTargets(calls, called, dg.spec).map((m) => `${slug} ${m}`));
     for (const r of dg.refs) {
       const ev = yield* evidenceFor(r.path, r.start, r.end, `${slug} ${r.where}`);
       claims.push({ id: `${slug}#${r.where}`, key: hash16(`${slug}\n${r.where}\n${r.text}`), kind: "view", page: slug, line: 0, claim: r.text, evidence: [ev] });
@@ -159,7 +163,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     for (const v of Object.values<any>(model.views ?? {})) {
       if (!v.sourcePath) continue;
       const over = overBudget(v._type, (v.nodes ?? []).length, (v.edges ?? []).length);
-      if (over) problems.push(`model view ${v.id}: ${over} (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
+      if (over) problems.push(`model view ${v.id}: ${over}, counting the parent boxes LikeC4 draws around included elements (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
       for (const e of v.edges ?? []) {
         if (e.label !== "[...]") continue;
         const titles = [...new Set<string>(e.relations.map((id: string) => model.relations[id].title).filter(Boolean))];
@@ -219,6 +223,19 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   yield* writeJSONL(atlas.build("claims.jsonl"), claims.map((c) => ({ head, ...c })));
   return { head, claims: claims.length, sources: pages.length + walkthroughs.length + diagrams.length, unverified, problems, warnings, reflexionWarnings, model: modelStats, verdicts, rules };
 });
+
+function missedTargets(calls: Calls, called: string[], spec: ParsedDiagram): string[] {
+  const reaches = (id: string, hits: Set<string>) => hits.has(id) || scopeChain(calls.scopes, id).some((p) => hits.has(p));
+  return spec.edges.flatMap((e, i) => {
+    if (!e.ref || e.dashed) return [];
+    const r = e.ref, label = spec.nodes.find((n) => n.id === e.to)?.label ?? "";
+    const hits = new Set(findScopes(calls, label));
+    const inRange = calls.sites.filter((s) => s.file === r.path && s.line >= r.start && s.line <= r.end).flatMap((s) => callTargets(calls.impls, s));
+    if (!hits.size || !inRange.length || !called.some((t) => reaches(t, hits)) || inRange.some((t) => reaches(t, hits))) return [];
+    const names = [...new Set(inRange.map((t) => t.split("#")[1]))].join(", ");
+    return [`edge ${i + 1} ${e.from} -> ${e.to}: ${r.path}#L${r.start}-L${r.end} calls ${names}, not ${label}; point the edge at what these lines call, or cite the line that calls ${label}`];
+  });
+}
 
 const PATH_IN_EVIDENCE = /(?<![\w/.-])((?:[\w.-]+\/)+[\w.-]*\w|[\w-]+\.(?:md|json|toml|ya?ml|tf|lock|txt|cfg|ini|mod))(?::(\d+)(?:-(\d+))?)?/g;
 

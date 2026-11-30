@@ -446,6 +446,33 @@ export function main() {
   assert.deepEqual(JSON.parse(member.out).steps.map((s) => s.flow.scope.split("#")[1]), ["note", "Notes.layer.add"]);
 });
 
+test("atlas flow follows a service whose layer gets its implementation from a factory", () => {
+  const store = (name, layer) => `import { Context, Effect, Layer } from "effect";
+import { sql } from "some-db";
+export class ${name} extends Context.Service<${name}, { readonly put: (text: string) => Effect.Effect<void> }>()("${name}") {
+  static readonly layer = ${layer};
+}
+const make${name} = Effect.fnUntraced(function* (options: { table: string }) {
+  return { put: (text: string) => sql\`INSERT INTO shelves (text) VALUES (\${text})\` };
+});
+export const use${name} = Effect.gen(function* () {
+  yield* (yield* ${name}).put("x");
+});
+`;
+  f.writeRepo("packages/store/src/direct.ts", store("Direct", `Layer.effect(Direct, makeDirect({ table: "shelves" }))`));
+  f.writeRepo("packages/store/src/returned.ts", store("Returned", `Layer.effect(Returned, Effect.gen(function* () {
+    const made = yield* makeReturned({ table: "shelves" });
+    return made;
+  }))`));
+  f.git("add", ".");
+  f.git("commit", "-qm", "factories");
+  assert.equal(f.atlas("analyze").code, 0);
+  for (const name of ["Direct", "Returned"]) {
+    const steps = JSON.parse(f.atlas("flow", `use${name}`, "--json").out).steps.map((s) => s.flow.scope.split("#")[1]);
+    assert.deepEqual(steps, [`use${name}`, `make${name}.put`]);
+  }
+});
+
 test("the component views analyze writes stay within the view budget for a densely coupled container", () => {
   const mods = [0, 1, 2, 3, 4, 5, 6, 7];
   for (const i of mods) for (const file of ["a", "b"]) {

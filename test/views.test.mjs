@@ -31,6 +31,16 @@ test("a diagram edge is checked like a citation", () => {
   assert.match(f.atlas("check", "--no-model").out, /view\/order edge 1 api -> store: packages\/api\/src\/server\.ts#L50-L50 range outside 1-7/);
 });
 
+test("a diagram edge must call the declaration it points at", () => {
+  const edge = (to) => JSON.stringify({ title: "The API stores each order", nodes: [{ id: "api", label: "handleRequest" }, { id: "to", label: to }], edges: [{ from: "api", to: "to", label: "stores", evidence: "packages/api/src/server.ts#L5" }] });
+  f.write("content/views/order.json", edge("db"));
+  assert.match(f.atlas("check", "--no-model").out, /view\/order edge 1 api -> to: packages\/api\/src\/server\.ts#L5-L5 calls saveOrder, not db/);
+  f.write("content/views/order.json", edge("saveOrder"));
+  const ok = f.atlas("check", "--no-model");
+  assert.equal(ok.code, 0, ok.out);
+  fs.rmSync(path.join(f.dir, "content/views/order.json"));
+});
+
 test("a diagram edge without evidence, or to a missing node, fails check", () => {
   f.write("content/views/order.json", diagram([{ from: "api", to: "store", label: "calls" }, { from: "api", to: "db", label: "writes", evidence: "packages/store/src/db.ts#L1" }]));
   const r = f.atlas("check", "--no-model");

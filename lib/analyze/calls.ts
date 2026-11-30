@@ -70,15 +70,33 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     }
   }
 
+  const returns = (fn: ts.Node): ts.Expression[] => {
+    const out: ts.Expression[] = [];
+    const walk = (x: ts.Node) => { if (ts.isReturnStatement(x) && x.expression) out.push(x.expression); else if (!isFn(x)) ts.forEachChild(x, walk); };
+    ts.forEachChild(fn, walk);
+    return out;
+  };
+  const factories = (n: ts.Node): ts.Identifier[] => {
+    const x = unwrap(n);
+    if (ts.isYieldExpression(x)) return x.expression ? factories(x.expression) : [];
+    if (ts.isIdentifier(x)) {
+      const d = aliased(sym(x))?.valueDeclaration;
+      return d && ts.isVariableDeclaration(d) && d.initializer && ts.isYieldExpression(unwrap(d.initializer)) ? factories(d.initializer) : [x];
+    }
+    if (!ts.isCallExpression(x)) return [];
+    const gen = /^Effect\.(gen|fn\w*)$/.test(calleeText(x)) ? x.arguments.find(isFn) : undefined;
+    return gen ? returns(gen).flatMap(factories) : factories(x.expression);
+  };
   const madeBy = new Map<ts.Node, string>();
   for (const [f, sf] of sources) {
     if (isTest(f)) continue;
     const find = (n: ts.Node) => {
-      if (ts.isCallExpression(n) && /^Layer\.(effect|scoped|sync)$/.test(calleeText(n)) && n.arguments[1] && ts.isIdentifier(n.arguments[1])) {
-        const s = aliased(sym(n.arguments[1]));
-        const d = s?.valueDeclaration;
+      if (ts.isCallExpression(n) && /^Layer\.(effect|scoped|sync)$/.test(calleeText(n)) && n.arguments[1]) {
         const svc = serviceOf(n.arguments[0]);
-        if (svc && d && ts.isVariableDeclaration(d) && d.initializer) madeBy.set(unwrap(d.initializer), svc);
+        if (svc) for (const id of factories(n.arguments[1])) {
+          const d = aliased(sym(id))?.valueDeclaration;
+          if (d && ts.isVariableDeclaration(d) && d.initializer) madeBy.set(unwrap(d.initializer), svc);
+        }
       }
       ts.forEachChild(n, find);
     };
