@@ -7,7 +7,7 @@ interface UnitComp {
   key: string; kind: "service" | "entry"; area: string; services: Service[]; providers: Set<string>; decls: Set<string>; tags: Set<string>; entries: EntryUnit[];
   file?: string; id?: string; ref?: string; title?: string;
 }
-interface Relation { from: string; to: string; names: Set<string>; ev: string[]; count: number; tags: string[]; wiring?: boolean }
+interface Relation { from: string; to: string; yields: Set<string>; composes: Set<string>; ev: string[]; count: number }
 
 const CONTEXT_RE = /^(HttpServerRequest|HttpServerResponse|HttpRouter|HttpApp|Scope|Tracer|Clock|Random|Logger|ConfigProvider|FiberRef|References)(\.|$)/;
 const INBOUND_RE = /^HttpServerRequest(\.HttpServerRequest)?$/;
@@ -20,6 +20,14 @@ const KNOWN: [RegExp, string][] = [
   [/^(Socket|SocketServer)\b/, "Network sockets"],
   [/^CommandExecutor\b/, "Child processes"],
 ];
+function relationLabel(rs: Relation[]) {
+  return (["yields", "composes"] as const).flatMap((verb) => {
+    const n: Record<string, number> = {};
+    for (const r of rs) for (const x of r[verb]) n[x] = (n[x] ?? 0) + 1;
+    const names = Object.keys(n).sort((a, b) => n[b] - n[a] || a.localeCompare(b));
+    return names.length ? [`${verb} ${names.slice(0, 2).join(", ")}${names.length > 2 ? ` +${names.length - 2}` : ""}`] : [];
+  }).join("; ");
+}
 const ENTRY_KINDS = ["main", "route", "handler", "http", "worker", "process", "background"];
 
 // LikeC4 rejects a second declaration of an element kind or tag.
@@ -147,8 +155,8 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
     if (!from) { unattributed++; continue; }
     if (to === from) continue;
     const k = `${from.ref}\t${ext ? ext.ref : to!.ref}`;
-    const r = (rel[k] ??= { from: from.ref!, to: ext ? ext.ref : to!.ref!, names: new Set(), ev: [], count: 0, tags: [] });
-    r.names.add(ext ? u.to.slice(9).split(".")[0] : services[u.to].name);
+    const r = (rel[k] ??= { from: from.ref!, to: ext ? ext.ref : to!.ref!, yields: new Set(), composes: new Set(), ev: [], count: 0 });
+    r.yields.add(ext ? u.to.slice(9).split(".")[0] : services[u.to].name);
     r.ev.push(`${u.file}:${u.line}`);
     r.count += u.count;
     if (ext) ext.users.push(`${u.file}:${u.line}`);
@@ -160,9 +168,9 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
         const to = compOfLayer(sub);
         if (!to || to === c) continue;
         const k = `${c.ref}\t${to.ref}`;
-        const r = (rel[k] ??= { from: c.ref!, to: to.ref!, names: new Set(), ev: [], count: 0, tags: ["wiring"], wiring: true });
-        r.names.add(sub.split("#")[1]);
-        if (!r.ev.length) r.ev.push(`${e.file}:${e.line}`);
+        const r = (rel[k] ??= { from: c.ref!, to: to.ref!, yields: new Set(), composes: new Set(), ev: [], count: 0 });
+        r.composes.add(sub.split("#")[1]);
+        r.ev.push(`${e.file}:${e.line}`);
         r.count++;
       }
     }
@@ -180,7 +188,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
     const loc = decls.reduce((a, d) => a + graph.decls[d].end - graph.decls[d].start + 1, 0);
     const named = c.kind === "service" ? [...c.services.map((s) => s.id), ...c.providers] : [...new Set(c.entries.map((e) => e.unit))];
     const helpers = decls.filter((d) => !named.some((n) => declOf(n) === d));
-    const requires = [...new Set(Object.values(rel).filter((r) => r.from === c.ref && !r.wiring).flatMap((r) => [...r.names]))].sort();
+    const requires = [...new Set(Object.values(rel).filter((r) => r.from === c.ref).flatMap((r) => [...r.yields]))].sort();
     let desc: string;
     if (c.kind === "service") {
       const prov = [...c.providers].map((p) => p.split("#")[1]);
@@ -208,20 +216,20 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
   let relations = 0;
   for (const r of Object.values(rel).sort((a, b) => (a.from + a.to).localeCompare(b.from + b.to))) {
     relations++;
-    const names = [...r.names].sort();
-    const label = r.wiring ? `composes ${names.slice(0, 3).join(", ")}${names.length > 3 ? ", …" : ""}` : `yields ${names.slice(0, 4).join(", ")}${names.length > 4 ? ", …" : ""}`;
-    lines.push(`  ${r.from} -> ${r.to} '${q(label)}' {`, "    #generated");
-    for (const t of r.tags) lines.push(`    #${t}`);
-    lines.push("    metadata {", "      source 'static'", `      evidence '${q(`${r.wiring ? "Layer composition" : `yield* (${r.count}x)`} at ${[...new Set(r.ev)].slice(0, 5).join("; ")}`)}'`, "    }", "  }");
+    lines.push(`  ${r.from} -> ${r.to} '${q(relationLabel([r]))}' {`, "    #generated");
+    if (!r.yields.size) lines.push("    #wiring");
+    const how = [r.yields.size && "yield*", r.composes.size && "Layer composition"].filter(Boolean).join(" and ");
+    lines.push("    metadata {", "      source 'static'", `      evidence '${q(`${how} (${r.count}x) at ${[...new Set(r.ev)].slice(0, 5).join("; ")}`)}'`, "    }", "  }");
   }
   const areaOfRef = (ref: string) => ref.replace(/^system\./, "").split(".").slice(0, -1).join(".");
-  const areaRelations = Object.values(rel).filter((r) => r.to.startsWith("system.")).map((r) => ({ from: areaOfRef(r.from), to: areaOfRef(r.to), count: r.count }));
-  const explained = new Set(areaRelations.map((r) => `${r.from} -> ${r.to}`));
+  const byArea: Record<string, Relation[]> = {};
+  for (const r of Object.values(rel)) if (r.to.startsWith("system.")) (byArea[`${areaOfRef(r.from)} -> ${areaOfRef(r.to)}`] ??= []).push(r);
+  const areaRelations = Object.fromEntries(Object.entries(byArea).map(([k, rs]) => [k, { count: rs.reduce((n, r) => n + r.count, 0), label: relationLabel(rs) }]));
   return {
     children,
     lines,
     areaRelations,
-    importEdge: (a: string, b: string) => (explained.has(`${a} -> ${b}`) ? null : ["imports"]),
+    importEdge: (a: string, b: string) => (`${a} -> ${b}` in areaRelations ? null : ["imports"]),
     stats: { services: Object.values(comps).filter((c) => c.kind === "service").length, entries: Object.values(comps).filter((c) => c.kind === "entry").length, externals: Object.values(externals).filter((x) => x.own && x.users.length).length, relations, unattributed },
   };
 }

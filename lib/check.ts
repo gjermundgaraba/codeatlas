@@ -197,8 +197,9 @@ const checkModel = (model: any, tracked: Set<string>, lines: Lines, problems: st
     const over = overBudget(v._type, (v.nodes ?? []).length, (v.edges ?? []).length);
     if (over) problems.push(`model view ${v.id}: ${over} (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
     for (const e of v.edges ?? []) {
-      const merged: any[] = e.relations.map((id: string) => model.relations[id]);
-      if (e.label === "[...]" && merged.some((r) => !r.tags?.includes("generated"))) problems.push(`model view ${v.id}: edge ${e.source} -> ${e.target} merges ${merged.length} relations and reads [...]; title the edge in the view with include ${e.source} -> ${e.target} with { title '…' }`);
+      if (e.label !== "[...]") continue;
+      const titles = [...new Set<string>(e.relations.map((id: string) => model.relations[id].title).filter(Boolean))];
+      problems.push(`model view ${v.id}: edge ${e.source} -> ${e.target} merges ${e.relations.length} relations (${titles.slice(0, 3).map((t) => `'${t}'`).join(", ")}${titles.length > 3 ? ", …" : ""}) and reads [...]; say what they carry in one title in the view: include ${e.source} -> ${e.target} with { title '…' }`);
     }
   }
   return { items: items.length, sources };

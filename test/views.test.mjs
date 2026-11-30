@@ -9,6 +9,7 @@ before(() => {
   f = makeFixture();
   const a = f.atlas("analyze");
   assert.equal(a.code, 0, a.out);
+  f.write("content/model/views.c4", "views {\n  view context {\n    include user, system\n  }\n  view containers {\n    include system, system.*, user\n  }\n}\n");
 });
 after(() => f?.cleanup());
 
