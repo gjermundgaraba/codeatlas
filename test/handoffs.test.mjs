@@ -752,7 +752,7 @@ export const Main = Layer.effectDiscard(Effect.gen(function* () { yield* Api; })
   assert.deepEqual(JSON.parse(notes.out).steps.map((s) => s.boundary?.kind), [undefined], notes.out);
 });
 
-test("a package glob's * crosses / and selects imports, not the Effect services they provide, a package:<spec>#<name> side selects one named import, a rule that examines no edge is invalid while a forbidden side only tests use is not, and an exception's sides are selectors", () => {
+test("rule sides: package globs select imports, not Effect services, a rule must examine an edge but its forbidden side need not be reached, and exception sides are selectors", () => {
   f.writeRepo("packages/api/src/schema.ts", `import { Schema } from "effect/Schema";\nexport const Id = Schema.String;\n`);
   f.writeRepo("packages/api/src/ids.ts", `import { Struct } from "effect/Schema";\nexport const Ids = Struct;\n`);
   f.writeRepo("packages/api/src/status.ts", `import { Effect } from "effect";\nimport { HttpClient } from "@effect/platform/HttpClient";\nexport const status = Effect.gen(function* () {\n  const http = yield* HttpClient;\n  return yield* http.get("https://status");\n});\n`);
@@ -773,7 +773,7 @@ test("a package glob's * crosses / and selects imports, not the Effect services 
   assert.doesNotMatch(named.out, /schema\.ts/, named.out);
   const testsOnly = f.atlas("rules", "--try", "forbid: path:**/*.test.ts -> path:packages/store/**");
   assert.match(testsOnly.out, /error: examines no edge once its ! exclusions, tests: and edges: apply/);
-  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> external:HttpClient; edges: imports").out, /error: external:HttpClient matches nothing in the files or the imports edges/);
+  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> external:HttpClient; edges: imports").out, /INVALID[\s\S]*external:HttpClient matches nothing/);
   assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> path:packages/store/**; except: component:api -> component:store: the API owns orders").out, /HOLDS WITH EXCEPTIONS/);
   assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> path:packages/store/**; except: bogus:api -> component:store: typo").out, /INVALID[\s\S]*"bogus:api" is not a selector/);
 });
