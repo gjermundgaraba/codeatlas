@@ -15,7 +15,7 @@ You maintain this repository for the long term, and its design is up to you. Whe
 
 ## Design
 
-Pick the clean, pragmatic design, and don't avoid one because it churns code: rewrite every caller and delete the old way. Nothing is kept for backwards compatibility, not atlases already built and not anything else; a change that alters what an atlas holds says what to rerun. codeatlas is built on Effect, used where it makes the code better: commands, I/O through Effect's services, typed errors and the site's UI, all the way to the foreign boundaries (the TypeScript compiler API, marked, the likec4 CLI, the DOM). Pure computation stays plain functions; Effect is not a rule for every function.
+Pick the clean, pragmatic design, and don't avoid one because it churns code: rewrite every caller and delete the old way. Nothing is kept for backwards compatibility, not atlases already built and not anything else; a change that alters what an atlas holds says what to rerun. codeatlas is built on Effect, used where it makes the code better: commands, I/O through Effect's services, typed errors and the site's UI, all the way to the foreign boundaries (the TypeScript compiler API, marked, the likec4 CLI, the DOM).
 
 The layers, from the bottom: file, git and parser access; fact extraction, content parsing and queries; the stages, `check` and the site build; the `atlas` CLI and the site's browser code on top.
 

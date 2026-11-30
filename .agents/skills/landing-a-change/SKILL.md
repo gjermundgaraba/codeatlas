@@ -9,7 +9,7 @@ description: "The order a change follows from finished code to a merged pull req
 
 1. Run the verify command AGENTS.md names, then check the change by hand with the project's verification skill, end to end where the skill can run it. Say in your report what you ran and what you could not run. When the project has no verification skill yet, write one with the `create-verification-skill` skill; when the skill no longer matches the app, fix it with `maintain-verification-skill`.
 2. Push the branch.
-3. Start one fresh thread with `create_thread`, with the model, effort and features AGENTS.md's "Review threads" names for the no-comments pass, to run the `no-comments` skill on the pushed branch. Its prompt names the repository and the branch, pre-approves encoding each constraint comment as the cheapest in-scope type, runtime check, test or lint rule, asks it to push what it accepts to that branch, and asks it to reply to you with its report. Wait for its reply and pull its commits before step 4, so the review sees the branch it will merge.
+3. Start one fresh thread with `create_thread`, with the model, effort and features AGENTS.md's "Review threads" names for the no-comments pass, to run the `no-comments` skill on the pushed branch. Its prompt names the repository and the branch, pre-approves encoding each constraint comment as the cheapest in-scope type, runtime check, test or lint rule, asks it to push what it accepts to that branch, and asks it to reply to you with its report. Wait for its reply and pull its commits before step 4, so the review sees the branch that merges.
 4. Start one fresh thread with `create_thread` to review the pushed branch. Its prompt is the text below, word for word, with SCOPE/DIFF replaced by the repository and the branch, followed only by a line that asks it to reply to you with its findings:
 
    > Use the deslop and architecture skills to review SCOPE/DIFF for correctness and worthwhile simplifications in code and architecture. Identify concrete opportunities to improve maintainability, reduce hand-rolled solutions, cut special handling for unlikely corner cases, and remove product or code constraints that are unnecessarily restrictive (including agent behavior better left to prompts or skills). Do not assume all requirements and special cases need to be maintained, especially if removing them opens up opportunities. Do not edit files.
@@ -23,7 +23,7 @@ When a PR was opened without steps 3 to 5, run them now. New comments on a PR do
 
 A PR is fully ready once every CI check on its head commit is green or skipped, every bot and human comment is fixed or answered, and it merges cleanly with the latest main.
 
-- Merge or rebase main into the PR only when it conflicts: each push costs a full CI run. Another change may have landed first; the one that lands second adapts to it.
+- Merge or rebase main into the PR only when it conflicts: each push costs a full CI run.
 - Keep the bot loop short. Handle the bots' comments with the `review-findings` skill in one push, and answer each one you don't act on, on the PR, with a reason. Don't wait for the bots to review again or resolve their comments. When a later bot round names a real bug or a design problem, fix it; answer anything else and merge.
 - Human comments always get fixed or answered.
 
