@@ -7,7 +7,7 @@ import { CITE_RE, ROOT, citation, citedRange, esc, q, type CitedMap } from "./ut
 import { loadFacts, copyFile, exists, listFiles, makeDirectory, readDirectory, readJSON, readJSONL, readText, remove, likec4, loadLines, writeText, type Atlas } from "./io.ts";
 import type { Reflexion } from "./reflexion.ts";
 import type { Change } from "./diff.ts";
-import { READABLE_VIEW_SCALE, linker, type Modules, type WalkthroughSpec } from "./facts.ts";
+import { linker, type Modules, type WalkthroughSpec } from "./facts.ts";
 import { describeRules, type RulesResult } from "./rules.ts";
 import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, auditTally, citationGroups, describeAudits, loadDiagrams, loadEvals, loadWalkthroughs, markdownLines, loadPages, pageEmbeds, type Audit, type Chart, type Claim, type Evidence, type EvidenceRange, type EvalFile, type ParsedDiagram, type WalkthroughNode } from "./content.ts";
 import { invariantsPage } from "./rules-site.ts";
@@ -15,6 +15,7 @@ import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
 import { changePage } from "./diff-site.ts";
 import { siteScript } from "./site-script.ts";
+import { READABLE_VIEW_SCALE } from "./view-scale.ts";
 import { bars, chip, commitChip, figure, island, type CiteChip } from "./html.ts";
 
 const MAX_LINES = 160;
