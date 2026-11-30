@@ -100,7 +100,8 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
       const id = `${f}#${name}`;
       const d = { name, kind, start: lineOf(sf, node.getStart(sf)), end: lineOf(sf, node.getEnd()), exported };
       rec.defs.push(d);
-      decls[id] = { file: f, ...d };
+      const same = decls[id];
+      decls[id] = same ? { ...same, start: Math.min(same.start, d.start), end: Math.max(same.end, d.end), exported: same.exported || exported } : { file: f, ...d };
       declOfNode.set(node, id);
     };
     const addImport = (spec: string, nm: string[], typeOnly: boolean, node: ts.Node) => {
@@ -195,6 +196,15 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
   }
   const text = (n: ts.Node) => n.getText().replace(/\s+/g, "");
   const calleeText = (call: ts.CallExpression) => text(call.expression).replace(/<.*>$/, "");
-  const ctx = { ts, checker, sources, decls, declOfNode, topNode, topOf, symbolTarget, lineOf, rel, fileSet, resolve, sym, aliased, importOf, text, calleeText };
+  const isFn = (n: ts.Node): n is ts.FunctionLikeDeclaration => ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n) || ts.isGetAccessorDeclaration(n) || ts.isConstructorDeclaration(n);
+  const unwrap = (n: any): any => { while (n && (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isAwaitExpression(n) || ts.isSatisfiesExpression(n))) n = n.expression; return n; };
+  const outer = (n: ts.Node) => { let p: any = n.parent; while (p && (ts.isParenthesizedExpression(p) || ts.isSatisfiesExpression(p) || ts.isAsExpression(p))) p = p.parent; return p; };
+  const returnedBy = (obj: ts.Node): ts.FunctionLikeDeclaration | null => {
+    const p = outer(obj);
+    let fn: any = ts.isReturnStatement(p) ? p.parent : ts.isArrowFunction(p) && unwrap(p.body) === obj ? p : null;
+    while (fn && !isFn(fn)) fn = fn.parent;
+    return fn;
+  };
+  const ctx = { ts, checker, sources, decls, declOfNode, topNode, topOf, symbolTarget, lineOf, rel, fileSet, resolve, sym, aliased, importOf, text, calleeText, isFn, unwrap, outer, returnedBy };
   return { ctx, decls, refs: [...refs.values()], parseErrors: jsFiles.filter((f) => files[f].parseError).length, tsconfigs: tsconfigs.length };
 }
