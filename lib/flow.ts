@@ -9,7 +9,7 @@ interface Reader { e: CallEntry; at: string; hops: number }
 interface Stop { kind: string; site: Site; system?: string; note?: string; tables?: { writes: string[]; reads: string[] }; table?: string; readers?: Reader[] }
 interface Via {
   kind: string; site?: Site; entry?: CallEntry; named?: string; service?: string; member?: string; layer?: string;
-  alternatives?: string[]; system?: string; registered?: Site[]; iface?: string; candidates?: number; table?: string; readAt?: string; others?: string[];
+  alternatives?: string[]; system?: string; registered?: Site[]; iface?: string; candidates?: number; table?: string; readAt?: string; others?: string[]; rulesOut?: string[];
 }
 interface TraceNode {
   scope: string; file: string; start: number; end: number; via: Via | undefined; depth: number; kids: TraceNode[]; stops: Stop[]; keys: Site[]; hit: boolean;
@@ -58,6 +58,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   for (const s of sites) {
     for (const t of callTargets(impls, s)) addCaller(t, s);
     if (s.via === "register" || s.via === "define") for (const h of s.handlers!) addCaller(h, s);
+    if (s.via === "next") addCaller(s.to!, s);
     if (s.via === "dynamic") for (const t of dispatchTargets(s)) addCaller(t, s);
   }
   const bound = new Map<string, string[]>();
@@ -83,6 +84,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     return [...found].map(([e, hops]) => ({ e, hops }));
   };
 
+  const named = new Set(sites.filter((s) => s.via === "next").map((s) => s.to!));
   const registrationsByBinding = new Map<string, Site[]>();
   for (const s of sites) if (s.via === "register" && s.bind) (registrationsByBinding.get(s.bind) ?? registrationsByBinding.set(s.bind, []).get(s.bind)!).push(s);
   const start = resolveStart(calls, entryArg);
@@ -90,6 +92,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const viaNamed = (opts.via ?? "").split(",").map((v) => v.trim()).filter(Boolean).map((v) => { const xs = findScopes(calls, v); if (!xs.length) fail(`--via "${v}" matches no declaration`); return { v, xs }; });
   const viaScopes = new Set(viaNamed.flatMap((x) => x.xs));
   const followTargets = (s: Site): string[] => s.via === "call" || s.via === "service" ? callTargets(impls, s)
+    : s.via === "next" ? [s.to!]
     : s.via === "dynamic" ? dispatchTargets(s)
     : s.via === "define" ? s.handlers!
     : s.via === "external" && s.bind ? (registrationsByBinding.get(s.bind) ?? []).flatMap((r) => r.handlers!) : [];
@@ -174,8 +177,14 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
       } else if (s.via === "register") node.stops.push({ kind: "register", system: s.system, site: s, note: `\`${s.text}\` hands ${s.handlers!.map(shortId).join(", ")} to ${s.system}, which calls it later` });
       else if (s.via === "define") {
         const rulesOut = node.via?.site?.rulesOut ?? [];
-        node.stops.push({ kind: "callback", system: s.system, site: s, note: `\`${s.text}\` hands ${s.handlers!.map(shortId).join(", ")} to ${s.system}, which calls ${s.handlers!.length > 1 ? "them" : "it"} later${rulesOut.length ? `; the input handed over at ${node.via!.site!.file}:${node.via!.site!.line} rules out ${rulesOut.map(shortId).join(", ")}, which the definition picks only for other values of it` : ""}${!rulesOut.length && s.handlers!.length > 1 ? "; which one runs depends on the input" : ""}` });
-        for (const h of viaFirst(s.handlers!.filter((h) => !rulesOut.includes(h) || leadsToVia.has(h)))) follow(h, s, { kind: "define", system: s.system! }, rulesOut.length ? undefined : { kind: "callback", test: s.system, line: s.line });
+        const first = s.handlers!.filter((h) => !named.has(h));
+        node.stops.push({ kind: "callback", system: s.system, site: s, note: `\`${s.text}\` hands ${s.handlers!.map(shortId).join(", ")} to ${s.system}, which calls ${first.length > 1 ? `${first.map(shortId).join(", ")}` : `${shortId(first[0] ?? s.handlers![0])} first`}${first.length < s.handlers!.length ? " and the functions each one names next" : ""}${rulesOut.length ? `; the input handed over at ${node.via!.site!.file}:${node.via!.site!.line} rules out ${rulesOut.map(shortId).join(", ")}, which the definition picks only for other values of it` : ""}${!rulesOut.length && first.length > 1 ? "; which one runs depends on the input" : ""}` });
+        for (const h of viaFirst(first.filter((h) => !rulesOut.includes(h) || leadsToVia.has(h)))) follow(h, s, { kind: "define", system: s.system!, rulesOut }, rulesOut.length || first.length < 2 ? undefined : { kind: "callback", test: s.system, line: s.line });
+      } else if (s.via === "next") {
+        const rulesOut = node.via?.rulesOut ?? [];
+        if (rulesOut.includes(s.to!) && !leadsToVia.has(s.to!)) continue;
+        node.stops.push({ kind: "callback", system: s.system, site: s, note: `\`${s.text}\` names ${shortId(s.to!)} as the function to run next; ${s.system} calls it later` });
+        follow(s.to!, rulesOut.length ? { ...s, cond: undefined } : s, { kind: "next", system: s.system!, rulesOut });
       }
     }
     node.kids.sort((a, b) => order.get(a.from!)! - order.get(b.from!)!);
@@ -484,6 +493,7 @@ function describeVia(v: Via | undefined, through: string[] | undefined) {
   if (!v) return "";
   if (v.kind === "entry") return v.entry ? `entry point: ${v.entry!.kind} ${v.entry!.label}` : "start";
   if (v.kind === "service") return `\`${v.site!.text}\` on service ${shortId(v.service!)}, implemented by ${v.layer ? `layer ${shortId(v.layer)}` : "this code"}${v.alternatives ? ` (one of ${v.alternatives.length} implementations)` : ""} (${v.site!.file}:${v.site!.line})${thr}`;
+  if (v.kind === "next") return `run next by ${v.system}, named by \`${v.site!.text}\` (${v.site!.file}:${v.site!.line})${thr}`;
   if (v.kind === "define") return `handed to ${v.system} by \`${v.site!.text}\` (${v.site!.file}:${v.site!.line}), which calls it later${thr}`;
   if (v.kind === "callback") return `called back by ${v.system} from \`${v.site!.text}\` (${v.site!.file}:${v.site!.line}), registered by ${v.registered!.map((r) => `\`${r.text}\` at ${r.file}:${r.line}`).join(", ")}${thr}`;
   if (v.kind === "dynamic") return `\`${v.site!.text}\` through interface ${v.iface}, ${v.candidates === 1 ? "whose only implementation in the repository is this" : `one of ${v.candidates} candidate implementations`} (${v.site!.file}:${v.site!.line})${thr}`;

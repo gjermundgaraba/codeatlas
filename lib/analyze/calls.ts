@@ -157,8 +157,8 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
   const definedMembers = new Map<ts.Node, { key: string; scope: string; fn: ts.Node }[]>();
   const picksOf = (members: { key: string; scope: string; fn: ts.Node }[]) => {
     const scopeOfKey = new Map(members.map((m) => [m.key, m.scope]));
-    const picks: Record<string, Guard[][]> = {};
-    for (const { fn } of members) {
+    const picks: Record<string, Guard[][]> = {}, next: { from: string; fn: ts.Node; at: ts.Node; to: string }[] = [];
+    for (const { fn, scope } of members) {
       if (!isFn(fn)) continue;
       const p = fn.parameters[0]?.name;
       const param = p && ts.isIdentifier(p) ? p.text : null;
@@ -190,13 +190,22 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
         }
         return out;
       };
+      const pick = (lit: ts.Node, at: ts.Node) => {
+        const to = ts.isStringLiteralLike(lit) ? scopeOfKey.get(lit.text) : undefined;
+        if (!to || to === scope) return;
+        (picks[to] ??= []).push(guards(at));
+        next.push({ from: scope, fn, at, to });
+      };
+      const literals = (n: ts.Node, at: ts.Node): void => { pick(n, at); ts.forEachChild(n, (c) => literals(c, at)); };
       const find = (n: ts.Node): void => {
-        if (ts.isStringLiteralLike(n) && scopeOfKey.has(n.text)) (picks[scopeOfKey.get(n.text)!] ??= []).push(guards(n));
+        const d = ts.isIdentifier(n) ? sym(n)?.valueDeclaration : undefined;
+        if (d && ts.isVariableDeclaration(d) && d.initializer && !containsFn(d.initializer) && ctx.fileSet.has(rel(d.getSourceFile().fileName))) literals(d.initializer, n);
+        pick(n, n);
         ts.forEachChild(n, find);
       };
       ts.forEachChild(fn, find);
     }
-    return picks;
+    return { picks, next };
   };
   const libraryTyped = (obj: ts.Node) => {
     const p = outer(obj);
@@ -481,7 +490,15 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
           ((ifaceImpls[contract] ??= {})[FUNCTION_PARAMETER_MEMBER] ??= []).push(scope!);
         const callee = unwrap(n.expression);
         const definition = defined.get(n);
-        if (definition) { add(callee, owner, scopeNode, { via: "define", ...definition }); picksIn.set(owner, picksOf(definedMembers.get(n)!)); }
+        if (definition) {
+          add(callee, owner, scopeNode, { via: "define", ...definition });
+          const { picks, next } = picksOf(definedMembers.get(n)!);
+          picksIn.set(owner, picks);
+          for (const x of next) {
+            const xf = x.at.getSourceFile(), line = lineOf(xf, x.at.getStart(xf));
+            sites.push({ scope: x.from, file: rel(xf.fileName), line, end: line, text: x.at.getText().split("\n")[0].trim().slice(0, 80), via: "next", to: x.to, system: definition.system, cond: condOf(x.at, x.fn) });
+          }
+        }
         const tcall = ts.isIdentifier(callee) ? declTarget(callee) : ts.isPropertyAccessExpression(callee) ? declTarget(callee.name) : null;
         const args: Bind["args"] = [];
         if (tcall) (n.arguments ?? []).forEach((a: any, i: number) => {

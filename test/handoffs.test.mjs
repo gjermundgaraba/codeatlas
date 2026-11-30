@@ -386,9 +386,11 @@ export const Nudge = defineTask({
       default: return { phase: "wait" };
     }
   },
-  phases: { wait: (text: string) => note(text), send: (text: string) => note(text) },
+  phases: { wait: (text: string) => { save(text); return sendLater; }, send: (text: string) => note(text) },
 });
+const sendLater = { checkpoint: { phase: "send" } };
 export const nudgeNow = (tasks: { create: (task: unknown, input: unknown) => void }) => tasks.create(Nudge, { kind: "soon" });
+export const nudgeLater = (tasks: { create: (task: unknown, input: unknown) => void }) => tasks.create(Nudge, { kind: "later" });
 export const remindTool = defineTool({ name: "remind_me", execute: (tasks: { create: (task: unknown) => void }) => remindLater(tasks), render: () => "reminding" });
 
 export const driver = (): Driver => ({ connect: () => note("x") });
@@ -411,6 +413,8 @@ export function main() {
   const nudged = nudge.steps.flatMap((s) => [s, ...(s.branches ?? [])]).map((s) => s.flow.scope.split("#")[1]);
   assert.ok(nudged.includes("Nudge.phases.send") && !nudged.includes("Nudge.phases.wait"), nudged.join("\n"));
   assert.ok(!nudge.flow.choices.some((c) => c.startsWith("Nudge.phases.")), JSON.stringify(nudge.flow.choices));
+  const later2 = JSON.parse(f.atlas("flow", "nudgeLater", "--to", "Notes.add", "--json").out).steps.flatMap((s) => [s, ...(s.branches ?? [])]).map((s) => s.flow.scope.split("#")[1]);
+  assert.deepEqual(later2.filter((s) => s.startsWith("Nudge.")), ["Nudge.initial", "Nudge.phases.wait", "Nudge.phases.send"], later2.join("\n"));
   const r = f.atlas("flow", "ChatApi.send", "--to", "chat.postMessage", "--json");
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]), ["chatActions.send"]);
