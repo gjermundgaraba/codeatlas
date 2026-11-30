@@ -171,9 +171,9 @@ test("atlas flow --to tries each queue reader on its own, whichever order the re
   const file = "packages/api/src/server.ts";
   const scope = (name) => ({ id: `${file}#${name}`, file, name, start: 1, end: 6, kind: "function", fn: true });
   const call = (from, to) => ({ scope: `${file}#${from}`, file, line: 2, end: 2, text: `${to}()`, via: "call", to: `${file}#${to}` });
-  const sql = (from, op) => ({ scope: `${file}#${from}`, file, line: 3, end: 3, text: "db.query()", via: "sql", system: "postgres", op, from: "jobs", writes: op === "insert" ? ["jobs"] : [], reads: op === "insert" ? [] : ["jobs"], ordered: op === "select" });
+  const sql = (from, op) => ({ scope: `${file}#${from}`, file, line: 3, end: 3, text: "db.query()", via: "sql", system: "postgres", op, from: "jobs", writes: op === "select" ? [] : ["jobs"], reads: op === "insert" ? [] : ["jobs"], ordered: op === "select" });
   const entry = (name) => ({ kind: "worker", label: name, file, line: 1, end: 6, unit: `${file}#${name}` });
-  const readers = { deep: [sql("deepWorker", "select"), call("deepWorker", "middle"), call("middle", "shared")], near: [sql("nearWorker", "select"), call("nearWorker", "shared")] };
+  const readers = { deep: [sql("deepWorker", "select"), sql("deepWorker", "update"), call("deepWorker", "middle"), call("middle", "shared")], near: [sql("nearWorker", "select"), sql("nearWorker", "update"), call("nearWorker", "shared")] };
   const facts = (order) => JSON.stringify({
     scopes: Object.fromEntries(["enqueue", "deepWorker", "nearWorker", "middle", "shared", "target"].map((n) => [`${file}#${n}`, scope(n)])),
     sites: [sql("enqueue", "insert"), ...order.flatMap((r) => readers[r]), call("shared", "target")],
@@ -192,7 +192,7 @@ test("atlas flow --to tries each queue reader on its own, whichever order the re
   f.write("facts/calls.json", analyzed);
 });
 
-test("atlas flow follows the handler nearest the flow that a worker factory is given, and every queue after it but no entity table, without steering flags", () => {
+test("atlas flow follows the handler nearest the flow that a worker factory is given, in run order and main path first, and every queue after it but no table its reader only looks up, without steering flags", () => {
   f.writeRepo("packages/jobs/src/jobs.ts", `import { Effect, Layer } from "effect";
 import { sql } from "some-db";
 import { createWorker } from "some-queue";
@@ -205,11 +205,22 @@ export const pollTable = (handle: (row: string) => Effect.Effect<void>) =>
   Layer.effectDiscard(Effect.gen(function* () {
     const waiting = sql\`SELECT body FROM jobs WHERE done = 0\`;
     const rows = yield* sql\`\${waiting} ORDER BY id\`;
-    for (const row of rows) yield* handle(row);
+    for (const row of rows) yield* Effect.andThen(handle(row), sql\`UPDATE jobs SET done = 1 WHERE body = \${row}\`);
   }));
 
+function think(row: string) {
+  return sql\`UPDATE accounts SET last_job = \${row} WHERE id = 1\`;
+}
+
+function reply(body: string) {
+  return sql\`INSERT INTO results (body) VALUES (\${body})\`;
+}
+
 function handleJob(row: string) {
-  return Effect.all([sql\`UPDATE accounts SET last_job = \${row} WHERE id = 1\`, sql\`INSERT INTO results (body) VALUES (\${row})\`]);
+  return Effect.gen(function* () {
+    if (row === "") return yield* reply("empty");
+    yield* reply(yield* think(row));
+  });
 }
 
 export const jobWorker = pollTable(handleJob);
@@ -225,7 +236,7 @@ export function startWorker(connection: string) {
 function drainResults() {
   return Effect.gen(function* () {
     const rows = yield* sql\`SELECT body FROM results ORDER BY id\`;
-    for (const row of rows) yield* notify(row);
+    for (const row of rows) yield* Effect.andThen(notify(row), sql\`DELETE FROM results WHERE body = \${row}\`);
   });
 }
 
@@ -237,7 +248,7 @@ export function resultWorker() {
 }
 
 export const accountWorker = Layer.effectDiscard(Effect.gen(function* () {
-  const account = yield* sql\`SELECT last_job FROM accounts WHERE id = 1\`;
+  const account = yield* sql\`SELECT last_job FROM accounts WHERE id = 1 ORDER BY id\`;
   yield* notify(String(account));
 }));
 `);
@@ -256,10 +267,11 @@ export const idleWorker = pollTable(ignoreJob);
   const r = f.atlas("flow", "submitJob", "--json");
   assert.equal(r.code, 0, r.out);
   const scopes = JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]);
-  assert.deepEqual(scopes.slice(0, 5), ["submitJob", "pollTable", "handleJob", "resultWorker", "drainResults"], scopes.join("\n"));
+  assert.deepEqual(scopes.slice(0, 7), ["submitJob", "pollTable", "handleJob", "think", "reply", "resultWorker", "drainResults"], scopes.join("\n"));
+  assert.equal(JSON.parse(r.out).steps.find((s) => s.flow.scope.endsWith("#reply")).flow.when, undefined, r.out);
   assert.ok(!scopes.includes("accountWorker"), scopes.join("\n"));
   const via = f.atlas("flow", "submitJob", "--via", "notify", "--json");
-  assert.deepEqual(JSON.parse(via.out).steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 6), [...scopes.slice(0, 5), "notify"], via.out);
+  assert.deepEqual(JSON.parse(via.out).steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 8), [...scopes.slice(0, 7), "notify"], via.out);
   const off = f.atlas("flow", "submitJob", "--via", "accountWorker", "--json");
   assert.equal(off.code, 1, off.out);
   assert.match(off.out, /--via "accountWorker": no traced path from submitJob reaches it/);
@@ -267,12 +279,13 @@ export const idleWorker = pollTable(ignoreJob);
   assert.deepEqual(JSON.parse(callback.out).steps.map((s) => s.flow.scope.split("#")[1]), ["startWorker", "notify"]);
 });
 
-test("handlers a library serves for a contract are entries, and atlas flow --to reaches a library call made in a callback or through an inline yield*, and analyze survives an object literal passed to an in-repo value", () => {
+test("handlers a library serves for a contract are entries, functions a kept library definition holds are callbacks the library runs later, and atlas flow --to reaches a library call made in a callback or through an inline yield*, and analyze survives an object literal passed to an in-repo value", () => {
   f.writeRepo("packages/chat/src/chat.ts", `import { Context, Data, Effect, Layer } from "effect";
 import * as Action from "some-actions";
 import { WebClient } from "some-chat";
 import { modifyFields } from "some-store";
 import { makeLogger, withLogger } from "some-log";
+import { defineTask } from "some-tasks";
 
 export class Chat extends Context.Service<Chat, {
   readonly call: <A>(run: (web: WebClient) => Promise<A>) => Effect.Effect<A>;
@@ -306,6 +319,9 @@ export const route = (command: unknown) => Command.match(command, { Send: () => 
 const select = (model: { id: string }) => model;
 export const next = (model: { id: string }) => modifyFields(select(model), { id: () => "next" });
 
+export const Reminder = defineTask({ phases: { remind: (text: string) => note(text) } });
+export const remindLater = (tasks: { create: (task: unknown) => void }) => tasks.create(Reminder);
+
 const logger = makeLogger();
 export function main() {
   return withLogger(logger, () => "started");
@@ -323,6 +339,10 @@ export function main() {
   const inline = f.atlas("flow", "note", "--to", "chat.postMessage", "--json");
   assert.equal(inline.code, 0, inline.out);
   assert.deepEqual(JSON.parse(inline.out).steps.map((s) => s.flow.scope.split("#")[1]), ["note", "Notes.layer.add"]);
+  const later = f.atlas("flow", "remindLater", "--json");
+  assert.equal(later.code, 0, later.out);
+  const steps = JSON.parse(later.out).steps;
+  assert.deepEqual(steps.map((s) => [s.flow.scope.split("#")[1], s.boundary?.kind]).slice(0, 3), [["remindLater", undefined], ["Reminder", "callback"], ["Reminder.phases.remind", undefined]], later.out);
   const member = f.atlas("flow", "note", "--to", "Notes.add", "--json");
   assert.equal(member.code, 0, member.out);
   assert.deepEqual(JSON.parse(member.out).steps.map((s) => s.flow.scope.split("#")[1]), ["note", "Notes.layer.add"]);
