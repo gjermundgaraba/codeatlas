@@ -22,9 +22,9 @@ summary: <one line for the home page card>
 ```
 
 1. One paragraph: what the system is, in plain words.
-2. `## Bird's-eye view`: how a request or event moves through the system, in 2–4 paragraphs, with the containers view and the walkthrough of the main flow embedded.
+2. `## Bird's-eye view`: how a request or event moves through the system, in 2–4 paragraphs, with the containers view embedded.
 3. `## Codemap`: one bullet per top-level area, bold path first, saying what it owns and naming its key symbols. Link the area's wiki page with `[[wiki/<slug>]]` when one exists.
-4. `## Flows`: one short subsection per planned flow, each embedding its walkthrough and saying in two or three sentences what to watch for in it.
+4. `## Flows`: one short subsection per planned flow, in the plan's order, each embedding its walkthrough and saying in two or three sentences what to watch for in it.
 5. `## Cross-cutting concerns`: invariants, error handling, persistence, testing, deployment: the rules a change must respect.
 6. `## Glossary`: the domain words a newcomer will meet, one line each.
 7. `## Check yourself`: 4–6 questions with answers in a collapsed `<details>` block.
@@ -53,4 +53,4 @@ Draw your own diagram only for a mechanism no walkthrough or model view shows, s
 
 ## Done when
 
-`node <codeatlas>/bin/atlas.ts check --no-model` from {{ATLAS}} prints no problem in `guide.md` or your diagrams except `walkthrough:` embeds whose writers have not finished, and the guide embeds at least 3 diagrams. The orchestrator builds the site and looks at it once every writer is done. Your final message lists the reader questions from the plan that the guide answers and those it leaves to the walkthroughs or the model views.
+`node <codeatlas>/bin/atlas.ts check --no-model` from {{ATLAS}} prints no problem in `guide.md` or your diagrams except `walkthrough:` embeds whose writers have not finished. The orchestrator builds the site and looks at it once every writer is done. Your final message lists the reader questions from the plan that the guide answers and those it leaves to the walkthroughs or the model views.

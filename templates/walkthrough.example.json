@@ -1,5 +1,6 @@
 {
  "label": "Checkout to paid order",
+ "order": 1,
  "title": "A checkout becomes an order row first, and only a webhook from the payment provider marks it paid",
  "sub": "How a POST /checkout turns into a pending order, a payment intent, and later a paid order. (An invented example showing the format; its paths are not real.)",
  "background": [

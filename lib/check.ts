@@ -77,7 +77,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const pictures = pageEmbeds(page.body).filter((e) => ["view", "model", "walkthrough"].includes(e.kind)).length;
       if (pictures < 3) problems.push(`guide: ${pictures} diagrams; embed at least 3 (view:, model: or walkthrough:)`);
     }
-    if (page.meta.requireCitations !== false && page.kind !== "note" && n === 0) problems.push(`${page.slug}: no citations (set requireCitations: false in frontmatter for prose-only pages)`);
+    if (page.kind !== "note" && n === 0) problems.push(`${page.slug}: no citations (a prose-only page is kind: note)`);
   }
   if (pages.some((p) => pageEmbeds(p.body).some((e) => e.kind === "query"))) problems.push(...checkQueryEmbeds(yield* facts, pages));
 
@@ -153,7 +153,6 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const source = meta.source ?? "?";
       sources[source] = (sources[source] ?? 0) + 1;
       if (!["config", "static", "runtime", "docs", "inferred"].includes(source)) problems.push(`model ${kind} ${label}: source '${source}' is not config|static|runtime|docs|inferred`);
-      if (source === "inferred" && !(item.tags ?? []).includes("inferred") && item.kind !== "inferred") problems.push(`model ${kind} ${label}: source inferred but not tagged #inferred`);
       const evs: Evidence[] = [];
       for (const m of String(evidence).matchAll(PATH_IN_EVIDENCE)) {
         const p = m[1].replace(/\.$/, "");

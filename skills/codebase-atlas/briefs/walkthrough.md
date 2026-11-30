@@ -23,7 +23,7 @@ Without `facts/calls.json` (other languages), or where the skeleton cannot reach
 
 Copy the shape of `<codeatlas>/templates/walkthrough.example.json`. Fields:
 
-- `label`, `title` (the one-sentence insight of the flow, not its name), `sub` (what it covers).
+- `label`, `title` (the one-sentence insight of the flow, not its name), `sub` (what it covers), and `order`, the flow's position in the plan (1 for the first), which orders the flows on the home page and in the navigation.
 - Each main step's `from` and `to`, the parts of the system its arrow joins. `from` is who hands control to the step: the part that calls it, the table a worker picks rows from, or the library that calls it back. `to` is where the step hands work out of the code, first in run order: a table its SQL writes, a store or external system it calls, or a library it gives a definition or handler to, other than its `from`; else the part that runs it. SQL reads and transaction wrappers are not hand-offs. A part is an entry point or worker, the service a call goes through, or a definition a library runs. `atlas flow` fills both from the trace and leaves out `from` on the first step and on each `--then` step, where you name who acts from outside the code, such as `Browser`, `Slack`, a person or a scheduler. Rename parts into short names a reader knows (`chatMessageWorker` to `Chat worker`, `@earendil-works/pi-durable` to `Pi`, `SqlClient.SqlClient` to `Database`), one name per part, because each name is a lane across the page. Keep to about 8 lanes so the diagram fits the page without scrolling: merge parts a reader need not tell apart, and give an outside system one lane however the flow reaches it, so a Slack event in and a Slack API call out share a `Slack` lane.
 - `background`: 2–5 `[term, explanation]` pairs the reader needs before step 1.
 - `intuition`: 1–2 paragraphs with an everyday analogy and the one or two mechanisms that make the flow safe or correct.
@@ -36,4 +36,4 @@ Write `text` from the code you printed, not from doc comments. Inline code goes 
 
 ## Done when
 
-`node <codeatlas>/bin/atlas.ts check --no-model` from {{ATLAS}} prints no problem for your walkthrough: every range exists, every `expect` string is in its lines, every step has a label and text, and every boundary has a note. Your final message gives the flow's insight in one sentence and lists any hop you could not trace.
+`node <codeatlas>/bin/atlas.ts check --no-model` from {{ATLAS}} prints no problem for your walkthrough. Your final message gives the flow's insight in one sentence and lists any hop you could not trace.

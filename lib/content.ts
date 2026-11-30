@@ -13,7 +13,8 @@ export interface Claim {
   audit?: { verdict: string; note?: string; by: string; fixed?: boolean };
 }
 
-const GROUP_OF_KIND: Record<string, string> = { overview: "Start", guide: "Guide", wiki: "Wiki", flow: "Flows", decision: "Decisions", eval: "Evaluation", agents: "For agents", note: "Notes" };
+export const NAV_GROUPS = ["Start", "Changes", "Guide", "Flows", "Architecture", "Wiki", "For agents", "Evaluation", "Notes"];
+const GROUP_OF_KIND = { guide: "Guide", wiki: "Wiki", note: "Notes" };
 
 type PageMeta = Record<string, any>;
 export type Page = ReturnType<typeof parsePage>;
@@ -44,7 +45,7 @@ export function parsePage(rel: string, raw: string) {
     bodyOffset = fm[0].split("\n").length - 1;
   }
   const h1 = body.match(/^#\s+(.+)$/m)?.[1];
-  const kind: string = Object.hasOwn(GROUP_OF_KIND, meta.kind) ? meta.kind : slug.startsWith("wiki/") ? "wiki" : "guide";
+  const kind: keyof typeof GROUP_OF_KIND = Object.hasOwn(GROUP_OF_KIND, meta.kind) ? meta.kind : slug.startsWith("wiki/") ? "wiki" : "guide";
   return { slug, meta, body, bodyOffset, kind, title: meta.title ?? h1 ?? slug, group: meta.group ?? GROUP_OF_KIND[kind], order: meta.order ?? 100 };
 }
 

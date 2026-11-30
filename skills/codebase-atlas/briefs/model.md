@@ -20,7 +20,7 @@ metadata {
 - Write an apostrophe inside a single-quoted string as `\'`, and a deployment view as `deployment view <id> { … }`, not `view`.
 - `source` is one of `config` (Dockerfile, deploy file, CI, proxy config), `static` (an import, a call site, a grep result), `runtime` (a test or a run you performed), `docs` (README, AGENTS.md) or `inferred`.
 - `evidence` names repo-relative paths, with `:line` or `:a-b` where a line proves it. `atlas check` verifies that every path exists and every line is inside its file.
-- An edge you cannot point at is `source 'inferred'`, carries the tag `#inferred` (or uses the `inferred` relationship kind if the specification defines it), and its evidence says what would confirm it.
+- An edge you cannot point at is `source 'inferred'`, drawn with the `inferred` relationship kind so views show it dotted, and its evidence says what would confirm it.
 
 ## Draw edges where the call is
 

@@ -12,7 +12,7 @@ It combines six experiments run on one real TypeScript monorepo; `skills/codebas
 - **The CLI checks architecture rules** (`atlas rules`, and on every `atlas check`): invariants such as "domain code never touches the database" or "the web app never imports server code", which an agent proposes from the repository's guidance and the dependency graph confirms. Each has a reason with a citation, known exceptions are listed with theirs, and any other violation fails the check. The site's Invariants page shows each rule with its evidence.
 - **The CLI answers structural questions** (`atlas query path|who-provides|uses|blast|why|cycles|entries|map|matrix`), for agents (`--json`) and people. The site asks the same questions in the browser with the same code (`lib/query-core.ts`): an Explore page, a dependency matrix ordered by layers (upward dependencies and cycles stand out), and `query:` embeds that pin one answer in a page.
 - **The CLI checks the model against the code** (`atlas reflexion`): a reflexion model that sorts every arrow between components and containers into convergence, divergence or absence, with the `file:line` evidence behind it, shown on the site's "Declared vs actual" page and as `atlas check` warnings.
-- **The CLI derives flow skeletons** (`atlas flow <entry> [--to <thing>]`): call sites from the TypeScript compiler (Effect services resolved to their layers) or Python's ast become a walkthrough with checked code ranges that crosses queue tables, passed-in handlers, RPC contracts, and library callbacks and definitions on its own and marks each crossing; an agent writes only the text.
+- **The CLI derives flow skeletons** (`atlas flow <entry> [--to <thing>]`): call sites from TypeScript/JavaScript and Python become a walkthrough with checked code ranges; an agent writes only the text.
 - **The CLI describes code changes** (`atlas diff <base>..<head>`), with no agent and no analysis run first: it analyses both commits in temporary clones and draws the architecture delta (the components the change touches, their neighbors, and the dependencies it adds or removes, each arrow opening its import line), the blast radius up to entry points, and the risks: new cycles, newly broken rules, new dependencies the model does not declare, files changed without their usual co-change partners, and atlas claims whose lines it edits. Files come in review order, the components others depend on first, with their hunks. It writes `build/changes/<id>.html` as one self-contained file, and `atlas build` adds the page to the site. An agent can then narrate it with `atlas brief change`: the intent, chapters in reading order and review callouts in `content/changes/<id>.json`, each sentence cited at the change's head commit and checked by `atlas check`.
 - **The CLI tracks drift** (`atlas refresh`): which claims still hold, only moved, or went stale after new commits.
 
@@ -29,7 +29,7 @@ node ../codeatlas/bin/atlas.ts status
 Then give an agent this prompt from the atlas directory:
 
 ```text copy Copy Agent Prompt
-Build the codebase atlas in this directory with the codebase-atlas skill in <path to codeatlas>/skills/codebase-atlas. Run every stage, use subagents with the stage briefs, and finish with a passing `atlas build`.
+Build the codebase atlas in this directory with the codebase-atlas skill in <path to codeatlas>/skills/codebase-atlas. Run the pipeline, use subagents with the stage briefs, and finish with a passing `atlas build`.
 ```
 
 Serve the result with any static server, such as `python3 -m http.server -d build/site 8080`.
@@ -51,11 +51,10 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 
 ## Content conventions
 
-- Pages: `content/pages/<slug>.md`, with optional frontmatter `kind` (overview, guide, wiki, flow, decision, eval, agents, note), `title`, `navTitle`, `group`, `order`, `featured`, `summary`, `requireCitations`. Subfolders become slug prefixes.
-- Diagrams: `content/views/<name>.json`, a `flow` or `sequence` diagram whose every edge cites the line behind it (`lib/content.ts` `parseDiagram` has the format); the site draws it inline and `atlas check` verifies every edge. LikeC4 views also render inline. `atlas check` fails a diagram or model view over 12 nodes or with more edges than twice its nodes (sequence diagrams: 8 lanes and 30 messages), and `atlas analyze` generates component views small enough to read at page width; a hub may appear in several of them.
-- Embeds, each on its own line: `![cap](view:name)` (a checked diagram, or `content/views/name.html` in an iframe), `![cap](walkthrough:id)` (a walkthrough drawn as a sequence diagram, one lane per part of the system its steps name), `![cap](model:viewId)` (drawn inline), `![cap](chart:hotspots|coupling|clusters|modules)`, `![cap](eval:name)`, `![cap](agentfile:path)`, `![cap](query:who-provides?thing=Outbox)` (one `atlas query` answer, checked by `atlas check`).
+- Pages: `content/pages/<slug>.md`, with optional frontmatter `kind` (guide, wiki, or note for a page without citations), `title`, `navTitle`, `group`, `order`, `featured`, `summary`. Subfolders become slug prefixes.
+- Diagrams and embeds: `atlas brief guide` has the checked diagram format (`content/views/<name>.json`), its size budget and the embeds; `atlas brief model` has the budget for LikeC4 views.
 - Links: `[[slug]]`. History: `commit:<sha>`. Unchecked claims: `UNVERIFIED:`.
-- Rules: `content/rules.md`, one `## <id>` section per rule with a statement, a `Reason:` with a citation, and a ```` ```rule ```` block (`forbid: A -> B`, `only: A -> B`, `independent: A, B`, `acyclic: scope`, plus `edges:`, `level:`, `tests:` and `except:` lines). `atlas brief rules` documents the selectors.
+- Rules: `content/rules.md`; `atlas brief rules` has the format.
 
 ## Limits
 

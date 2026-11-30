@@ -9,7 +9,7 @@ import type { Reflexion } from "./reflexion.ts";
 import type { Change } from "./diff.ts";
 import { linker, type Modules, type WalkthroughSpec } from "./facts.ts";
 import type { RulesResult } from "./rules.ts";
-import { CHARTS, EMBED_RE, VERDICTS, citationGroups, loadDiagrams, markdownLines, loadPages, pageEmbeds, type Chart, type Claim, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
+import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, citationGroups, loadDiagrams, markdownLines, loadPages, pageEmbeds, type Chart, type Claim, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
 import { invariantsPage } from "./rules-site.ts";
 import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
@@ -116,8 +116,7 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, refresh, 
   if (agentFiles.length) add("For agents", "agent-files.html", "Agent context files", 50);
   if (Object.keys(evals).length) add("Evaluation", "evals.html", "Evaluations", 50);
   add("Evaluation", "claims.html", "All claims and verdicts", 90);
-  const GROUPS = ["Start", "Changes", "Guide", "Flows", "Architecture", "Wiki", "Decisions", "For agents", "Evaluation", "Notes"];
-  const rankOf = (g: string) => { const i = GROUPS.indexOf(g.split(":")[0].trim()); return (i < 0 ? GROUPS.length : i) + (g.includes(":") ? 0.5 : 0); };
+  const rankOf = (g: string) => { const i = NAV_GROUPS.indexOf(g.split(":")[0].trim()); return (i < 0 ? NAV_GROUPS.length : i) + (g.includes(":") ? 0.5 : 0); };
   const groups = [...new Set(nav.map((n) => n.group))].sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
 
   const upOf = (rel: string) => "../".repeat(rel.split("/").length - 1);

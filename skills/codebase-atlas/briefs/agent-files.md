@@ -22,6 +22,6 @@ When the target already has an `AGENTS.md`, `CLAUDE.md` or similar, your draft i
 
 ## Also write
 
-`{{ATLAS}}/content/pages/agents.md`, with frontmatter `kind: agents`, `requireCitations: false`, `navTitle: Agent files`, explaining each draft file, what moved where and why, every new fact you added and how you checked it, and embedding each draft with `![AGENTS.md](agentfile:AGENTS.md)` (the path is relative to `content/agent-files/`).
+`{{ATLAS}}/content/pages/agents.md`, with frontmatter `group: For agents`, `navTitle: Agent files`, explaining each draft file, what moved where and why, every new fact you added and how you checked it, each fact cited `⟦path#La-Lb⟧` at the code or file that shows it, and embedding each draft with `![AGENTS.md](agentfile:AGENTS.md)` (the path is relative to `content/agent-files/`).
 
 Your final message lists the files with their sizes before and after, and every command you ran with its result.

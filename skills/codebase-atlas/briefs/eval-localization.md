@@ -13,4 +13,4 @@ Running agents costs money and time. Write the plan first, and run it only if th
 
 ## Output
 
-Write `{{ATLAS}}/content/evals/localization.json` (`{title, columns, rows, notes}`) and a page `{{ATLAS}}/content/pages/eval-wiki.md` with frontmatter `kind: eval`, `requireCitations: false`, that states the bottom line first, embeds the table with `![Localization](eval:localization)`, and lists per request what each arm found and missed. Your final message gives the bottom line and the caveats.
+Write `{{ATLAS}}/content/evals/localization.json` (`{title, columns, rows, notes}`) and a page `{{ATLAS}}/content/pages/eval-wiki.md` with frontmatter `group: Evaluation`, that states the bottom line first, embeds the table with `![Localization](eval:localization)`, and lists per request what each arm found and missed, citing the request's commit as `commit:<sha>`. Your final message gives the bottom line and the caveats.
