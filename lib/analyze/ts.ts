@@ -1,5 +1,4 @@
 // This adapter uses the TypeScript 6 compiler's JavaScript API, which the TypeScript 7 native compiler does not provide.
-import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import type { Decl, Files, Ref } from "../facts.ts";
@@ -14,7 +13,7 @@ const KIND: Partial<Record<ts.SyntaxKind, string>> = {
 };
 
 
-export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { target: string; files: Files; jsFiles: string[]; tracked: string[]; manifests: string[] }) {
+export function analyzeTs({ target, files, jsFiles, tracked, packageDirs }: { target: string; files: Files; jsFiles: string[]; tracked: string[]; packageDirs: ReadonlyMap<string, string> }) {
   const abs = (f: string) => path.join(target, f);
   const rel = (p: string) => path.relative(target, p).split(path.sep).join("/");
   const fileSet = new Set(Object.keys(files));
@@ -38,17 +37,22 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
     for (const e of [...EXTS, ...EXTS.map((x) => "/index" + x)]) if (fileSet.has(b + e)) return b + e;
     return null;
   };
-  const packageDirs = new Map<string, string>();
-  for (const m of manifests.filter((m) => m.endsWith("package.json"))) {
-    try { const { name } = JSON.parse(fs.readFileSync(abs(m), "utf8")); if (name) packageDirs.set(name, path.posix.dirname(m)); } catch {}
-  }
   const packageOf = (spec: string) => spec.match(/^(@[^/]+\/)?[^/]+/)?.[0] ?? "";
   const rootLinks = [...packageDirs.keys()].map((name) => abs(path.posix.join("node_modules", name)));
+  const inPackage = (p: string): [string, string] | null => {
+    const inModules = p.match(/\/node_modules\/(?!.*\/node_modules\/)(.*)$/)?.[1];
+    if (inModules !== undefined) { const name = packageOf(inModules), dir = packageDirs.get(name); return dir === undefined ? null : [dir, inModules.slice(name.length)]; }
+    const f = rel(p);
+    for (const dir of packageDirs.values()) {
+      const inPkg = dir === "." ? "/" + f : f.slice(dir.length);
+      if ((dir === "." || f.startsWith(dir + "/")) && /^\/dist(\/|$)/.test(inPkg)) return [dir, inPkg];
+    }
+    return null;
+  };
   const linked = (p: string) => {
-    const inModules = p.match(/\/node_modules\/(?!.*\/node_modules\/)(.*)$/)?.[1] ?? "";
-    const name = packageOf(inModules), dir = packageDirs.get(name);
-    if (dir === undefined) return p;
-    const inPkg = inModules.slice(name.length);
+    const at = inPackage(p);
+    if (!at) return p;
+    const [dir, inPkg] = at;
     const sources = (/^\/dist(\/|$)/.test(inPkg) ? ["/src", ""].map((s) => inPkg.replace(/^\/dist/, s)) : [inPkg]).map((s) => path.posix.join(dir, s));
     for (const f of sources) {
       const stem = f.match(/^(.*?)(\.d)?\.[mc]?[jt]sx?$/)?.[1];
@@ -69,7 +73,8 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
     if (cache.has(k)) return cache.get(k)!;
     let r: string | null = null;
     const res = ts.resolveModuleName(spec, abs(from), optsFor(from), workspaceHost).resolvedModule;
-    if (res && fileSet.has(rel(res.resolvedFileName))) r = rel(res.resolvedFileName);
+    const found = res && rel(linked(res.resolvedFileName));
+    if (found && fileSet.has(found)) r = found;
     if (!r) r = spec.startsWith(".") ? tryBase(path.posix.join(path.posix.dirname(from), spec)) ?? "UNRESOLVED" : packageDirs.has(packageOf(spec)) ? "UNRESOLVED" : null;
     cache.set(k, r);
     return r;
@@ -100,7 +105,8 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
       const id = `${f}#${name}`;
       const d = { name, kind, start: lineOf(sf, node.getStart(sf)), end: lineOf(sf, node.getEnd()), exported };
       rec.defs.push(d);
-      decls[id] = { file: f, ...d };
+      const same = decls[id];
+      decls[id] = same ? { ...same, start: Math.min(same.start, d.start), end: Math.max(same.end, d.end), exported: same.exported || exported } : { file: f, ...d };
       declOfNode.set(node, id);
     };
     const addImport = (spec: string, nm: string[], typeOnly: boolean, node: ts.Node) => {
@@ -195,6 +201,15 @@ export function analyzeTs({ target, files, jsFiles, tracked, manifests }: { targ
   }
   const text = (n: ts.Node) => n.getText().replace(/\s+/g, "");
   const calleeText = (call: ts.CallExpression) => text(call.expression).replace(/<.*>$/, "");
-  const ctx = { ts, checker, sources, decls, declOfNode, topNode, topOf, symbolTarget, lineOf, rel, fileSet, resolve, sym, aliased, importOf, text, calleeText };
+  const isFn = (n: ts.Node): n is ts.FunctionLikeDeclaration => ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n) || ts.isGetAccessorDeclaration(n) || ts.isConstructorDeclaration(n);
+  const unwrap = (n: any): any => { while (n && (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isAwaitExpression(n) || ts.isSatisfiesExpression(n))) n = n.expression; return n; };
+  const outer = (n: ts.Node) => { let p: any = n.parent; while (p && (ts.isParenthesizedExpression(p) || ts.isSatisfiesExpression(p) || ts.isAsExpression(p))) p = p.parent; return p; };
+  const returnedBy = (obj: ts.Node): ts.FunctionLikeDeclaration | null => {
+    const p = outer(obj);
+    let fn: any = ts.isReturnStatement(p) ? p.parent : ts.isArrowFunction(p) && unwrap(p.body) === obj ? p : null;
+    while (fn && !isFn(fn)) fn = fn.parent;
+    return fn;
+  };
+  const ctx = { ts, checker, sources, decls, declOfNode, topNode, topOf, symbolTarget, lineOf, rel, fileSet, resolve, sym, aliased, importOf, text, calleeText, isFn, unwrap, outer, returnedBy };
   return { ctx, decls, refs: [...refs.values()], parseErrors: jsFiles.filter((f) => files[f].parseError).length, tsconfigs: tsconfigs.length };
 }

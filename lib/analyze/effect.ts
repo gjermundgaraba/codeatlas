@@ -1,15 +1,15 @@
 import type ts from "typescript";
-import type { Entry, Use } from "../facts.ts";
+import type { CallEntry, Use } from "../facts.ts";
+import type { Framework, ServiceRef } from "./calls.ts";
 import type { TsContext } from "./ts.ts";
 
 interface LayerBuild { id: string; name: string; file: string; start: number; end: number; provides: Set<string>; requires: Set<string>; composes: Set<string>; kinds: Set<string> }
 interface ServiceBuild { id: string; name: string; key: string | undefined; file: string; start: number; end: number; style: string }
 
+export const EFFECT_IMPORT = /^(effect($|\/)|@effect\/)/;
 const SERVICE_RE = /^(Context|ServiceMap|Effect)\.(Service|Tag|GenericTag|Key|Reference)\b/;
 const PROVIDE = new Set(["effect", "scoped", "succeed", "sync", "effectDiscard", "scopedDiscard"]);
 const ROUTE_RE = /^(HttpRouter|HttpApiEndpoint|Router)\.(add|get|post|put|patch|del|delete|all|route|head|options)$/;
-
-export type ServiceRef = { kind: "service"; id: string } | { kind: "external"; name: string; module: string };
 
 export function serviceLookup(ctx: TsContext, services: ReadonlySet<string>) {
   const { ts, declOfNode, topNode, symbolTarget, sym, importOf, text } = ctx;
@@ -30,9 +30,9 @@ export function serviceLookup(ctx: TsContext, services: ReadonlySet<string>) {
   };
 }
 
-export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTest: (f: string) => boolean | undefined; entryCalls?: readonly { call: string; kind?: string }[] }) {
-  const { ts, sources, decls, declOfNode, topNode, topOf, symbolTarget, lineOf, sym, text, calleeText } = ctx;
-  const services: Record<string, ServiceBuild> = {}, layers: Record<string, LayerBuild> = {}, externals: Record<string, { name: string; module: string; requiredBy: Set<string> }> = {}, entries: Entry[] = [], uses = new Map<string, Use>();
+export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) => boolean | undefined }) {
+  const { ts, sources, decls, declOfNode, topNode, topOf, symbolTarget, lineOf, sym, aliased, text, calleeText, isFn, unwrap, outer, returnedBy } = ctx;
+  const services: Record<string, ServiceBuild> = {}, layers: Record<string, LayerBuild> = {}, externals: Record<string, { name: string; module: string; requiredBy: Set<string> }> = {}, entries: CallEntry[] = [], uses = new Map<string, Use>();
 
   const effectServiceClasses = new Set<ts.Node>();
   for (const [f, sf] of sources) {
@@ -87,6 +87,25 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
     return layers[id];
   };
 
+  const serviceIn = (expr: ts.Expression) => { const r = lookup(unwrap(expr)); return r?.kind === "service" ? r.id : null; };
+  const makers = new Map<ts.Node, string>();
+  const returns = (fn: ts.Node): ts.Expression[] => {
+    const out: ts.Expression[] = [];
+    const walk = (x: ts.Node) => { if (ts.isReturnStatement(x) && x.expression) out.push(x.expression); else if (!isFn(x)) ts.forEachChild(x, walk); };
+    ts.forEachChild(fn, walk);
+    return out;
+  };
+  const madeFrom = (n: ts.Node): ts.Identifier[] => {
+    const x = unwrap(n);
+    if (ts.isYieldExpression(x)) return x.expression ? madeFrom(x.expression) : [];
+    if (ts.isIdentifier(x)) {
+      const d = aliased(sym(x))?.valueDeclaration;
+      return d && ts.isVariableDeclaration(d) && d.initializer && ts.isYieldExpression(unwrap(d.initializer)) ? madeFrom(d.initializer) : [x];
+    }
+    if (!ts.isCallExpression(x)) return [];
+    const gen = /^Effect\.(gen|fn\w*)$/.test(calleeText(x)) ? x.arguments.find(isFn) : undefined;
+    return gen ? returns(gen).flatMap(madeFrom) : madeFrom(x.expression);
+  };
   const inlineProvidersByService: Record<string, Set<string>> = {};
   const compositeCallByOwner = new Map<string, ts.CallExpression>();
   for (const [f, sf] of sources) {
@@ -108,19 +127,23 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
         if (m && PROVIDE.has(m[1])) {
           const L = layer(ownerOf(n), n);
           L.kinds.add(m[1]);
-          if (/Discard$/.test(m[1])) entries.push({ kind: "process", label: `${L.name} (Layer.${m[1]})`, file: f, line: lineOf(sf, n.getStart(sf)), unit: L.id });
+          if (/Discard$/.test(m[1])) entries.push({ kind: "process", label: `${L.name} (Layer.${m[1]})`, file: f, line: lineOf(sf, n.getStart(sf)), end: lineOf(sf, n.getEnd()), unit: L.id });
           if (!/Discard$/.test(m[1]) && n.arguments[0]) { const s = serviceOf(n.arguments[0]); if (s) L.provides.add(s); }
+          const made = /^(effect|scoped|sync)$/.test(m[1]) && n.arguments[0] && n.arguments[1] ? serviceIn(n.arguments[0]) : null;
+          if (made) for (const id of madeFrom(n.arguments[1])) {
+            const d = aliased(sym(id))?.valueDeclaration;
+            if (d && ts.isVariableDeclaration(d) && d.initializer) makers.set(unwrap(d.initializer), made);
+          }
         }
         if (/^Layer\./.test(callee) || /\.pipe$/.test(callee)) { const o = ownerOf(n); if (!compositeCallByOwner.has(o)) compositeCallByOwner.set(o, n); }
         if (/^(Effect\.provideService|Context\.(add|make)|Layer\.succeedContext)$/.test(callee)) for (const a of n.arguments) { const s = serviceOf(a); if (s && services[s]) (inlineProvidersByService[s] ??= new Set()).add(ownerOf(n)); }
         const lit = n.arguments.filter((a) => ts.isStringLiteralLike(a)).map((a) => (a as ts.StringLiteralLike).text);
-        if (/\.runMain$/.test(callee) || callee === "Layer.launch") entries.push({ kind: "main", label: `${callee}(${text(n.arguments[0] ?? n).slice(0, 60)})`, file: f, line: lineOf(sf, n.getStart(sf)), unit: ownerOf(n) });
+        if (/\.runMain$/.test(callee) || callee === "Layer.launch") entries.push({ kind: "main", label: `${callee}(${text(n.arguments[0] ?? n).slice(0, 60)})`, file: f, line: lineOf(sf, n.getStart(sf)), end: lineOf(sf, n.getEnd()), unit: ownerOf(n) });
         else if (ROUTE_RE.test(callee) && lit.length) {
           const method = lit.find((s) => /^[A-Z]+$|^\*$/.test(s));
           const p = lit.find((s) => s.startsWith("/") || s === "*");
-          entries.push({ kind: "route", label: [method, p ?? lit[0]].filter(Boolean).join(" "), method, path: p, file: f, line: lineOf(sf, n.getStart(sf)), unit: ownerOf(n) });
-        } else if (/^Effect\.fork(Scoped|Daemon|In)$/.test(callee) || callee.endsWith(".forkScoped") || callee.endsWith(".forkDaemon")) entries.push({ kind: "background", label: callee, file: f, line: lineOf(sf, n.getStart(sf)), unit: ownerOf(n) });
-        else for (const ec of entryCalls) if (callee === ec.call || callee.endsWith("." + ec.call)) entries.push({ kind: ec.kind ?? "entry", label: `${ec.call}${lit[0] ? ` "${lit[0]}"` : ""}`, file: f, line: lineOf(sf, n.getStart(sf)), unit: ownerOf(n) });
+          entries.push({ kind: "route", label: [method, p ?? lit[0]].filter(Boolean).join(" "), method, path: p, file: f, line: lineOf(sf, n.getStart(sf)), end: lineOf(sf, n.getEnd()), unit: ownerOf(n) });
+        } else if (/^Effect\.fork(Scoped|Daemon|In)$/.test(callee) || callee.endsWith(".forkScoped") || callee.endsWith(".forkDaemon")) entries.push({ kind: "background", label: callee, file: f, line: lineOf(sf, n.getStart(sf)), end: lineOf(sf, n.getEnd()), unit: ownerOf(n) });
       }
       ts.forEachChild(n, visit);
     };
@@ -139,7 +162,7 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
         const F = layers[factory], L = layer(ownerOf(call), call);
         for (const k of F.kinds) L.kinds.add(k);
         for (const s of F.provides) L.provides.add(s);
-        if ([...F.kinds].some((k) => /Discard$/.test(k))) entries.push({ kind: "process", label: `${L.name} (${F.name})`, file: f, line: lineOf(sf, call.getStart(sf)), unit: L.id });
+        if ([...F.kinds].some((k) => /Discard$/.test(k))) entries.push({ kind: "process", label: `${L.name} (${F.name})`, file: f, line: lineOf(sf, call.getStart(sf)), end: lineOf(sf, call.getEnd()), unit: L.id });
       }
     }
   }
@@ -185,13 +208,52 @@ export function effectUnits(ctx: TsContext, { isTest, entryCalls = [] }: { isTes
   const usedBy: Record<string, string[]> = {};
   for (const u of uses.values()) (usedBy[u.to] ??= []).push(u.from);
   const arr = (s: Iterable<string>) => [...s].sort();
+  const members = new Map<string, ts.TypeElement[]>();
+  for (const sv of Object.values(services)) {
+    const found: ts.TypeElement[] = [];
+    members.set(sv.id, found);
+    const sf = sources.find(([f]) => f === sv.file)?.[1];
+    const cls = sf?.statements.find((st) => declOfNode.get(st) === sv.id);
+    const ext = cls && ts.isClassDeclaration(cls) ? cls.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0] : null;
+    let call: any = ext?.expression;
+    while (call && ts.isCallExpression(call) && !call.typeArguments?.length) call = call.expression;
+    const parts = (t: ts.TypeNode): ts.TypeNode[] => (ts.isIntersectionTypeNode(t) ? t.types.flatMap(parts) : ts.isParenthesizedTypeNode(t) ? parts(t.type) : [t]);
+    for (const ta of (call?.typeArguments ?? []).flatMap(parts)) {
+      if (ts.isTypeLiteralNode(ta)) found.push(...ta.members);
+      if (!ts.isTypeReferenceNode(ta)) continue;
+      const t = aliased(sym(ts.isQualifiedName(ta.typeName) ? ta.typeName.right : ta.typeName));
+      const d = t?.declarations?.find((x): x is ts.InterfaceDeclaration | ts.TypeAliasDeclaration => ts.isInterfaceDeclaration(x) || ts.isTypeAliasDeclaration(x));
+      if (d && ctx.fileSet.has(ctx.rel(d.getSourceFile().fileName))) found.push(...(ts.isInterfaceDeclaration(d) ? d.members : ts.isTypeLiteralNode(d.type) ? d.type.members : []));
+    }
+  }
+  const framework: Framework = {
+    runtime: EFFECT_IMPORT,
+    holdsFn: /^(Effect\.(gen|fn\w*)|Action\.\w+|\w+\.implement)$/,
+    handler: /^(orElse\w*|on(Failure|Interrupt|Exit)|tapError\w*|tapCause\w*|ensuring|ifFailure|whenFalse)$/,
+    services: members,
+    wired: new Set([...Object.keys(services), ...Object.keys(layers)]),
+    serviceOf: (expr) => { const r = lookup(expr); return r?.kind === "external" && !externals[r.name] ? null : r; },
+    implemented: (obj) => {
+      const p = outer(obj);
+      if (ts.isCallExpression(p)) {
+        const c = calleeText(p);
+        if (/\.of$/.test(c) && ts.isPropertyAccessExpression(p.expression)) return serviceIn(p.expression.expression);
+        return /^(Layer\.(succeed|sync)|Context\.(add|make)|Effect\.provideService)$/.test(c) && p.arguments[1] === obj ? serviceIn(p.arguments[0]) : null;
+      }
+      let call = returnedBy(obj)?.parent;
+      if (call && makers.has(call)) return makers.get(call)!;
+      if (call && ts.isCallExpression(call) && /^Effect\.(gen|fn\w*)$/.test(calleeText(call))) call = call.parent;
+      return call && ts.isCallExpression(call) && /^Layer\.(effect|scoped|sync)$/.test(calleeText(call)) && call.arguments[0] ? serviceIn(call.arguments[0]) : null;
+    },
+  };
   return {
+    framework,
     units: {
       services: Object.values(services).map((s) => ({ ...s, providedBy: providedBy[s.id] ?? arr(inlineProvidersByService[s.id] ?? []), usedBy: [...new Set(usedBy[s.id] ?? [])].sort() })),
       layers: Object.values(layers).map((L) => ({ ...L, provides: arr(L.provides), requires: arr(L.requires), composes: arr(L.composes), kinds: arr(L.kinds) })),
       externals: Object.values(externals).map((e) => ({ ...e, requiredBy: arr(e.requiredBy) })),
       uses: [...uses.values()],
     },
-    entries: entries.filter((e, i) => entries.findIndex((x) => x.file === e.file && x.line === e.line) === i),
+    entries,
   };
 }

@@ -2,10 +2,10 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import { readText, remove, run, trackedFiles, writeJSON, writeText, fsStatSize, type Atlas } from "../io.ts";
 import { ROOT } from "../util.ts";
-import type { Calls, Entry, Files, ModuleEdge, Modules, Units } from "../facts.ts";
+import type { Calls, Files, ModuleEdge, Modules, Units } from "../facts.ts";
 import { analyzeTs } from "./ts.ts";
-import { effectUnits } from "./effect.ts";
-import { extractCalls, withPythonCalls, type PythonCalls } from "./calls.ts";
+import { EFFECT_IMPORT, effectUnits } from "./effect.ts";
+import { extractCalls, noFramework, withPythonCalls, type PythonCalls } from "./calls.ts";
 import { analyzeGo } from "./go.ts";
 import { cycles, layerOrder, lift, pageRank } from "../digraph.ts";
 import { importGraph } from "../edges.ts";
@@ -80,19 +80,24 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
     files[f] = { lang, loc: src.split("\n").length, test: isTest(f), package: pkgOf(f), module: moduleOf(f), defs: [], imports: [] };
   }
   const adapters: Record<string, Record<string, unknown>> = {};
+  const packageJsons: [string, any][] = [];
+  for (const m of manifests.filter((m) => m.endsWith("package.json"))) {
+    const text = yield* source(m);
+    try { packageJsons.push([m, JSON.parse(text)]); } catch {}
+  }
 
   const jsFiles = Object.keys(files).filter((f) => files[f].lang === "typescript" || files[f].lang === "javascript");
-  let tsGraph: ReturnType<typeof analyzeTs> | null = null, units: Units | null = null, calls: Calls | null = null, entries: Entry[] = [];
+  let tsGraph: ReturnType<typeof analyzeTs> | null = null, units: Units | null = null, calls: Calls | null = null;
   if (jsFiles.length) {
-    tsGraph = analyzeTs({ target, files, jsFiles, tracked: inScope, manifests });
+    tsGraph = analyzeTs({ target, files, jsFiles, tracked: inScope, packageDirs: new Map(packageJsons.flatMap(([m, pkg]) => (pkg.name ? [[pkg.name, path.posix.dirname(m)]] : []))) });
     adapters.typescript = { files: jsFiles.length, parseErrors: tsGraph.parseErrors, tsconfigs: tsGraph.tsconfigs, declarations: Object.keys(tsGraph.decls).length, references: tsGraph.refs.length };
-    if (jsFiles.some((f) => files[f].imports.some((i) => i.external && /^(effect|@effect\/)/.test(i.spec)))) {
-      const effect = effectUnits(tsGraph.ctx, { isTest: (f) => files[f]?.test, entryCalls: config.units?.entryCalls });
+    const testFile = (f: string) => files[f]?.test;
+    const effect = jsFiles.some((f) => files[f].imports.some((i) => i.external && EFFECT_IMPORT.test(i.spec))) ? effectUnits(tsGraph.ctx, { isTest: testFile }) : null;
+    if (effect) {
       units = { framework: "effect", ...effect.units };
-      entries = effect.entries;
-      adapters.effect = { services: units.services.length, layers: units.layers.length, externals: units.externals.length, entries: entries.length };
+      adapters.effect = { services: units.services.length, layers: units.layers.length, externals: units.externals.length, entries: effect.entries.length };
     }
-    calls = extractCalls(tsGraph.ctx, units, entries, { isTest: (f) => files[f]?.test });
+    calls = extractCalls(tsGraph.ctx, effect?.framework ?? noFramework, effect?.entries ?? [], { isTest: testFile, entryCalls: config.units?.entryCalls, packages: packageJsons });
   }
 
   const pyFiles = Object.keys(files).filter((f) => files[f].lang === "python");
@@ -177,10 +182,7 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
   const langs: Record<string, { files: number; testFiles: number; loc: number }> = {};
   for (const r of Object.values(files)) { const l = (langs[r.lang] ??= { files: 0, testFiles: 0, loc: 0 }); r.test ? l.testFiles++ : (l.files++, (l.loc += r.loc)); }
   const pkgScripts: Record<string, unknown> = {};
-  for (const m of manifests.filter((m) => m.endsWith("package.json"))) {
-    const text = yield* source(m);
-    try { const j = JSON.parse(text); if (j.scripts) pkgScripts[m] = j.scripts; } catch {}
-  }
+  for (const [m, pkg] of packageJsons) if (pkg.scripts) pkgScripts[m] = pkg.scripts;
   const inventory = {
     head, files: all.length, inScope: inScope.length, analysedFiles: Object.keys(files).length, langs, adapters,
     manifests, packageScripts: pkgScripts,
