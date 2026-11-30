@@ -56,6 +56,6 @@ export const refresh = (atlas: Atlas, rev = "HEAD", { relink = false } = {}) => 
 
 function findBlock(L: string[], block: string[]) {
   const at: number[] = [];
-  for (let i = 0; block.length && i + block.length <= L.length; i++) if (block.every((b, j) => L[i + j] === b)) at.push(i + 1);
+  for (let i = 0; i + block.length <= L.length; i++) if (block.every((b, j) => L[i + j] === b)) at.push(i + 1);
   return at.length === 1 ? at[0] : -1;
 }

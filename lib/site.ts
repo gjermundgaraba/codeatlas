@@ -9,7 +9,7 @@ import type { Reflexion } from "./reflexion.ts";
 import type { Change } from "./diff.ts";
 import { linker, type Modules, type WalkthroughSpec } from "./facts.ts";
 import type { RulesResult } from "./rules.ts";
-import { VERDICTS, citationGroups, loadDiagrams, markdownLines, loadPages, type Claim, type Evidence } from "./content.ts";
+import { EMBED_RE, VERDICTS, citationGroups, loadDiagrams, markdownLines, loadPages, pageEmbeds, type Claim, type Evidence } from "./content.ts";
 import { invariantsPage } from "./rules-site.ts";
 import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
@@ -213,7 +213,7 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, refresh, 
     let n = 0;
     const body = markdownLines(md).map(({ line, prose }) => {
       if (!prose) return line;
-      line = line.replace(/!\[([^\]]*)\]\((view|walkthrough|model|chart|eval|agentfile|query):([^)\s]+)\)/g, (_, cap: string, kind: string, arg: string) => `\n\n<div class="embed">${embed(kind, arg, cap, rel, ev)}</div>\n\n`);
+      line = line.replace(EMBED_RE, (_, cap: string, kind: string, arg: string) => `\n\n<div class="embed">${embed(kind, arg, cap, rel, ev)}</div>\n\n`);
       const groupsInLine = citationGroups(line);
       if (groupsInLine.length) {
         let outLine = "", pos = 0;
@@ -313,7 +313,7 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
     const rows = claims.map((c) => {
       const cites = c.evidence.filter((e): e is Extract<Evidence, { start: number }> => !!e.path).map((e) => { const k = evidencePayload(ev, e.path, e.start, e.end, ""); ev[k].sha = e.sha256 ?? ""; return `<a class="cite" tabindex="0" href="${esc(ev[k].gh)}" data-k="${esc(k)}">${esc(path.posix.basename(e.path))}#L${e.start}${e.end !== e.start ? `-L${e.end}` : ""}</a>`; }).join(" ") || esc(c.evidenceText ?? "");
       const stale = refresh?.stale.some((s: Claim) => s.id === c.id);
-      const embedding = c.kind === "view" && pages.find((p) => p.body.includes(`(view:${c.page.slice(5)})`));
+      const embedding = c.kind === "view" && pages.find((p) => pageEmbeds(p.body).some((e) => e.kind === "view" && `view/${e.arg}` === c.page));
       const pageHref = c.kind === "page" ? `${c.page}.html` : c.kind === "walkthrough" ? `walkthroughs/${c.page.split("/")[1]}.html` : c.kind === "model" ? "architecture.html" : embedding ? `${embedding.slug}.html` : null;
       return `<tr><td>${pageHref ? `<a href="${pageHref}">${esc(c.id)}</a>` : esc(c.id)}</td><td>${esc(c.claim.slice(0, 300))}${c.audit?.note ? `<div class="ui-caption">${esc(c.audit.note)}</div>` : ""}</td><td>${cites}</td><td>${badge(c)}${stale ? ' <span class="marker">stale</span>' : ""}</td></tr>`;
     }).join("");

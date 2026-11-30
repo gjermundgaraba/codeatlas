@@ -538,3 +538,11 @@ export function unpackFacts(p: Packed): IndexFacts {
   const components = p.components ? Object.fromEntries(fl.map((f, i) => [f, p.components![i]]).filter((x): x is [string, string] => !!x[1])) : null;
   return { graph: { decls, refs }, units: p.units, entries: p.entries, files, fileEdges, components, moduleOrder: p.moduleOrder };
 }
+
+export function parseQueryEmbed(arg: string) {
+  const [q, qs = ""] = arg.split("?");
+  const u = new URLSearchParams(qs);
+  const unknown = unknownKeys(u);
+  u.set("q", q);
+  return { ...readQuestion(u), unknown };
+}

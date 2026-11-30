@@ -12,14 +12,10 @@ for f in files:
     parts = f.split("/")
     if "src" in parts[:-1]:
         roots.add("/".join(parts[: parts.index("src") + 1]))
-for dirpath, _, names in os.walk(repo):
-    rel = os.path.relpath(dirpath, repo)
-    if rel != "." and any(p.startswith(".") or p == "node_modules" for p in rel.split(os.sep)):
-        continue
-    if {"pyproject.toml", "setup.py", "setup.cfg"} & set(names):
-        roots.add("" if rel == "." else rel)
-    if "pyproject.toml" in names:
-        pyprojects.append(os.path.join(dirpath, "pyproject.toml"))
+for m in listing["manifests"]:
+    roots.add(os.path.dirname(m))
+    if os.path.basename(m) == "pyproject.toml":
+        pyprojects.append(os.path.join(repo, m))
 modmap = {}
 for f in files:
     for r in roots:

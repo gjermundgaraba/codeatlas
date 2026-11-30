@@ -80,7 +80,7 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
   const pyFiles = Object.keys(files).filter((f) => files[f].lang === "python");
   if (pyFiles.length) {
     const listing = atlas.facts(".py-files.json");
-    yield* writeJSON(listing, { files: pyFiles, tests: pyFiles.filter((f) => files[f].test) });
+    yield* writeJSON(listing, { files: pyFiles, tests: pyFiles.filter((f) => files[f].test), manifests: manifests.filter((m) => /(^|\/)(pyproject\.toml|setup\.py|setup\.cfg)$/.test(m)) });
     const r = yield* run("python3", ["-I", path.join(ROOT, "lib/analyze/python.py"), target, listing]);
     yield* remove(listing);
     if (r.code === 0) {
@@ -129,7 +129,7 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
     for (const i of r.imports) {
       if (!i.file || i.file === f) continue;
       const k = `${f}\t${i.file}`;
-      const e = (edges[k] ??= { from: f, to: i.file, weight: 0, names: new Set(), typeOnly: true, line: i.line ?? 1 });
+      const e = (edges[k] ??= { from: f, to: i.file, weight: 0, names: new Set(), typeOnly: true, line: i.line });
       if (!i.typeOnly) e.typeOnly = false;
       e.weight += i.weight ?? Math.max(1, (i.names ?? []).length);
       for (const n of i.names ?? []) e.names.add(n);

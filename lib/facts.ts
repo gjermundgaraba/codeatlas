@@ -9,7 +9,7 @@ export interface Import {
   names?: string[];
   typeOnly?: boolean;
   weight?: number;
-  line?: number;
+  line: number;
 }
 export interface FileRecord {
   lang: string;

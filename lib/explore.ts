@@ -4,8 +4,7 @@ import * as Schema from "effect/Schema";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { writeText, type Atlas } from "./io.ts";
 import { esc } from "./util.ts";
-import { askQuestion, buildIndex, cliLine, exploreHref, levels, packFacts, type Answer, type IndexFacts } from "./query-core.ts";
-import { parseQueryEmbed } from "./query.ts";
+import { askQuestion, buildIndex, cliLine, exploreHref, levels, packFacts, parseQueryEmbed, type Answer, type IndexFacts } from "./query-core.ts";
 import { AnswerView, citeSpan, type Cite } from "./answer-view.ts";
 
 type Register = (file: string, start: number, end: number) => [string, { gh: string; hl?: number }];
