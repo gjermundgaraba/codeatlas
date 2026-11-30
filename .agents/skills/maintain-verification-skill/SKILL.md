@@ -30,7 +30,7 @@ Only edit the verification skill's own directory (its SKILL.md, features/, and a
 
 ## Pass
 
-0. **Locate the target.** Find the verification skill to maintain: the project-local skill whose body has launch/drive sections (usually `.agents/skills/verify-*/`). Several candidates → ask which one; none → stop and point at `/create-verification-skill` instead of inventing a target. A verification skill without a feature map gets one first in its own folder, seeded the way `/create-verification-skill` seeds a new skill's map, and this pass then covers it. The seed is partial by design: the surfaces it left out are not drift, so name them in the report.
+0. **Locate the target.** Find the verification skill to maintain: the project-local skill whose body has launch/drive sections (usually `.agents/skills/verify-*/`). Several candidates → ask which one; none → stop and point at `/create-verification-skill` instead of inventing a target. A verification skill without a feature map gets one first in its own folder, seeded the way `/create-verification-skill` seeds a new skill's map, and this pass then covers it. The seed is partial by design: the surfaces it left out are not drift, so name them in the report and don't add them.
 
 1. **Index hygiene.** Read the feature map README and glob its sibling files. Fix missing, extra, duplicate, or dead entries. Lightweight; no generated inventory.
 
