@@ -52,8 +52,16 @@ export interface Site {
 export interface Guard { field: string; values: string[]; is: boolean }
 export const contradicts = (when: Guard[], input: Record<string, string>) => when.some((g) => g.field in input && g.values.includes(input[g.field]) !== g.is);
 export interface Param { fn: string; i: number }
-export interface Bind { scope: string; file: string; line: number; args: (Record<string, string> | null)[] }
-export const paramTargets = (binds: Calls["binds"], p: Param, member: string) => (binds[p.fn] ?? []).flatMap((b) => b.args[p.i]?.[member] ?? []);
+export interface Bind { scope: string; file: string; line: number; args: (Record<string, string | Param> | null)[] }
+export const boundTargets = (binds: Calls["binds"], v: string | Param, seen = new Set<string>()): string[] => {
+  if (typeof v === "string") return [v];
+  const key = `${v.fn}#${v.i}`;
+  if (seen.has(key)) return [];
+  seen.add(key);
+  return paramTargets(binds, v, FUNCTION_PARAMETER_MEMBER, seen);
+};
+export const paramTargets = (binds: Calls["binds"], p: Param, member: string, seen = new Set<string>()): string[] =>
+  (binds[p.fn] ?? []).flatMap((b) => { const v = b.args[p.i]?.[member]; return v ? boundTargets(binds, v, seen) : []; });
 export const callTargets = (impls: Calls["impls"], s: Site): string[] => (s.via === "call" ? [s.to!] : s.via === "service" ? impls[s.service!]?.[s.member!] ?? [] : []);
 export const scopeChain = (scopes: Calls["scopes"], id: string) => { const out: string[] = []; for (let p = scopes[id]; p; p = scopes[p.parent!]) out.push(p.id); return out; };
 export function findScopes(calls: Calls, q: string) {

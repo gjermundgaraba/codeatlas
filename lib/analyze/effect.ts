@@ -31,7 +31,7 @@ export function serviceLookup(ctx: TsContext, services: ReadonlySet<string>) {
 }
 
 export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) => boolean | undefined }) {
-  const { ts, sources, decls, declOfNode, topNode, topOf, symbolTarget, lineOf, sym, aliased, text, calleeText, isFn, unwrap, outer, returnedBy } = ctx;
+  const { ts, checker, sources, decls, declOfNode, topNode, topOf, symbolTarget, lineOf, sym, aliased, text, calleeText, isFn, unwrap, outer, returnedBy, stringOf } = ctx;
   const services: Record<string, ServiceBuild> = {}, layers: Record<string, LayerBuild> = {}, externals: Record<string, { name: string; module: string; requiredBy: Set<string> }> = {}, entries: CallEntry[] = [], uses = new Map<string, Use>();
 
   const effectServiceClasses = new Set<ts.Node>();
@@ -137,7 +137,7 @@ export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) =>
         }
         if (/^Layer\./.test(callee) || /\.pipe$/.test(callee)) { const o = ownerOf(n); if (!compositeCallByOwner.has(o)) compositeCallByOwner.set(o, n); }
         if (/^(Effect\.provideService|Context\.(add|make)|Layer\.succeedContext)$/.test(callee)) for (const a of n.arguments) { const s = serviceOf(a); if (s && services[s]) (inlineProvidersByService[s] ??= new Set()).add(ownerOf(n)); }
-        const lit = n.arguments.filter((a) => ts.isStringLiteralLike(a)).map((a) => (a as ts.StringLiteralLike).text);
+        const lit = n.arguments.filter((a) => ts.isStringLiteralLike(a) || ts.isTemplateExpression(a)).map((a) => stringOf(a, "*"));
         if (/\.runMain$/.test(callee) || callee === "Layer.launch") entries.push({ kind: "main", label: `${callee}(${text(n.arguments[0] ?? n).slice(0, 60)})`, file: f, line: lineOf(sf, n.getStart(sf)), end: lineOf(sf, n.getEnd()), unit: ownerOf(n) });
         else if (ROUTE_RE.test(callee) && lit.length) {
           const method = lit.find((s) => /^[A-Z]+$|^\*$/.test(s));
@@ -208,14 +208,14 @@ export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) =>
   const usedBy: Record<string, string[]> = {};
   for (const u of uses.values()) (usedBy[u.to] ??= []).push(u.from);
   const arr = (s: Iterable<string>) => [...s].sort();
-  const members = new Map<string, ts.TypeElement[]>();
+  const members = new Map<string, ts.TypeElement[]>(), shapes = new Map<ts.Node, string>();
   for (const sv of Object.values(services)) {
     const found: ts.TypeElement[] = [];
     members.set(sv.id, found);
     const sf = sources.find(([f]) => f === sv.file)?.[1];
-    const cls = sf?.statements.find((st) => declOfNode.get(st) === sv.id);
-    const ext = cls && ts.isClassDeclaration(cls) ? cls.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0] : null;
-    let call: any = ext?.expression;
+    const st = sf?.statements.find((x) => declOfNode.get(x) === sv.id);
+    let call: any = st && ts.isClassDeclaration(st) ? st.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]?.expression
+      : st && ts.isVariableStatement(st) ? st.declarationList.declarations[0]?.initializer : undefined;
     while (call && ts.isCallExpression(call) && !call.typeArguments?.length) call = call.expression;
     const parts = (t: ts.TypeNode): ts.TypeNode[] => (ts.isIntersectionTypeNode(t) ? t.types.flatMap(parts) : ts.isParenthesizedTypeNode(t) ? parts(t.type) : [t]);
     for (const ta of (call?.typeArguments ?? []).flatMap(parts)) {
@@ -223,7 +223,7 @@ export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) =>
       if (!ts.isTypeReferenceNode(ta)) continue;
       const t = aliased(sym(ts.isQualifiedName(ta.typeName) ? ta.typeName.right : ta.typeName));
       const d = t?.declarations?.find((x): x is ts.InterfaceDeclaration | ts.TypeAliasDeclaration => ts.isInterfaceDeclaration(x) || ts.isTypeAliasDeclaration(x));
-      if (d && ctx.fileSet.has(ctx.rel(d.getSourceFile().fileName))) found.push(...(ts.isInterfaceDeclaration(d) ? d.members : ts.isTypeLiteralNode(d.type) ? d.type.members : []));
+      if (d && ctx.fileSet.has(ctx.rel(d.getSourceFile().fileName))) { found.push(...(ts.isInterfaceDeclaration(d) ? d.members : ts.isTypeLiteralNode(d.type) ? d.type.members : [])); shapes.set(d, sv.id); }
     }
   }
   const framework: Framework = {
@@ -243,7 +243,9 @@ export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) =>
       let call = returnedBy(obj)?.parent;
       if (call && makers.has(call)) return makers.get(call)!;
       if (call && ts.isCallExpression(call) && /^Effect\.(gen|fn\w*)$/.test(calleeText(call))) call = call.parent;
-      return call && ts.isCallExpression(call) && /^Layer\.(effect|scoped|sync)$/.test(calleeText(call)) && call.arguments[0] ? serviceIn(call.arguments[0]) : null;
+      const made = call && ts.isCallExpression(call) && /^Layer\.(effect|scoped|sync)$/.test(calleeText(call)) && call.arguments[0] ? serviceIn(call.arguments[0]) : null;
+      const t = checker.getContextualType(obj);
+      return made ?? (t?.aliasSymbol ?? t?.getSymbol())?.declarations?.map((d) => shapes.get(d)).find(Boolean) ?? null;
     },
   };
   return {

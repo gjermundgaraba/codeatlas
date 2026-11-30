@@ -335,7 +335,7 @@ export const idleWorker = pollTable(ignoreJob, idleLane);
   assert.equal(r.code, 0, r.out);
   const scopes = JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]);
   assert.deepEqual(scopes.slice(0, 7), ["submitJob", "pollTable", "handleJob", "think", "reply", "resultWorker", "drainResults"], scopes.join("\n"));
-  assert.deepEqual(JSON.parse(r.out).steps.slice(1, 5).map((s) => s.from), ["jobs", "pollTable", "pollTable", "pollTable"], "each step's arrow starts at its caller, not at the step listed before it");
+  assert.deepEqual(JSON.parse(r.out).steps.slice(1, 5).map((s) => s.from), ["jobs", "pollTable", "handleJob", "handleJob"], "each step's arrow starts at its caller, not at the step listed before it");
   assert.equal(JSON.parse(r.out).steps.find((s) => s.flow.scope.endsWith("#reply")).flow.when, undefined, r.out);
   assert.ok(!scopes.includes("accountWorker") && !scopes.includes("idleLane"), scopes.join("\n"));
   const via = f.atlas("flow", "submitJob", "--via", "notify", "--json");
@@ -476,6 +476,45 @@ export function main() {
   const member = f.atlas("flow", "note", "--to", "Notes.add", "--json");
   assert.equal(member.code, 0, member.out);
   assert.deepEqual(JSON.parse(member.out).steps.map((s) => s.flow.scope.split("#")[1]), ["note", "Notes.layer.add"]);
+
+  f.writeRepo("packages/chat/src/shelf.ts", `import { Context, Effect, Layer } from "effect";
+import { defineTool } from "some-tasks";
+import { sql } from "some-db";
+
+interface ShelfOptions { readonly label: (text: string) => Effect.Effect<string> }
+export interface ShelfShape { readonly stock: (text: string) => Effect.Effect<void> }
+export const Shelf = Context.Service<ShelfShape>("Shelf");
+
+const makeShelf = (options: ShelfOptions) => Effect.gen(function* () {
+  const shelf: ShelfShape = {
+    stock: (text) => Effect.gen(function* () {
+      const label = yield* options.label(text);
+      yield* sql\`INSERT INTO shelf (label) VALUES (\${label})\`;
+    }),
+  };
+  return shelf;
+});
+export const shelfLayer = (makeLabel: Effect.Effect<ShelfOptions["label"]>) =>
+  Layer.effect(Shelf, Effect.gen(function* () { return yield* makeShelf({ label: yield* makeLabel }); }));
+
+export const makeLabeler = Effect.gen(function* () {
+  return (text: string) => sql\`SELECT label FROM labels WHERE text = \${text}\`;
+});
+
+const toolFor = (name: string, run: (text: string) => Effect.Effect<void>) => defineTool({ name, execute: (text: string) => run(text) });
+export const echoTool = toolFor("echo", (text) => Effect.log(text));
+export const shelveTool = (shelf: Pick<ShelfShape, "stock">) => toolFor("shelve", (text) => shelf.stock(text));
+`);
+  f.writeRepo("packages/chat/src/main.ts", `import { makeLabeler, shelfLayer } from "./shelf.js";\nexport const ShelfLive = shelfLayer(makeLabeler);\n`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "shelf");
+  assert.equal(f.atlas("analyze").code, 0);
+  const shelved = f.atlas("flow", "remind_me", "--to", "labels", "--json");
+  assert.equal(shelved.code, 0, shelved.out);
+  const shelfSteps = JSON.parse(shelved.out).steps.flatMap((s) => [s, ...(s.branches ?? [])]);
+  assert.deepEqual(shelfSteps.map((s) => s.flow.scope.split("#")[1]).filter((s) => !s.startsWith("remind") && !s.startsWith("Reminder")), ["toolFor.execute", "shelveTool.toolFor(run)", "makeShelf.shelf.stock", "makeLabeler"], shelved.out);
+  const toolStep = shelfSteps.find((s) => s.flow.scope.endsWith("#toolFor.execute"));
+  assert.deepEqual([toolStep.from, toolStep.to, toolStep.boundary?.kind], ["some-tasks", "toolFor", "callback"], "a tool the library calls back draws from the library to the tool's own part");
 });
 
 test("atlas flow follows a service whose layer gets its implementation from a factory", () => {
