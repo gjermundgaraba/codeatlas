@@ -1,0 +1,6 @@
+.change .intent { font-size: 15px; max-width: 76ch; } .change .risks { list-style: none; padding: 0; } .change .risks .ui-chip { white-space: nowrap; } .change .risks li { display: flex; gap: 8px; align-items: baseline; margin: 6px 0; }
+.change .entries { list-style: none; padding: 0; } .change .entries li { margin: 4px 0; }
+.change details.file { border-top: 1px solid var(--border); padding: 6px 0; } .change details.file summary { cursor: pointer; }
+.change .ui-chip[data-change="added"] { color: var(--success); } .change .ui-chip[data-change="removed"] { color: var(--destructive); }
+.change pre.hunk { font: 11px/16px var(--font-mono); overflow-x: auto; padding: 8px; background: var(--card); border-radius: 6px; }
+.change pre.hunk .add { color: var(--success); } .change pre.hunk .del { color: var(--destructive); } .change pre.hunk .at { color: var(--muted-foreground); }

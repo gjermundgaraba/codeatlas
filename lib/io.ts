@@ -119,17 +119,17 @@ export const readEntries = (atlas: Atlas) => Effect.map(readJSON(atlas.facts("ca
 export type Facts = Effect.Success<ReturnType<typeof loadFacts>>;
 export const loadFacts = (atlas: Atlas) =>
   Effect.gen(function* () {
-    const owner: Record<string, string> = yield* readJSON(atlas.facts("model-map.json"), {});
+    const owner: Record<string, string> = yield* readJSON(atlas.facts("model-map.json"));
     const custom = (atlas.config.model?.components ?? []).some((r) => r.id) ? Object.fromEntries(Object.entries(owner).filter(([, k]) => k.includes("."))) : {};
     return {
       head: (yield* readText(atlas.facts("head.txt"))).trim(),
-      files: (yield* readJSON(atlas.facts("files.json"), {})) as Files,
-      graph: (yield* readJSON(atlas.facts("graph.json"), { decls: {}, refs: [] })) as Graph,
+      files: (yield* readJSON(atlas.facts("files.json"))) as Files,
+      graph: (yield* readJSON(atlas.facts("graph.json"))) as Graph,
       units: (yield* readJSON(atlas.facts("units.json"), null)) as Units | null,
       entries: yield* readEntries(atlas),
-      fileEdges: (yield* readJSON(atlas.facts("edges.json"), [])) as FileEdge[],
+      fileEdges: (yield* readJSON(atlas.facts("edges.json"))) as FileEdge[],
       owner,
       components: Object.keys(custom).length ? custom : null,
-      moduleOrder: (yield* exists(atlas.facts("module-order.txt"))) ? (yield* readText(atlas.facts("module-order.txt"))).split("\n").filter(Boolean) : [],
+      moduleOrder: (yield* readText(atlas.facts("module-order.txt"))).split("\n").filter(Boolean),
     };
   });

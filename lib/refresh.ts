@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import { exists, readJSONL, readText, writeJSON, writeText, type Atlas } from "./io.ts";
+import { exists, listFiles, readJSONL, readText, writeJSON, writeText, type Atlas } from "./io.ts";
 import { AtlasError, hash16 } from "./util.ts";
 import type { Claim, Evidence } from "./content.ts";
 
@@ -36,17 +36,14 @@ export const refresh = (atlas: Atlas, rev = "HEAD", { relink = false } = {}) => 
     else result.ok++;
   }
   if (relink) {
+    const cite = (p: string, a: number, b: number) => (a === b ? `⟦${p}#L${a}⟧` : `⟦${p}#L${a}-L${b}⟧`);
+    const moves = new Map(result.moved.flatMap((m) => m.moves).map((e) => [cite(e.path, e.start, e.end), cite(e.path, e.newStart, e.newEnd)]));
     let n = 0;
-    for (const m of result.moved.filter((m) => !m.page.startsWith("walkthrough/") && m.page !== "model")) {
-      const file = atlas.content("pages", m.page + ".md");
+    for (const file of [...(yield* listFiles(atlas.content("pages"), ".md")), atlas.content("rules.md")]) {
       if (!(yield* exists(file))) continue;
-      let text = yield* readText(file);
-      for (const e of m.moves) {
-        const old = e.end === e.start ? `⟦${e.path}#L${e.start}⟧` : `⟦${e.path}#L${e.start}-L${e.end}⟧`;
-        const neu = e.newEnd === e.newStart ? `⟦${e.path}#L${e.newStart}⟧` : `⟦${e.path}#L${e.newStart}-L${e.newEnd}⟧`;
-        if (text.includes(old)) { text = text.split(old).join(neu); n++; }
-      }
-      yield* writeText(file, text);
+      const text = yield* readText(file);
+      const relinked = text.replace(/⟦[^⟧]+⟧/g, (old) => { const neu = moves.get(old); if (neu) n++; return neu ?? old; });
+      if (relinked !== text) yield* writeText(file, relinked);
     }
     result.relinked = n;
   }

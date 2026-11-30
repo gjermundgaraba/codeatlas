@@ -13,7 +13,7 @@ import { EMBED_RE, VERDICTS, citationGroups, loadDiagrams, markdownLines, loadPa
 import { invariantsPage } from "./rules-site.ts";
 import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
-import { CHANGE_CSS, changePage } from "./diff-site.ts";
+import { changePage } from "./diff-site.ts";
 import { siteScript } from "./site-script.ts";
 import { bars, chip, commitChip, figure, island, type CiteChip } from "./html.ts";
 
@@ -292,11 +292,11 @@ ${inferred.length ? `<h2>Inferred items (no direct evidence)</h2><ul>${inferred.
   for (const c of changes) {
     const { body, ev } = c.page;
     const rel = `changes/${c.id}.html`;
-    write(rel, shell(rel, rel, c.subject, `<style>${CHANGE_CSS}</style>${body}`, ev));
+    write(rel, shell(rel, rel, c.subject, `<link rel="stylesheet" href="../assets/change.css">${body}`, ev));
   }
 
   if (agentFiles.length) {
-    const body = `<article class="prose"><h1>Agent context files</h1><p>Drafted files for coding agents, compared with what the repository has today. They live in <code>content/agent-files/</code> at the paths they would have in the repo; nothing here is applied to the repository.</p>${bySlug.has("agents") ? `<p>Read the rationale on [[agents]].</p>`.replace("[[agents]]", `<a href="agents.html">${esc(bySlug.get("agents")!.title)}</a>`) : ""}
+    const body = `<article class="prose"><h1>Agent context files</h1><p>Drafted files for coding agents, compared with what the repository has today. They live in <code>content/agent-files/</code> at the paths they would have in the repo; nothing here is applied to the repository.</p>${bySlug.has("agents") ? `<p>Read the rationale on <a href="agents.html">${esc(bySlug.get("agents")!.title)}</a>.</p>` : ""}
 ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("")}</article>`;
     write("agent-files.html", shell("agent-files.html", "agent-files.html", "Agent context files", body));
   }

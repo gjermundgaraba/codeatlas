@@ -10,6 +10,8 @@ interface UnitComp {
 }
 interface Relation { from: string; to: string; needs: Set<string>; wires: Set<string>; ev: string[]; count: number }
 
+export const q = (s: unknown) => String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+export const ident = (s: string) => (s.replace(/[^A-Za-z0-9]+(.)?/g, (_: string, c: string | undefined) => (c ? c.toUpperCase() : "")).replace(/^[^A-Za-z]+/, "") || "x").replace(/^./, (c: string) => c.toLowerCase());
 const INBOUND_RE = /^HttpServerRequest(\.HttpServerRequest)?$/;
 const KNOWN: [RegExp, string][] = [
   [/^SqlClient\b|^(Pg|Mysql|Sqlite|Mssql|Libsql|D1)Client\b/, "SQL database"],
@@ -42,7 +44,7 @@ export function generatedSpec(handC4: string[]) {
   ];
 }
 
-export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, comp, files, q, ident }: { units: Units | null; entries: Entry[]; graph: Graph; owner: Record<string, string>; comp: Record<string, { id: string; container: string }>; files: Files; q: (s: unknown) => string; ident: (s: string) => string }) {
+export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, comp, files }: { units: Units | null; entries: Entry[]; graph: Graph; owner: Record<string, string>; comp: Record<string, { id: string; container: string }>; files: Files }) {
   if (!units) return { note: "no framework units in facts/units.json (no adapter for this code); components come from folders" };
   const cfgExt = config.model?.externals ?? {};
   const declOf = (id: string) => id.replace(/(#[^.#]+)\..*$/, "$1");

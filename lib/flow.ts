@@ -38,7 +38,7 @@ export const flow = (atlas: Atlas, entryArg: string, opts: FlowOpts = {}) => Eff
     target: opts.to ? yield* resolveTarget(calls, units, opts.to) : null,
     via: yield* Effect.forEach(names(opts.via), (v) => { const xs = findScopes(calls, v); return xs.length ? Effect.succeed({ v, xs }) : Effect.fail(new AtlasError({ message: `--via "${v}" matches no declaration` })); }),
   };
-  const traced = trace(calls, units, yield* readJSON(atlas.facts("files.json"), {}), head, entryArg, opts, route);
+  const traced = trace(calls, units, yield* readJSON(atlas.facts("files.json")), head, entryArg, opts, route);
   if (traced.error !== undefined) return yield* new AtlasError({ message: traced.error });
   return traced.skeleton(yield* loadLines(atlas.at(head), traced.files));
 });

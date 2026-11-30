@@ -8,8 +8,9 @@ interface Selector { raw: string; neg: boolean; kind: string; value: string; re:
 interface Side { pos: Selector[]; neg: Selector[]; all: Selector[] }
 interface BlockLine { text: string; line: number }
 interface Block { rule: boolean; lines: BlockLine[]; line: number }
-export interface RuleSection { id: string; line: number; block: Block | null; statement?: string; reason?: string; reasonLine?: number }
-interface Except { from: string; to: string; reason: string; line: number; fromRe: RegExp; toRe: RegExp; used: number }
+interface RuleSection { id: string; line: number; block: Block | null; statement?: string; reason?: string; reasonLine?: number }
+interface ExceptSide { raw: string; sel: Selector | null; re: RegExp }
+interface Except { from: ExceptSide; to: ExceptSide; reason: string; line: number; used: number }
 interface Compiled {
   type: string | null; edges: Set<EdgeKind> | null; edgesText?: string; level: string; tests: boolean; except: Except[]; errors: string[];
   from?: Side; to?: Side; sets?: Side[]; scope?: Side;
@@ -19,7 +20,7 @@ export interface Violation { from: string; to: string; count: number; evidence: 
 export interface RuleResult {
   id: string; line: number; statement: string; reason: string; block: string; type: string | null; checked: number;
   violations: Violation[]; exceptions: Violation[]; unusedExceptions: { from: string; to: string; reason: string; line: number }[]; errors: string[];
-  edgesLabel?: string; status?: string;
+  edgesLabel?: string; status?: "invalid" | "violated" | "holds with exceptions" | "holds";
 }
 export type RulesResult = ReturnType<typeof runRules>;
 
@@ -144,8 +145,11 @@ function compileRule(block: Block | null | undefined) {
     } else if (k === "except") {
       const x = v.match(/^(\S+)\s*->\s*(\S+?):\s+(\S.*)$/);
       if (!x) { c.errors.push(`line ${line}: write except: <from> -> <to>: <reason>`); continue; }
-      const [from, to] = [x[1], x[2]].map((p) => { const [, kind = "path", v = p] = p.match(/^([a-z]+):(.+)$/) ?? []; return { v, re: selectorRe(kind, v) }; });
-      c.except.push({ from: from.v, to: to.v, reason: x[3].trim(), line, fromRe: from.re, toRe: to.re, used: 0 });
+      const [from, to] = [x[1], x[2]].map((raw): ExceptSide => {
+        const sel = /^[a-z]+:/.test(raw) ? parseSelector(raw, c.errors) : null;
+        return { raw, sel, re: sel ? selectorRe(sel.kind, sel.value) : globRe(raw) };
+      });
+      c.except.push({ from, to, reason: x[3].trim(), line, used: 0 });
     } else c.errors.push(`line ${line}: unknown key "${k}" (${[...TYPES, "edges", "level", "tests", "except"].join(", ")})`);
   }
   if (!c.type && !c.errors.length) c.errors.push(`no rule line (${TYPES.map((t) => t + ":").join(", ")})`);
@@ -176,8 +180,8 @@ function matcher(facts: RuleFacts) {
   return { one, side };
 }
 
-export function runRules(facts: RuleFacts, head: string, text: string, { only }: { only?: RuleSection[] } = {}) {
-  const parsed = only ? { rules: only, problems: [] as string[] } : parseRules(text);
+export function runRules(facts: RuleFacts, head: string, text: string, { draft }: { draft?: string } = {}) {
+  const parsed = draft ? { rules: [{ id: "try", line: 0, statement: "(draft)", reason: "(draft)", block: { rule: true, line: 0, lines: draft.split(/;|\n/).map((text) => ({ text, line: 0 })) } }], problems: [] } : parseRules(text);
   const { one, side } = matcher(facts);
   const endpoints: Endpoint[] = [...Object.keys(facts.files).map((file) => ({ id: file, file })), ...facts.edges.flatMap((e) => [e.from, e.to])];
   const problems = [...parsed.problems];
@@ -224,14 +228,15 @@ export function runRules(facts: RuleFacts, head: string, text: string, { only }:
       if (!groups.has(k)) groups.set(k, { from: e.from.file!, to: target(e.to), edges: [] });
       groups.get(k)!.edges.push(e);
     }
+    const excepts = (x: ExceptSide, ep: Endpoint, names: (string | null | undefined)[]) => x.sel ? one(x.sel, ep) : names.some((n) => !!n && x.re.test(n));
     for (const g of groups.values()) {
-      const froms = [g.from, ...g.edges.flatMap((e) => [e.from.node, short(e.from.node)])].filter((x): x is string => !!x);
-      const tos = [g.to, ...g.edges.flatMap((e) => [e.to.file, e.to.node, short(e.to.node), e.to.external, e.to.external?.split(".")[0], e.to.package, e.to.export && `${e.to.package}#${e.to.export}`])].filter((x): x is string => !!x);
-      const ex = c.except.find((x) => froms.some((f) => x.fromRe.test(f)) && tos.some((t) => x.toRe.test(t)));
+      const ex = c.except.find((x) => g.edges.some((e) =>
+        excepts(x.from, e.from, [g.from, e.from.node, short(e.from.node)]) &&
+        excepts(x.to, e.to, [g.to, e.to.file, e.to.node, short(e.to.node), e.to.external, e.to.external?.split(".")[0], e.to.package, e.to.export && `${e.to.package}#${e.to.export}`])));
       const v: Violation = { from: g.from, to: g.to, count: g.edges.length, evidence: evidence(g.edges) };
       if (ex) { ex.used++; res.exceptions.push({ ...v, reason: ex.reason }); } else res.violations.push(v);
     }
-    res.unusedExceptions = c.except.filter((x) => !x.used).map((x) => ({ from: x.from, to: x.to, reason: x.reason, line: x.line }));
+    res.unusedExceptions = c.except.filter((x) => !x.used).map((x) => ({ from: x.from.raw, to: x.to.raw, reason: x.reason, line: x.line }));
     return finish(res);
   });
 
@@ -246,7 +251,7 @@ export function runRules(facts: RuleFacts, head: string, text: string, { only }:
       const k = `${a}\t${b}`;
       (pairs.get(k) ?? pairs.set(k, { a, b, edges: [] }).get(k)!).edges.push(e);
     }
-    const exceptOf = (p: { a: string; b: string }) => c.except.find((x) => x.fromRe.test(p.a) && x.toRe.test(p.b));
+    const exceptOf = (p: { a: string; b: string }) => c.except.find((x) => x.from.re.test(p.a) && x.to.re.test(p.b));
     const graphOf = (ps: Iterable<{ a: string; b: string }>) => { const g: Record<string, string[]> = {}; for (const p of ps) (g[p.a] ??= []).push(p.b); return g; };
     const comp = new Map<string, number>();
     scc(graphOf(pairs.values())).forEach((cs, i) => cs.forEach((n) => comp.set(n, i)));
@@ -261,7 +266,7 @@ export function runRules(facts: RuleFacts, head: string, text: string, { only }:
       const steps = cycle.slice(0, -1).map((a, i) => pairs.get(`${a}\t${cycle[i + 1]}`));
       res.violations.push({ from: start, to: cycle.slice(1).join(" -> "), members, count: members.length, cycle, evidence: steps.map((p) => evidence(p!.edges)[0]) });
     }
-    res.unusedExceptions = c.except.filter((x) => !x.used).map((x) => ({ from: x.from, to: x.to, reason: x.reason, line: x.line }));
+    res.unusedExceptions = c.except.filter((x) => !x.used).map((x) => ({ from: x.from.raw, to: x.to.raw, reason: x.reason, line: x.line }));
     return res;
   }
 

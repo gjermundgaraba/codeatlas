@@ -4,13 +4,13 @@ import { EDGES, EDGE_RANK, depEdges, follows, importGraph, typeOnly, type EdgeKi
 
 type IndexFile = Pick<FileRecord, "module" | "test" | "loc"> & { defs: Pick<Def, "name" | "start">[] };
 export interface IndexFacts {
-  graph: { decls: Record<string, Omit<Decl, "exported">>; refs: Graph["refs"] } | null;
-  units?: Units | null;
-  entries?: Entry[];
-  files?: Record<string, IndexFile>;
-  fileEdges?: FileEdge[];
-  components?: Record<string, string> | null;
-  moduleOrder?: string[];
+  graph: { decls: Record<string, Omit<Decl, "exported">>; refs: Graph["refs"] };
+  units: Units | null;
+  entries: Entry[];
+  files: Record<string, IndexFile>;
+  fileEdges: FileEdge[];
+  components: Record<string, string> | null;
+  moduleOrder: string[];
 }
 export interface Node {
   id: string; label: string; file?: string; line?: number; end?: number; kind?: string; test?: boolean; module?: string;
@@ -40,8 +40,7 @@ export const QUESTION = Object.fromEntries(QUESTIONS.map((x) => [x.q, x]));
 
 const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
-export function buildIndex({ graph, units = null, entries = [], files = {}, fileEdges = [], components = null, moduleOrder = [] }: IndexFacts) {
-  graph ??= { decls: {}, refs: [] };
+export function buildIndex({ graph, units, entries, files, fileEdges, components, moduleOrder }: IndexFacts) {
   const nodes = new Map<string, Node>();
   const out = new Map<string, Edge[]>(), inn = new Map<string, Edge[]>();
   const node = (id: string, n: Omit<Node, "id"> | Record<string, never>): Node => { if (!nodes.has(id)) nodes.set(id, { id, ...n } as Node); return nodes.get(id)!; };
@@ -61,7 +60,17 @@ export function buildIndex({ graph, units = null, entries = [], files = {}, file
     (inn.get(e.to) ?? inn.set(e.to, []).get(e.to)!).push(e);
   }
   const modIndex = new Map(moduleOrder.map((m, i) => [m, i]));
-  return { graph, units, entries, files, fileEdges, components, moduleOrder, modIndex, nodes, out, inn, covered, unitOwners: undefined as Map<string, string> | undefined };
+  const unitOwners = new Map<string, string>();
+  for (const s of units?.services ?? []) {
+    unitOwners.set(s.id, s.id);
+    for (const p of s.providedBy) if (!unitOwners.has(p)) unitOwners.set(p, s.id);
+  }
+  for (const n of nodes.values()) {
+    if (n.kind === "External") unitOwners.set(n.id, n.id);
+    const parent = n.id.replace(/\.[^.#/]+$/, "");
+    if (parent !== n.id && unitOwners.has(parent) && !unitOwners.has(n.id)) unitOwners.set(n.id, unitOwners.get(parent)!);
+  }
+  return { graph, units, entries, files, fileEdges, components, moduleOrder, modIndex, nodes, out, inn, covered, unitOwners };
 }
 
 export function resolveThing(ix: Index, raw: unknown): Resolved {
@@ -113,21 +122,7 @@ function unitMembers(ix: Index, id: string) {
   const n = ix.nodes.get(id);
   if (n?.kind === "External") return [id];
   if (!n?.service) return [];
-  return [...unitOwners(ix)].filter(([, s]) => s === id).map(([m]) => m);
-}
-function unitOwners(ix: Index) {
-  if (ix.unitOwners) return ix.unitOwners;
-  const own = new Map<string, string>();
-  for (const s of ix.units?.services ?? []) {
-    own.set(s.id, s.id);
-    for (const p of s.providedBy) if (!own.has(p)) own.set(p, s.id);
-  }
-  for (const n of ix.nodes.values()) {
-    if (n.kind === "External") own.set(n.id, n.id);
-    const parent = n.id.replace(/\.[^.#/]+$/, "");
-    if (parent !== n.id && own.has(parent) && !own.has(n.id)) own.set(n.id, own.get(parent)!);
-  }
-  return (ix.unitOwners = own);
+  return [...ix.unitOwners].filter(([, s]) => s === id).map(([m]) => m);
 }
 
 const STRUCTURAL = new Set<EdgeKind>(["ref", "ref-type", "import", "import-type"]);
@@ -135,7 +130,7 @@ type LevelSpec = { label: string; available: (ix: Index) => boolean; owner: (ix:
 export const LEVELS = {
   module: { label: "Modules", available: () => true, owner: (ix) => (n) => (n.file ? ix.files[n.file]?.module : undefined), edge: (e) => STRUCTURAL.has(e.kind) },
   component: { label: "Components", available: (ix) => Object.keys(ix.components ?? {}).length > 0, owner: (ix) => (n) => (n.file ? ix.components?.[n.file] : undefined), edge: (e) => STRUCTURAL.has(e.kind) },
-  unit: { label: "Effect services", available: (ix) => !!ix.units?.services.length, owner: (ix) => { const own = unitOwners(ix); return (n) => own.get(n.id); }, edge: (e, ix) => STRUCTURAL.has(e.kind) || (e.kind === "needs" && ix.nodes.get(e.to)?.kind === "External") },
+  unit: { label: "Effect services", available: (ix) => !!ix.units?.services.length, owner: (ix) => (n) => ix.unitOwners.get(n.id), edge: (e, ix) => STRUCTURAL.has(e.kind) || (e.kind === "needs" && ix.nodes.get(e.to)?.kind === "External") },
 } satisfies Record<string, LevelSpec>;
 export type Level = keyof typeof LEVELS;
 export const LEVEL_NAMES = Object.keys(LEVELS) as Level[];
@@ -447,14 +442,14 @@ export function catalog(ix: Index) {
 }
 
 export type Packed = ReturnType<typeof packFacts>;
-export function packFacts({ graph, units, entries, files, fileEdges, components, moduleOrder }: Required<IndexFacts>) {
+export function packFacts({ graph, units, entries, files, fileEdges, components, moduleOrder }: IndexFacts) {
   const fl = Object.keys(files), fi = new Map(fl.map((f, i) => [f, i]));
-  const ids = Object.keys(graph?.decls ?? {}), di = new Map(ids.map((d, i) => [d, i]));
+  const ids = Object.keys(graph.decls), di = new Map(ids.map((d, i) => [d, i]));
   return {
-    v: 1, moduleOrder, units, entries,
+    moduleOrder, units, entries,
     files: fl.map((f): [string, string, number, number, [string, number][]] => { const r = files[f]; return [f, r.module, r.test ? 1 : 0, r.loc, (r.defs ?? []).map((d): [string, number] => [d.name, d.start])]; }),
-    decls: ids.map((id): [number, string, string, number, number] => { const d = graph!.decls[id]; return [fi.get(d.file)!, d.name, d.kind, d.start, d.end]; }),
-    refs: (graph?.refs ?? []).map((r): [number, number, number, number, number] => [di.get(r.from)!, di.get(r.to)!, r.kind === "type" ? 1 : 0, r.count ?? 1, r.line]),
+    decls: ids.map((id): [number, string, string, number, number] => { const d = graph.decls[id]; return [fi.get(d.file)!, d.name, d.kind, d.start, d.end]; }),
+    refs: graph.refs.map((r): [number, number, number, number, number] => [di.get(r.from)!, di.get(r.to)!, r.kind === "type" ? 1 : 0, r.count ?? 1, r.line]),
     edges: fileEdges.map((e): [number, number, number, number, string[], number] => [fi.get(e.from)!, fi.get(e.to)!, e.typeOnly ? 1 : 0, e.weight, e.names, e.line]),
     components: components ? fl.map((f) => components[f] ?? null) : null,
   };

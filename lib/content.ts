@@ -13,7 +13,7 @@ export interface Claim {
   audit?: { verdict: string; note?: string; by: string; fixed?: boolean };
 }
 
-const KINDS = ["overview", "guide", "wiki", "flow", "decision", "eval", "agents", "note"];
+const GROUP_OF_KIND: Record<string, string> = { overview: "Start", guide: "Guide", wiki: "Wiki", flow: "Flows", decision: "Decisions", eval: "Evaluation", agents: "For agents", note: "Notes" };
 
 type PageMeta = Record<string, any>;
 export type Page = ReturnType<typeof parsePage>;
@@ -44,10 +44,11 @@ export function parsePage(rel: string, raw: string) {
     bodyOffset = fm[0].split("\n").length - 1;
   }
   const h1 = body.match(/^#\s+(.+)$/m)?.[1];
-  const kind: string = KINDS.includes(meta.kind) ? meta.kind : slug.startsWith("wiki/") ? "wiki" : "guide";
-  return { slug, meta, body, bodyOffset, kind, title: meta.title ?? h1 ?? slug, group: meta.group ?? defaultGroup(kind), order: meta.order ?? 100 };
+  const kind: string = Object.hasOwn(GROUP_OF_KIND, meta.kind) ? meta.kind : slug.startsWith("wiki/") ? "wiki" : "guide";
+  return { slug, meta, body, bodyOffset, kind, title: meta.title ?? h1 ?? slug, group: meta.group ?? GROUP_OF_KIND[kind], order: meta.order ?? 100 };
 }
 
+export const CHARTS = ["hotspots", "coupling", "clusters", "modules"];
 export const EMBED_RE = /!\[([^\]]*)\]\((view|walkthrough|model|chart|eval|agentfile|query):([^)\s]+)\)/g;
 export const pageEmbeds = (text: string) => markdownLines(text).flatMap(({ line, prose }, li) => prose ? [...line.matchAll(EMBED_RE)].map((m) => ({ caption: m[1], kind: m[2], arg: m[3], li })) : []);
 
@@ -75,10 +76,6 @@ export function citationGroups(line: string) {
   }
   if (cur) groups.push(cur);
   return groups.map((g) => ({ ...g, claim: line.slice(g.textStart, g.index).replace(CITE_RE, "").replace(/^[\s|*\->#\d.]+/, "").replace(/\s+/g, " ").trim() }));
-}
-
-function defaultGroup(kind: string): string | undefined {
-  return ({ overview: "Start", guide: "Guide", wiki: "Wiki", flow: "Flows", decision: "Decisions", eval: "Evaluation", agents: "For agents", note: "Notes" } as Record<string, string>)[kind];
 }
 
 export interface EvidenceRange { path: string; start: number; end: number }

@@ -752,7 +752,7 @@ export const Main = Layer.effectDiscard(Effect.gen(function* () { yield* Api; })
   assert.deepEqual(JSON.parse(notes.out).steps.map((s) => s.boundary?.kind), [undefined], notes.out);
 });
 
-test("a package glob's * crosses /, a package:<spec>#<name> side selects one named import, and a rule side that matches no edge the rule examines is invalid", () => {
+test("a package glob's * crosses /, a package:<spec>#<name> side selects one named import, a rule side that matches no edge the rule examines is invalid, and an exception's sides are selectors", () => {
   f.writeRepo("packages/api/src/schema.ts", `import { Schema } from "effect/Schema";\nexport const Id = Schema.String;\n`);
   f.writeRepo("packages/api/src/ids.ts", `import { Struct } from "effect/Schema";\nexport const Ids = Struct;\n`);
   f.writeRepo("packages/api/src/server.test.ts", `import { saveOrder } from "../../store/src/orders.js";\nsaveOrder({ id: "1" });\n`);
@@ -766,6 +766,8 @@ test("a package glob's * crosses /, a package:<spec>#<name> side selects one nam
   assert.doesNotMatch(named.out, /schema\.ts/, named.out);
   const testsOnly = f.atlas("rules", "--try", "forbid: path:**/*.test.ts -> path:packages/store/**");
   assert.match(testsOnly.out, /error: path:\*\*\/\*\.test\.ts matches no edge this rule examines/);
+  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> path:packages/store/**; except: component:api -> component:store: the API owns orders").out, /HOLDS WITH EXCEPTIONS/);
+  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> path:packages/store/**; except: bogus:api -> component:store: typo").out, /INVALID[\s\S]*"bogus:api" is not a selector/);
 });
 
 test("git signals keep a subject containing @@ in one commit and count a test under __tests__ toward its source", () => {
