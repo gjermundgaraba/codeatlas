@@ -21,7 +21,7 @@ type Span = [number, number];
 interface StepRec { n: TraceNode; branch: boolean; parentStep: StepRec | null; hops: TraceNode[]; json?: Step }
 interface Traced { flow: { scope: string; via: string; when?: string; calls: string[]; stops: string[]; hops?: string[]; alsoCalls?: string[] } }
 type Branch = typeof WalkthroughNode.Encoded & Traced;
-type Step = Omit<typeof WalkthroughStep.Encoded, "from" | "to" | "branches"> & Traced & { from?: string; to?: string; branches?: Branch[] };
+type Step = Omit<typeof WalkthroughStep.Encoded, "branches"> & Traced & { branches?: Branch[] };
 
 const ERROR_BRANCH = new Set(["handler", "catch"]);
 

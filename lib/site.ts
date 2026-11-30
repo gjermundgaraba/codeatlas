@@ -9,7 +9,7 @@ import type { Reflexion } from "./reflexion.ts";
 import type { Change } from "./diff.ts";
 import { linker, type Modules, type WalkthroughSpec } from "./facts.ts";
 import type { RulesResult } from "./rules.ts";
-import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, citationGroups, loadDiagrams, loadWalkthroughs, markdownLines, loadPages, pageEmbeds, type Chart, type Claim, type Evidence, type EvidenceRange, type ParsedDiagram, type WalkthroughNode } from "./content.ts";
+import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, citationGroups, loadDiagrams, loadEvals, loadWalkthroughs, markdownLines, loadPages, pageEmbeds, type Chart, type Claim, type Evidence, type EvidenceRange, type EvalFile, type ParsedDiagram, type WalkthroughNode } from "./content.ts";
 import { invariantsPage } from "./rules-site.ts";
 import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
@@ -19,7 +19,6 @@ import { bars, chip, commitChip, figure, island, type CiteChip } from "./html.ts
 
 const MAX_LINES = 160;
 
-interface EvalSpec { title?: string; columns?: string[]; rows?: (unknown[] | Record<string, unknown>)[]; notes?: string }
 interface ChartFacts { hot: any[]; coup: any[]; clusters: any; modules: Modules; gs: { months: number; commits: number } | null }
 interface ModelView { id: string; title: string; description: string; width: number | undefined }
 interface NavItem { group: string; href: string; title: string; order: number }
@@ -72,7 +71,7 @@ const loadSite = (atlas: Atlas, out: string, model: boolean) =>
       walkthroughs: (yield* loadWalkthroughs(atlas)).flatMap(({ id, value }) => (value ? [{ id, spec: value }] : [])),
       views: yield* texts(atlas.content("views"), ".html"),
       diagrams: new Map((yield* loadDiagrams(atlas)).flatMap((d) => (d.value ? [[d.id, d.value] as const] : []))),
-      evals: Object.fromEntries((yield* texts(atlas.content("evals"), ".json")).map((e) => [path.posix.basename(e.rel, ".json"), JSON.parse(e.text) as EvalSpec])),
+      evals: Object.fromEntries((yield* loadEvals(atlas)).flatMap(({ id, value }) => (value ? [[id, value] as const] : []))),
       agentFiles: new Map((yield* texts(atlas.content("agent-files"))).map((a) => [a.rel, a.text])),
       facts: { hot: yield* readJSON(atlas.facts("hotspots.json"), []), coup: yield* readJSON(atlas.facts("coupling.json"), []), clusters: yield* readJSON(atlas.facts("clusters.json"), null), modules: yield* readJSON(atlas.facts("modules.json"), {}), gs: yield* readJSON(atlas.facts("git-summary.json"), null) } as ChartFacts,
       likec4Model,
@@ -363,10 +362,11 @@ function chart(kind: string, f: ChartFacts, caption?: string) {
   return Object.hasOwn(CHART_VIEWS, kind) ? CHART_VIEWS[kind as Chart].render(f, (t) => `<p class="ui-caption">${esc(caption || t)}</p>`) : `<p class="marker">unknown chart ${esc(kind)}</p>`;
 }
 
-function evalTable(e: EvalSpec | undefined, name: string) {
+function evalTable(e: EvalFile | undefined, name: string) {
   if (!e) return `<p class="marker">missing eval ${esc(name)}</p>`;
-  const cols = e.columns ?? Object.keys(e.rows?.[0] ?? {});
-  return `<table><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${(e.rows ?? []).map((r) => `<tr>${cols.map((c) => `<td>${esc(Array.isArray(r) ? r[cols.indexOf(c)] : r[c] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table>${e.notes ? `<p class="ui-caption">${esc(e.notes)}</p>` : ""}`;
+  const cols = e.columns ?? Object.keys(e.rows[0] ?? {});
+  const cell = (r: EvalFile["rows"][number], i: number) => (Array.isArray(r) ? r[i] : (r as Readonly<Record<string, unknown>>)[cols[i]]) ?? "";
+  return `<table><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${e.rows.map((r) => `<tr>${cols.map((_, i) => `<td>${esc(cell(r, i))}</td>`).join("")}</tr>`).join("")}</tbody></table>${e.notes ? `<p class="ui-caption">${esc(e.notes)}</p>` : ""}`;
 }
 
 function modelLinks(model: any, link: ReturnType<typeof linker>) {

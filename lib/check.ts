@@ -2,7 +2,7 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import { loadFacts, exists, likec4, listFiles, readJSON, readJSONL, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
 import { CITE_RE, citedRange, hash16, overBudget } from "./util.ts";
-import { CHARTS, EMBED_RE, VERDICTS, citationGroups, loadChangeNarration, loadDiagrams, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Claim, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
+import { CHARTS, EMBED_RE, VERDICTS, citationGroups, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Claim, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
 import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
 import { parseRules, ruleFacts, runRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./query.ts";
@@ -44,7 +44,9 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const slugs = new Set(pages.map((p) => p.slug));
   const walkthroughs = yield* loadWalkthroughs(atlas);
   const walkthroughIds = new Set(walkthroughs.map((w) => w.id));
-  const evals = new Set((yield* listFiles(atlas.content("evals"), ".json")).map((f) => path.basename(f, ".json")));
+  const evalFiles = yield* loadEvals(atlas);
+  for (const e of evalFiles) problems.push(...e.problems.map((p) => `eval/${e.id}: ${p}`));
+  const evals = new Set(evalFiles.map((e) => e.id));
   const agentFiles = new Set((yield* listFiles(atlas.content("agent-files"))).map((f) => path.relative(atlas.content("agent-files"), f)));
   const embedMissing: Record<string, (arg: string) => string | null> = {
     view: (a) => [".json", ".html"].some((x) => views.has(a + x)) ? null : `has no content/views/${a}.json or .html`,
@@ -86,6 +88,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     problems.push(...shape.map((p) => `${slug}: ${p}`));
     if (!spec) continue;
     const nodes = spec.steps.flatMap((s) => [s, ...s.branches]);
+    if ([spec, ...nodes].some((x) => x.flow !== undefined)) problems.push(`${slug}: delete the flow fields \`atlas flow\` left once every step is written`);
     const steps = spec.steps.length;
     if (steps < 3 || steps > 12) problems.push(`${slug}: ${steps} main steps (3-12; branches do not count)`);
     for (const s of spec.steps) if (!s.from || !s.to) problems.push(`${slug}/${s.id}: name its from and to, the parts of the system its arrow in the diagram joins`);
@@ -131,7 +134,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     const atHead = atlas.at(facts.head);
     for (const x of n.chapters.flatMap((c) => c.files)) if (!facts.files.some((y: { path: string }) => y.path === x)) problems.push(`${slug}: chapter file ${x} is not in the change`);
     const texts = [{ where: "intent", text: n.intent }, ...n.chapters.map((c, i) => ({ where: `chapter ${i + 1}`, text: c.text })), ...n.callouts.map((c, i) => ({ where: `callout ${i + 1}`, text: c.text }))];
-    for (const { where, text } of texts) for (const g of citationGroups(text ?? "")) yield* citations(g.items, `${slug} ${where} at ${facts.head.slice(0, 8)}`, atHead);
+    for (const { where, text } of texts) for (const g of citationGroups(text)) yield* citations(g.items, `${slug} ${where} at ${facts.head.slice(0, 8)}`, atHead);
   }
 
   const checkModel = (model: any) => Effect.gen(function* () {

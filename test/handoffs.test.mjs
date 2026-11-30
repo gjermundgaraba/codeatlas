@@ -150,7 +150,7 @@ test("walkthrough size counts main steps, not branches, and a field of the wrong
   const { expect, ...misspelt } = step("s2");
   f.write("content/walkthroughs/order.json", wt([step("s0"), { ...step("s1"), lines: "3-6" }, { ...misspelt, expects: expect }]));
   const bad = f.atlas("check").out;
-  assert.match(bad, /walkthrough\/order: Expected array, got "3-6" \(steps\.1\.lines\)|walkthrough\/order: Expected array.*\(steps\.1\.lines\)/);
+  assert.match(bad, /walkthrough\/order: Expected array.*\(steps\.1\.lines\)/);
   assert.match(bad, /walkthrough\/order: .*\(steps\.2\.expects\)/);
   fs.rmSync(path.join(f.dir, "content/walkthroughs/order.json"));
 });
@@ -169,10 +169,16 @@ test("a failing git command prints an atlas error, not a stack trace, and exits 
   assert.doesNotMatch(bad.out, /\n\s+at /);
 });
 
-test("atlas flow starts from a file:line inside a declaration, as the walkthrough brief promises", () => {
+test("atlas flow starts from a file:line inside a declaration, as the walkthrough brief promises, and check guides the writer through its skeleton", () => {
   const r = f.atlas("flow", "packages/api/src/server.ts:5", "--json");
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.path), ["packages/api/src/server.ts", "packages/store/src/orders.ts"]);
+  f.write("content/walkthroughs/server.json", r.out);
+  const c = f.atlas("check", "--no-model").out;
+  assert.match(c, /walkthrough\/server\/\S+: write its label and text/);
+  assert.match(c, /walkthrough\/server: delete the flow fields/);
+  assert.doesNotMatch(c, /walkthrough\/server: .*\(steps\./);
+  fs.rmSync(path.join(f.dir, "content/walkthroughs/server.json"));
 });
 
 test("a repository without Effect gets its package bins and entryCalls as entries, atlas flow starts from them through a bin that loads its built code lazily, and members named like Object.prototype keys analyze", () => {
