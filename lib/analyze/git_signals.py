@@ -1,10 +1,3 @@
-"""Git signals: hotspots, co-change coupling, ownership, and the commit log (the "why" source).
-
-A stand-in for code-maat's `revisions`, `coupling` and `entity-ownership` that needs no JVM.
-Coupling degree = shared revisions / mean revisions of the pair (code-maat's definition).
-A test file counts as a change to the file it tests when that file exists (x.test.ts -> x.ts,
-x_test.go -> x.go, tests/test_x.py -> x.py), so a feature and its test are one entity.
-"""
 import collections
 import json
 import pathlib
@@ -23,7 +16,7 @@ for f in src:
 MAX_CHANGESET, MIN_REVS, MIN_SHARED, MIN_COUPLING = 30, 3, 3, 30
 
 
-def entity(path):
+def source_path_for_change(path):
     if path in src:
         return path
     if path not in files:
@@ -53,7 +46,7 @@ for block in log.split("@@")[1:]:
             continue
         added, deleted, path = parts
         touched.append(path)
-        e = entity(path)
+        e = source_path_for_change(path)
         if e is None or added == "-":
             continue
         ents[e] = ents.get(e, 0) + int(added) + int(deleted)

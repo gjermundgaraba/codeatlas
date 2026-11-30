@@ -158,15 +158,14 @@ for f, tree in trees.items():
     names[f] = m
 
 
-def lookup(f, name, depth=0):
-    """What `name` at module level of `f` refers to, following in-repo `from x import y` chains."""
+def resolve_name_in_module(f, name, depth=0):
     v = names.get(f, {}).get(name)
     if not v or depth > 5:
         return None
     if v[0] == "from":
         tf, attr = v[1], v[2]
         sid = f"{tf}#{attr}"
-        return ("scope", sid) if sid in scopes else lookup(tf, attr, depth + 1)
+        return ("scope", sid) if sid in scopes else resolve_name_in_module(tf, attr, depth + 1)
     return v
 
 
@@ -187,10 +186,10 @@ def class_method(cid, meth, seen=None):
 
 def base_id(f, b):
     if isinstance(b, ast.Name):
-        v = lookup(f, b.id)
+        v = resolve_name_in_module(f, b.id)
         return v[1] if v and v[0] == "scope" and v[1] in classes else None
     if isinstance(b, ast.Attribute) and isinstance(b.value, ast.Name):
-        v = lookup(f, b.value.id)
+        v = resolve_name_in_module(f, b.value.id)
         if v and v[0] == "module":
             sid = f"{v[1]}#{b.attr}"
             return sid if sid in classes else None
@@ -215,8 +214,7 @@ def overrides(cid, meth):
     return out
 
 
-def target_of_scope(sid):
-    """A class called as a constructor runs its __init__ when it defines one."""
+def call_target(sid):
     if sid in classes:
         return class_method(sid, "__init__") or sid
     return sid
@@ -273,9 +271,9 @@ for f, tree in trees.items():
         if isinstance(n, ast.Call):
             fn = n.func
             if isinstance(fn, ast.Name):
-                v = lookup(f, fn.id)
+                v = resolve_name_in_module(f, fn.id)
                 if v and v[0] == "scope":
-                    add(fn, via="call", to=target_of_scope(v[1]), text=fn.id)
+                    add(fn, via="call", to=call_target(v[1]), text=fn.id)
                 elif v and v[0] == "external" and ext_system(v[1]):
                     add(fn, via="external", system=ext_system(v[1]), text=fn.id)
             elif isinstance(fn, ast.Attribute):
@@ -296,11 +294,11 @@ for f, tree in trees.items():
                             add(fn, via="call", to=t, text=text)
                             break
                 elif isinstance(base, ast.Name):
-                    v = lookup(f, base.id)
+                    v = resolve_name_in_module(f, base.id)
                     if v and v[0] == "module":
                         sid = f"{v[1]}#{fn.attr}"
                         if sid in scopes:
-                            add(fn, via="call", to=target_of_scope(sid), text=text)
+                            add(fn, via="call", to=call_target(sid), text=text)
                     elif v and v[0] == "scope" and v[1] in classes:
                         t = class_method(v[1], fn.attr)
                         if t:
