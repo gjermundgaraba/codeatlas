@@ -1,7 +1,7 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
-import { AtlasError, fail } from "./util.ts";
+import { AtlasError } from "./util.ts";
 import type { CallEntry, Calls, Cond, Files, Scope, Site, Units } from "./facts.ts";
 import { CONTEXT_RE, FUNCTION_PARAMETER_MEMBER, callTargets, contradicts, findScopes, paramTargets, scopeChain, type Bind } from "./facts.ts";
 
@@ -33,11 +33,19 @@ export const flow = (atlas: Atlas, entryArg: string, opts: FlowOpts = {}) => Eff
   if (!calls) return yield* new AtlasError({ message: "no facts/calls.json: call-level facts exist for TypeScript/JavaScript and Python; run `atlas analyze`, or trace this flow by hand with `atlas brief walkthrough`" });
   const units: Units = yield* readJSON(atlas.facts("units.json"), { framework: "", services: [], layers: [], externals: [], uses: [] });
   const head = (yield* readText(atlas.facts("head.txt"))).trim();
-  const traced = trace(calls, units, yield* readJSON(atlas.facts("files.json"), {}), head, entryArg, opts);
+  const route = {
+    hops: [yield* resolveStart(calls, entryArg), ...yield* Effect.forEach(names(opts.then), (x) => Effect.map(resolveStart(calls, x), (s) => ({ ...s, named: x })))],
+    target: opts.to ? yield* resolveTarget(calls, units, opts.to) : null,
+    via: yield* Effect.forEach(names(opts.via), (v) => { const xs = findScopes(calls, v); return xs.length ? Effect.succeed({ v, xs }) : Effect.fail(new AtlasError({ message: `--via "${v}" matches no declaration` })); }),
+  };
+  const traced = trace(calls, units, yield* readJSON(atlas.facts("files.json"), {}), head, entryArg, opts, route);
+  if (traced.error !== undefined) return yield* new AtlasError({ message: traced.error });
   return traced.skeleton(yield* loadLines(atlas.at(head), traced.files));
 });
+const names = (list = "") => list.split(",").map((x) => x.trim()).filter(Boolean);
 
-function trace(calls: Calls, units: Units, files: Files, head: string, entryArg: string, opts: FlowOpts) {
+interface Route { hops: Start[]; target: Target | null; via: { v: string; xs: string[] }[] }
+function trace(calls: Calls, units: Units, files: Files, head: string, entryArg: string, opts: FlowOpts, { hops, target, via: viaNamed }: Route) {
   const { scopes, sites, impls } = calls;
   const maxSteps = opts.max ?? 12, maxDepth = opts.depth ?? 16;
 
@@ -87,9 +95,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   for (const s of sites) if (s.via === "next") (namedBy.get(s.to!) ?? namedBy.set(s.to!, []).get(s.to!)!).push(s);
   const registrationsByBinding = new Map<string, Site[]>();
   for (const s of sites) if (s.via === "register" && s.bind) (registrationsByBinding.get(s.bind) ?? registrationsByBinding.set(s.bind, []).get(s.bind)!).push(s);
-  const start = resolveStart(calls, entryArg);
-  const target = opts.to ? resolveTarget(calls, units, opts.to) : null;
-  const viaNamed = (opts.via ?? "").split(",").map((v) => v.trim()).filter(Boolean).map((v) => { const xs = findScopes(calls, v); if (!xs.length) fail(`--via "${v}" matches no declaration`); return { v, xs }; });
+  const start = hops[0];
   const viaScopes = new Set(viaNamed.flatMap((x) => x.xs));
   const followTargets = (s: Site): string[] => s.via === "call" || s.via === "service" ? callTargets(impls, s)
     : s.via === "next" ? [s.to!]
@@ -215,7 +221,6 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const reached = (n: TraceNode): boolean => n.hit || n.kids.some(reached);
   const segments: TraceNode[] = [], reachingHops: TraceNode[] = [];
   const crossed = new Set<string>();
-  const hops: Start[] = [start, ...(opts.then ?? "").split(",").map((x) => x.trim()).filter(Boolean).map((x) => ({ ...resolveStart(calls, x), named: x }))];
   hops.forEach((h, hi) => {
   visited = new Set();
   const root = trace(h.scope, hi ? { kind: "then", entry: h.entry, named: h.named } : { kind: "entry", entry: h.entry });
@@ -264,11 +269,11 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   const traced = new Set<string>();
   segments.forEach((s) => walkNodes(s, (n) => traced.add(n.scope)));
   const unreached = viaNamed.filter(({ xs }) => !xs.some((x) => traced.has(x))).map(({ v }) => `"${v}"`);
-  if (unreached.length) fail(`--via ${unreached.join(", ")}: no traced path from ${entryArg} reaches it`);
+  if (unreached.length) return { error: `--via ${unreached.join(", ")}: no traced path from ${entryArg} reaches it` };
   segments.forEach((s) => keep(s, s));
-  if (target && !reachingHops.length) fail(calls.entries.some((e) => target.scopes.has(e.unit))
+  if (target && !reachingHops.length) return { error: calls.entries.some((e) => target.scopes.has(e.unit))
     ? `${opts.to} is an entry point that nothing traced from ${entryArg} calls; when something outside the code hands over to it, such as a browser, a person or a scheduler, name it with --then`
-    : `no traced path from ${entryArg} reaches ${opts.to} (calls, services, callbacks${opts.noCross ? "" : " and queues"}; try a larger --depth, or \`atlas query path\`)`);
+    : `no traced path from ${entryArg} reaches ${opts.to} (calls, services, callbacks${opts.noCross ? "" : " and queues"}; try a larger --depth, or \`atlas query path\`)` };
   walkNodes({ kids: segments } as TraceNode, (n) => {
     if (!n.scope) return;
     const handedOn = (n.reentries ?? []).filter((r) => r.kind !== "call" || writing.has(r.to)).map((r) => r.site);
@@ -423,36 +428,33 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   return { files: [...new Set(all.map((r) => r.n.file))], skeleton };
 }
 
-function resolveStart(calls: Calls, q: string): Start {
+const resolveStart = (calls: Calls, q: string) => Effect.gen(function* () {
   const es = calls.entries;
   const low = q.toLowerCase();
-  const pick = (xs: CallEntry[]) => {
-    if (xs.length === 1) return xs[0];
-    if (xs.length > 1) fail(`"${q}" matches several entry points; use one of:\n  ${xs.map((e) => `${e.file}:${e.line}  (${e.kind} ${e.label})`).join("\n  ")}`);
-    return null;
-  };
   const fl = q.match(/^(.+):(\d+)$/);
   if (fl) {
     const inFile = (f: string) => f === fl[1] || f.endsWith("/" + fl[1]), at = +fl[2];
     const scopes = Object.values(calls.scopes).filter((s) => inFile(s.file));
     const files = [...new Set([...es.filter((e) => inFile(e.file)).map((e) => e.file), ...scopes.map((s) => s.file)])];
-    if (files.length > 1) fail(`"${fl[1]}" matches several files; use one of:\n  ${files.join("\n  ")}`);
+    if (files.length > 1) return yield* new AtlasError({ message: `"${fl[1]}" matches several files; use one of:\n  ${files.join("\n  ")}` });
     const inner = [
       ...es.filter((e) => inFile(e.file) && e.line <= at && at <= e.end).map((e) => ({ size: e.end - e.line, hit: { scope: e.unit, entry: e } as Start })),
       ...scopes.filter((s) => s.start <= at && at <= s.end).map((s) => ({ size: s.end - s.start, hit: { scope: s.id } as Start })),
     ].sort((a, b) => a.size - b.size || +!!b.hit.entry - +!!a.hit.entry)[0];
     if (inner) return inner.hit;
   }
-  let e = pick(es.filter((e) => entryNamed(e, q)));
-  e ??= pick(es.filter((e) => e.label.toLowerCase().includes(low) || e.unit.split("#")[1] === q));
-  if (e) return { scope: e.unit, entry: e };
+  for (const xs of [es.filter((e) => entryNamed(e, q)), es.filter((e) => e.label.toLowerCase().includes(low) || e.unit.split("#")[1] === q)]) {
+    if (xs.length > 1) return yield* new AtlasError({ message: `"${q}" matches several entry points; use one of:\n  ${xs.map((e) => `${e.file}:${e.line}  (${e.kind} ${e.label})`).join("\n  ")}` });
+    if (xs.length) return { scope: xs[0].unit, entry: xs[0] };
+  }
   const sc = findScopes(calls, q);
   if (sc.length === 1) return { scope: sc[0] };
-  if (sc.length > 1) fail(`"${q}" is ambiguous; use one of:\n  ${sc.slice(0, 20).join("\n  ")}`);
-  fail(`no entry point or declaration matches "${q}"; see \`atlas query entries\``);
-}
+  if (sc.length > 1) return yield* new AtlasError({ message: `"${q}" is ambiguous; use one of:\n  ${sc.slice(0, 20).join("\n  ")}` });
+  return yield* new AtlasError({ message: `no entry point or declaration matches "${q}"; see \`atlas query entries\`` });
+});
 const entryNamed = (e: CallEntry, q: string) => [e.label, `${e.kind} ${e.label}`].some((x) => x.toLowerCase() === q.toLowerCase());
-function resolveTarget(calls: Calls, units: Units, q: string) {
+type Target = Effect.Success<ReturnType<typeof resolveTarget>>;
+const resolveTarget = (calls: Calls, units: Units, q: string) => Effect.gen(function* () {
   const ext = units.externals.find((x) => x.name === q || x.name.split(".").pop() === q);
   const scopesHit = new Set([...findScopes(calls, q), ...calls.entries.filter((e) => entryNamed(e, q)).map((e) => e.unit)]);
   const svc = units.services.find((s) => s.name === q || s.id === q);
@@ -460,9 +462,9 @@ function resolveTarget(calls: Calls, units: Units, q: string) {
   const table = q.replace(/^table:/, "");
   const call = (s: Site) => s.via !== "call" && (s.text === q || String(s.text).endsWith("." + q));
   const sitePred = (s: Site) => call(s) || (ext && (s.service === `external:${ext.name}` || s.system === ext.name)) || (s.via === "sql" && (s.writes!.includes(table) || s.reads!.includes(table))) || (s.via === "external" && s.system === q) || (svc && s.service === svc.id);
-  if (!scopesHit.size && !calls.sites.some(sitePred)) fail(`--to "${q}" matches no declaration, service, external system or table`);
+  if (!scopesHit.size && !calls.sites.some(sitePred)) return yield* new AtlasError({ message: `--to "${q}" matches no declaration, service, external system or table` });
   return { scopes: scopesHit, sites: sitePred };
-}
+});
 
 const shortId = (id: string) => (id.startsWith("external:") ? id.slice(9) : id.split("#")[1] ?? id);
 const slug = (s: string) => s.toLowerCase().replace(/\(.*$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "flow";

@@ -37,9 +37,6 @@ export type AtlasConfig = typeof AtlasConfig.Type;
 export type CitedMap = Record<string, Cited>;
 
 export class AtlasError extends Schema.TaggedError<AtlasError>()("AtlasError", { message: Schema.String }) {}
-export function fail(message: string): never {
-  throw new AtlasError({ message });
-}
 
 export const hash16 = (text: string) => crypto.createHash("sha256").update(text).digest("hex").slice(0, 16);
 export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c as "&"]);

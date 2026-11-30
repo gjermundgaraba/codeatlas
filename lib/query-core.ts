@@ -23,7 +23,7 @@ export type Params = Record<string, string | undefined>;
 export interface Part { node?: string; plain?: boolean; at?: boolean | number; hide?: boolean; thing?: string; label?: string; text?: string; code?: string; ev?: { file: string; line?: number | undefined } | null; paren?: boolean }
 export interface Row { parts: (string | Part)[]; depth?: number; detail?: Row[] }
 export type Answer = { q: string; title: string; summary: string; rows: Row[]; json: unknown; empty: boolean; error?: undefined; choices?: undefined } | { q: string; error: string; choices: string[] };
-type Resolved = { ids: string[]; label?: string; group?: string; key?: string; file?: string; module?: string; filesIn?: Set<string>; ambiguous?: undefined } | { ambiguous: string[]; ids?: undefined };
+type Resolved = { ids: string[]; label?: string; group?: Level | "file"; key?: string; file?: string; module?: string; filesIn?: Set<string>; ambiguous?: undefined } | { ambiguous: string[]; ids?: undefined };
 
 export type QuestionArg = "thing" | "to" | "focus";
 export const QUESTIONS: { q: string; ask: string; args: QuestionArg[]; opts: string[]; help: string; needs?: string }[] = [
@@ -64,14 +64,13 @@ export function buildIndex({ graph, units = null, entries = [], files = {}, file
   return { graph, units, entries, files, fileEdges, components, moduleOrder, modIndex, nodes, out, inn, covered, unitOwners: undefined as Map<string, string> | undefined };
 }
 
-const GROUP_RE = /^(module|file|component|unit):(.+)$/;
 export function resolveThing(ix: Index, raw: unknown): Resolved {
   const q = String(raw ?? "").trim();
   if (!q) return { ids: [] };
   const inFiles = (set: Set<string>) => [...ix.nodes.values()].filter((n) => n.kind !== "Entry" && n.file && set.has(n.file)).map((n) => n.id);
   const g = q.match(GROUP_RE);
   if (g) {
-    const kind = g[1], v = g[2];
+    const kind = g[1] as Level | "file", v = g[2];
     if (kind === "unit") {
       const ids = unitMembers(ix, v);
       return ids.length ? { ids, label: ix.nodes.get(v)?.label ?? v, group: "unit", key: v } : { ids: [] };
@@ -101,12 +100,12 @@ export function resolveThing(ix: Index, raw: unknown): Resolved {
   if (mod.length) { const set = new Set(mod); return { ids: inFiles(set), label: q, module: q, filesIn: set }; }
   return { ids: [] };
 }
-class Unresolved extends Error { choices: string[]; constructor(msg: string, choices: string[] = []) { super(msg); this.choices = choices; } }
-function must(ix: Index, q: unknown, what = "thing") {
-  if (!String(q ?? "").trim()) throw new Unresolved(`name a ${what}`);
+type Unanswered = Extract<Answer, { error: string }>;
+function must(ix: Index, question: string, q: unknown, what = "thing"): Extract<Resolved, { ids: string[] }> | Unanswered {
+  if (!String(q ?? "").trim()) return { q: question, error: `name a ${what}`, choices: [] };
   const r = resolveThing(ix, q);
-  if (r.ambiguous) throw new Unresolved(`"${q}" is ambiguous; use one of:\n  ${r.ambiguous.slice(0, 20).join("\n  ")}`, r.ambiguous.slice(0, 20));
-  if (!r.ids.length) throw new Unresolved(`nothing in the graph matches "${q}" (try a declaration name, a file path or a module)`);
+  if (r.ambiguous) return { q: question, error: `"${q}" is ambiguous; use one of:\n  ${r.ambiguous.slice(0, 20).join("\n  ")}`, choices: r.ambiguous.slice(0, 20) };
+  if (!r.ids.length) return { q: question, error: `nothing in the graph matches "${q}" (try a declaration name, a file path or a module)`, choices: [] };
   return r as Extract<Resolved, { ids: string[] }>;
 }
 
@@ -132,14 +131,17 @@ function unitOwners(ix: Index) {
 }
 
 const STRUCTURAL = new Set<EdgeKind>(["ref", "ref-type", "import", "import-type"]);
-type Level = { label: string; owner: (ix: Index) => (n: Node) => string | undefined; edge: (e: Edge, ix: Index) => boolean };
-export const LEVELS: Record<string, Level> = {
-  module: { label: "Modules", owner: (ix) => (n) => (n.file ? ix.files[n.file]?.module : undefined), edge: (e) => STRUCTURAL.has(e.kind) },
-  component: { label: "Components", owner: (ix) => (n) => (n.file ? ix.components?.[n.file] : undefined), edge: (e) => STRUCTURAL.has(e.kind) },
-  unit: { label: "Effect services", owner: (ix) => { const own = unitOwners(ix); return (n) => own.get(n.id); }, edge: (e, ix) => STRUCTURAL.has(e.kind) || (e.kind === "needs" && ix.nodes.get(e.to)?.kind === "External") },
-};
+type LevelSpec = { label: string; available: (ix: Index) => boolean; owner: (ix: Index) => (n: Node) => string | undefined; edge: (e: Edge, ix: Index) => boolean };
+export const LEVELS = {
+  module: { label: "Modules", available: () => true, owner: (ix) => (n) => (n.file ? ix.files[n.file]?.module : undefined), edge: (e) => STRUCTURAL.has(e.kind) },
+  component: { label: "Components", available: (ix) => Object.keys(ix.components ?? {}).length > 0, owner: (ix) => (n) => (n.file ? ix.components?.[n.file] : undefined), edge: (e) => STRUCTURAL.has(e.kind) },
+  unit: { label: "Effect services", available: (ix) => !!ix.units?.services.length, owner: (ix) => { const own = unitOwners(ix); return (n) => own.get(n.id); }, edge: (e, ix) => STRUCTURAL.has(e.kind) || (e.kind === "needs" && ix.nodes.get(e.to)?.kind === "External") },
+} satisfies Record<string, LevelSpec>;
+export type Level = keyof typeof LEVELS;
+export const LEVEL_NAMES = Object.keys(LEVELS) as Level[];
+const GROUP_RE = new RegExp(`^(file|${LEVEL_NAMES.join("|")}):(.+)$`);
 export function levels(ix: Index) {
-  return Object.keys(LEVELS).filter((l) => l === "module" || (l === "component" ? ix.components && Object.keys(ix.components).length : ix.units?.services?.length));
+  return LEVEL_NAMES.filter((l) => LEVELS[l].available(ix));
 }
 
 const show = (ix: Index, id: string) => {
@@ -152,11 +154,6 @@ const show = (ix: Index, id: string) => {
 const evOf = (e: Edge) => (e.file ? { file: e.file, line: e.line } : null);
 
 export function ask(ix: Index, q: string, params: Params = {}, opts: QueryOpts = {}): Answer {
-  try { return answer(ix, q, params, opts); }
-  catch (e) { if (e instanceof Unresolved) return { q, error: e.message, choices: e.choices }; throw e; }
-}
-
-function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
   const walks = (k: EdgeKind) => follows(k, !!opts.types);
   const noTests = (id: string) => !ix.nodes.get(id)?.test || opts.tests;
   const rows: Row[] = [];
@@ -164,7 +161,9 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
   const res = (title: string, summary: string, json: unknown, empty = false) => ({ q, title, summary, rows, json, empty });
 
   if (q === "path") {
-    const a = must(ix, params.thing, "start"), b = must(ix, params.to, "goal");
+    const a = must(ix, q, params.thing, "start"), b = must(ix, q, params.to, "goal");
+    if ("error" in a) return a;
+    if ("error" in b) return b;
     const goal = new Set(b.ids);
     const starts = a.ids.filter(noTests).length ? a.ids.filter(noTests) : a.ids;
     const prev = new Map<string, Edge | null>(starts.map((id) => [id, null]));
@@ -189,9 +188,10 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
   }
 
   if (q === "who-provides") {
-    const r = must(ix, params.thing, "service");
+    const r = must(ix, q, params.thing, "service");
+    if ("error" in r) return r;
     const svcIds = r.ids.filter((id) => ix.nodes.get(id)?.service || ix.nodes.get(id)?.kind === "External");
-    if (!svcIds.length) throw new Unresolved(`${r.label} is not an Effect service or external; who-provides answers for services`);
+    if (!svcIds.length) return { q, error: `${r.label} is not an Effect service or external; who-provides answers for services`, choices: [] };
     const list = svcIds.map((id) => {
       const providers = (ix.out.get(id) ?? []).filter((e) => e.kind === "provided-by").map((e) => e.to);
       return { service: id, providers: providers.map((p) => ({ id: p, test: !!ix.nodes.get(p)?.test, composedInto: chainUp(ix, p) })), external: ix.nodes.get(id)?.kind === "External" };
@@ -213,7 +213,8 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
   }
 
   if (q === "uses") {
-    const r = must(ix, params.thing);
+    const r = must(ix, q, params.thing);
+    if ("error" in r) return r;
     const set = new Set(r.ids);
     const best = new Map<string, Edge>();
     for (const e of r.ids.flatMap((id) => ix.inn.get(id) ?? [])) {
@@ -227,7 +228,8 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
   }
 
   if (q === "blast") {
-    const r = must(ix, params.thing);
+    const r = must(ix, q, params.thing);
+    if ("error" in r) return r;
     const depth = +(opts.depth ?? 99);
     const seen = new Map<string, number>(r.ids.map((id) => [id, 0]));
     let frontier = [...r.ids];
@@ -254,7 +256,9 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
   }
 
   if (q === "why") {
-    const a = must(ix, params.thing), b = must(ix, params.to);
+    const a = must(ix, q, params.thing), b = must(ix, q, params.to);
+    if ("error" in a) return a;
+    if ("error" in b) return b;
     const bs = new Set(b.ids);
     const lvl = a.group && a.group === b.group && LEVELS[a.group === "file" ? "module" : a.group];
     const keep = (e: Edge) => (lvl ? lvl.edge(e, ix) && noTests(e.to) : follows(e.kind, true));
@@ -293,7 +297,7 @@ function answer(ix: Index, q: string, params: Params, opts: QueryOpts): Answer {
     }
     return res(title, `Files most related to ${JSON.stringify(words.join(" "))} (personalized PageRank over imports):`, top.map(([f, r, seed]) => ({ file: f, score: +r.toFixed(4), matched: seed > 0 })));
   }
-  throw new Unresolved(`unknown question "${q}"; ask one of ${QUESTIONS.map((x) => x.q).join(", ")}`);
+  return { q, error: `unknown question "${q}"; ask one of ${QUESTIONS.map((x) => x.q).join(", ")}`, choices: [] };
 }
 
 const evText = (e: Edge) => (e.file ? (e.line ? `${e.file}:${e.line}` : `import in ${e.file}`) : "");
@@ -326,9 +330,8 @@ function repoMap(ix: Index, words: string[], limit: number): [string, number, nu
 }
 
 export type Matrix = ReturnType<typeof matrix>;
-export function matrix(ix: Index, { level = "module", tests = false }: { level?: string; tests?: boolean } = {}) {
+export function matrix(ix: Index, { level = "module", tests = false }: { level?: Level; tests?: boolean } = {}) {
   const L = LEVELS[level];
-  if (!L) throw new Error(`unknown level ${level}; use ${Object.keys(LEVELS).join(", ")}`);
   const own = L.owner(ix);
   const live = (n: Node | undefined): n is Node => !!n && (tests || !n.test);
   const firstFileByGroup = new Map<string, string | undefined>();
