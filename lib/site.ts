@@ -9,7 +9,7 @@ import type { Reflexion } from "./reflexion.ts";
 import type { Change } from "./diff.ts";
 import { linker, type Modules, type WalkthroughSpec } from "./facts.ts";
 import type { RulesResult } from "./rules.ts";
-import { VERDICTS, citationGroups, loadDiagrams, markdownLines, loadPages, type Claim, type Evidence, type parseDiagram } from "./content.ts";
+import { VERDICTS, citationGroups, loadDiagrams, markdownLines, loadPages, type Claim, type Evidence } from "./content.ts";
 import { invariantsPage } from "./rules.ts";
 import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
@@ -26,7 +26,7 @@ interface WtSpec {
 }
 interface EvalSpec { title?: string; columns?: string[]; rows?: (unknown[] | Record<string, unknown>)[]; notes?: string }
 interface ChartFacts { hot: any[]; coup: any[]; clusters: any; modules: Modules; gs: { months: number; commits: number } | null }
-interface ModelView { id: string; title: string; description: string; width: number | undefined; dynamic: boolean }
+interface ModelView { id: string; title: string; description: string; width: number | undefined }
 interface NavItem { group: string; href: string; title: string; order: number }
 
 export const buildSite = (atlas: Atlas, { model = true } = {}) =>
@@ -82,7 +82,7 @@ const loadSite = (atlas: Atlas, out: string, model: boolean) =>
     };
   });
 
-function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkthroughs, views, diagrams, evals, agentFiles: drafts, facts, likec4Model: lm, viewerOk, inlineOk, rules, changes, reflexion, summary }: Effect.Success<ReturnType<typeof loadSite>>, lines: (p: string) => string[] | null) {
+function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, refresh, pages, walkthroughs, views, diagrams, evals, agentFiles: drafts, facts, likec4Model: lm, viewerOk, inlineOk, rules, changes, reflexion, summary }: Effect.Success<ReturnType<typeof loadSite>>, lines: (p: string) => string[] | null) {
   const short = head.slice(0, 8);
   const link = linker(atlas.config.repoUrl, head);
   const claimById = new Map(claims.map((c) => [c.id, c]));
@@ -91,7 +91,7 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
   const verdicts = claims.reduce((a: Record<string, number>, c) => (c.audit ? ((a[c.audit.verdict] = (a[c.audit.verdict] ?? 0) + 1), a) : a), {});
 
   let modelViews: ModelView[] = [];
-  if (lm?.views) modelViews = Object.values(lm.views as Record<string, any>).map((v) => ({ id: v.id, title: v.title ?? v.id, description: v.description?.txt ?? v.description ?? "", width: v.bounds?.width, dynamic: v._type === "dynamic" }));
+  if (lm?.views) modelViews = Object.values(lm.views as Record<string, any>).map((v) => ({ id: v.id, title: v.title ?? v.id, description: v.description?.txt ?? v.description ?? "", width: v.bounds?.width }));
   const viewerHref = (id: string) => (viewerOk ? `model/index.html#/view/${encodeURIComponent(id)}/` : "#");
   const modelFigure = (id: string, caption: string, up: string) => {
     const v = modelViews.find((v) => v.id === id);
@@ -156,17 +156,32 @@ function renderSite(atlas: Atlas, { head, explore, claims, refresh, pages, walkt
 
   const embed = (kind: string, arg: string, caption: string, rel: string, ev: CitedMap) => {
     const up = upOf(rel);
-    if (kind === "view" && diagrams.has(arg)) return diagramFigure(diagrams.get(arg)!, caption, ev);
+    if (kind === "view" && diagrams.has(arg)) return diagramFigure(diagrams.get(arg)!.spec, caption, ev);
     if (kind === "view") return `<iframe class="view" src="${up}views/${esc(arg)}.html" title="${esc(caption || arg)}" loading="lazy"></iframe>${caption ? `<p class="ui-caption">${esc(caption)}</p>` : ""}`;
-    if (kind === "walkthrough") { const w = walkthroughs.find((w) => w.id === arg); return `<div class="cards"><a class="card" href="${up}walkthroughs/${esc(arg)}.html"><span class="t">${esc(caption || w?.spec.label || arg)}</span><span class="s">${esc(w?.spec.title ?? "missing walkthrough")}</span></a></div>`; }
+    if (kind === "walkthrough") return walkthroughFigure(arg, caption, up, ev);
     if (kind === "model") return modelFigure(arg, caption, up);
     if (kind === "chart") return chart(arg, facts, caption);
     if (kind === "eval") return evalTable(evals[arg], arg);
     if (kind === "agentfile") return agentDiff(arg);
     return explore.embed(arg, caption, up, (p, a, b) => { const k = evidencePayload(ev, p, a, b, ""); return [k, ev[k]]; }, lines);
   };
-  const diagramFigure = (dg: ReturnType<typeof parseDiagram>, caption: string, ev: CitedMap) => {
-    const d = dg.spec;
+  const walkthroughFigure = (id: string, caption: string, up: string, ev: CitedMap) => {
+    const w = walkthroughs.find((w) => w.id === id)!;
+    const lane = (p: string) => graphFacts.owner[p] ?? path.posix.dirname(p);
+    const lanes = new Map<string, { id: string; label: string; sub: string }>();
+    let from: string | undefined;
+    const edges = w.spec.steps.map((st) => {
+      const to = lane(st.path);
+      if (!lanes.has(to)) lanes.set(to, { id: to, label: lm?.elements?.[`system.${to}`]?.title ?? to, sub: to.split(".")[0] });
+      const [a, b] = st.lines[0];
+      const edge = { from: from ?? to, to, label: st.label, evidence: `${st.path}#L${a}-L${b ?? a}`, dashed: !!st.boundary };
+      from = to;
+      return edge;
+    });
+    const step = `<a href="${up}walkthroughs/${esc(id)}.html">Step through the code</a>`;
+    return diagramFigure({ title: w.spec.title, kind: "sequence", nodes: [...lanes.values()], edges }, caption || w.spec.label || id, ev).replace("</figcaption>", ` ${step}</figcaption>`);
+  };
+  const diagramFigure = (d: any, caption: string, ev: CitedMap) => {
     const k = (x: { evidence?: string; label?: string }) => { const m = String(x.evidence ?? "").match(/^(.+?)#L(\d+)(?:-L(\d+))?$/); return m ? evidencePayload(ev, m[1], +m[2], +(m[3] ?? m[2]), x.label ?? "") : undefined; };
     const data = { title: d.title, kind: d.kind, nodes: d.nodes.map((n: any) => ({ id: n.id, label: n.label, sub: n.sub, highlight: !!n.highlight, k: k(n) })), edges: d.edges.map((e: any) => ({ from: e.from, to: e.to, label: e.label, highlight: !!e.highlight, dashed: !!e.dashed, k: k(e) })) };
     return `<figure class="diagram"><p class="dg-title">${esc(d.title)}</p><script type="application/json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script><figcaption class="ui-caption">${esc(String(caption || d.caption || "").replace(/([^.])$/, "$1."))}${caption || d.caption ? " " : ""}Select an arrow or box for the code behind it.</figcaption></figure>`;
@@ -324,10 +339,10 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
       card("claims.html", "Claims and verdicts", `${claims.length} claims${audited ? `, ${audited} audited` : ""}`),
     ];
     const shape = modelViews.find((v) => v.id === "containers");
-    const flows = modelViews.filter((v) => v.dynamic).slice(0, 2);
+    const flows = [...walkthroughs].sort((a, b) => (a.spec.order ?? 100) - (b.spec.order ?? 100)).slice(0, 2);
     const pictures = [
       shape ? `<h2>The system</h2>${modelFigure(shape.id, shape.title, "")}` : "",
-      flows.length ? `<h2>How work moves through it</h2>${flows.map((v) => modelFigure(v.id, v.title, "")).join("")}` : "",
+      flows.length ? `<h2>How work moves through it</h2>${flows.map((w) => walkthroughFigure(w.id, "", "", ev)).join("")}` : "",
       changes.length ? `<h2>Recent changes</h2><div class="cards">${changes.slice(-6).reverse().map((c) => card(`changes/${c.id}.html`, c.subject, `${c.files.length} files, ${c.edgesAdded.length} new and ${c.edgesRemoved.length} removed dependencies`)).join("")}</div>` : "",
     ].join("");
     const trust = `<p class="ui-caption">${claims.length} claims checked against commit <code>${short}</code>${audited ? `; ${audited} audited, ${verdicts.wrong ?? 0} wrong` : ""}${refresh ? `; ${refresh.stale.length} stale at ${refresh.to.slice(0, 8)}` : ""}.</p>`;

@@ -41,6 +41,8 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const pages = yield* loadPages(atlas);
   const views = new Set((yield* listFiles(atlas.content("views"))).map((f) => path.basename(f)));
   const slugs = new Set(pages.map((p) => p.slug));
+  const walkthroughs = yield* listFiles(atlas.content("walkthroughs"), ".json");
+  const walkthroughIds = new Set(walkthroughs.map((f) => path.basename(f, ".json")));
   const proseClaims = (slug: string, file: string, text: string, offset: number) => Effect.gen(function* () {
     let n = 0;
     for (const [li, { line, prose }] of markdownLines(text).entries()) {
@@ -48,6 +50,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const at = `${file}:${li + 1 + offset}`;
       if (/\bUNVERIFIED:/.test(line)) unverified++;
       for (const m of line.matchAll(/!\[[^\]]*\]\(view:([^)\s]+)\)/g)) if (![".json", ".html"].some((x) => views.has(m[1] + x))) problems.push(`${at}: view:${m[1]} has no content/views/${m[1]}.json or .html`);
+      for (const m of line.matchAll(/!\[[^\]]*\]\(walkthrough:([^)\s]+)\)/g)) if (!walkthroughIds.has(m[1])) problems.push(`${at}: walkthrough:${m[1]} has no content/walkthroughs/${m[1]}.json`);
       for (const m of line.matchAll(/\[\[([a-z0-9][a-z0-9/-]*)\]\]/g)) if (!slugs.has(m[1])) problems.push(`${at}: dangling [[${m[1]}]]`);
       for (const g of citationGroups(line)) {
         const evidence = yield* citations(g.items, at);
@@ -59,14 +62,13 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   for (const page of pages) {
     const n = yield* proseClaims(page.slug, page.slug, page.body, page.bodyOffset);
     if (page.slug === "guide") {
-      const pictures = (page.body.match(/!\[[^\]]*\]\((?:view|model):/g) ?? []).length;
-      if (pictures < 3) problems.push(`guide: ${pictures} diagrams; embed at least 3 (view: or model:)`);
+      const pictures = (page.body.match(/!\[[^\]]*\]\((?:view|model|walkthrough):/g) ?? []).length;
+      if (pictures < 3) problems.push(`guide: ${pictures} diagrams; embed at least 3 (view:, model: or walkthrough:)`);
     }
     if (page.meta.requireCitations !== false && page.kind !== "note" && n === 0) problems.push(`${page.slug}: no citations (set requireCitations: false in frontmatter for prose-only pages)`);
   }
   if (pages.some((p) => p.body.match(QUERY_EMBED_RE))) problems.push(...checkQueryEmbeds(yield* facts, pages));
 
-  const walkthroughs = yield* listFiles(atlas.content("walkthroughs"), ".json");
   for (const f of walkthroughs) {
     const slug = "walkthrough/" + path.basename(f, ".json");
     const raw = yield* readText(f);

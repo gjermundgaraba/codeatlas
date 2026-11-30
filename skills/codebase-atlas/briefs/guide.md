@@ -1,12 +1,12 @@
 # Guide brief: the architecture guide
 
-You are writing `{{ATLAS}}/content/pages/guide.md`, the one page a reader opens first to understand the repository at {{TARGET}}. The reader is {{READER}}. Follow the style of matklad's ARCHITECTURE.md: a short bird's-eye view, then a codemap that says where things live, then the cross-cutting rules. The reader should get the shape of the system from the diagrams before reading any paragraph: the guide embeds at least 3 diagrams (`view:` or `model:`), and every section that explains how something moves gets one. It names files and symbols so the reader can search for them, and it stays short enough to read in 10 minutes, because it should change rarely.
+You are writing `{{ATLAS}}/content/pages/guide.md`, the one page a reader opens first to understand the repository at {{TARGET}}. The reader is {{READER}}. Follow the style of matklad's ARCHITECTURE.md: a short bird's-eye view, then a codemap that says where things live, then the cross-cutting rules. The reader should get the shape of the system from the diagrams before reading any paragraph: the guide embeds at least 3 diagrams (`model:`, `walkthrough:` or `view:`), and every section that explains how something moves gets one. It names files and symbols so the reader can search for them, and it stays short enough to read in 10 minutes, because it should change rarely.
 
 Work read-only on the target. Write only `guide.md` and the diagrams you embed, as `{{ATLAS}}/content/views/<name>.json`.
 
 ## Inputs
 
-`{{ATLAS}}/work/plan.md` (reader questions, flows, views), `{{ATLAS}}/facts/SUMMARY.md`, the wiki pages in `{{ATLAS}}/content/pages/wiki/` when they exist, and the model views in `{{ATLAS}}/content/model/views.c4`. Use `atlas query` and the wiki, if there is one, to find where things are, then open the code yourself: every claim you write is checked again.
+`{{ATLAS}}/work/plan.md` (reader questions, flows, views), `{{ATLAS}}/facts/SUMMARY.md`, and the wiki pages in `{{ATLAS}}/content/pages/wiki/` when they exist. The model writer works alongside you and always writes the view `containers`; embed it by that id. Use `atlas query` and the wiki, if there is one, to find where things are, then open the code yourself: every claim you write is checked again.
 
 ## Page shape
 
@@ -22,9 +22,9 @@ summary: <one line for the home page card>
 ```
 
 1. One paragraph: what the system is, in plain words.
-2. `## Bird's-eye view`: how a request or event moves through the system, in 2–4 paragraphs, with one embedded containers view and one checked flow diagram of the main request or event path.
+2. `## Bird's-eye view`: how a request or event moves through the system, in 2–4 paragraphs, with the containers view and the walkthrough of the main flow embedded.
 3. `## Codemap`: one bullet per top-level area, bold path first, saying what it owns and naming its key symbols. Link the area's wiki page with `[[wiki/<slug>]]` when one exists.
-4. `## Flows`: one short subsection per planned flow, each embedding a checked `sequence` diagram (or the flow's LikeC4 dynamic view) and linking its walkthrough.
+4. `## Flows`: one short subsection per planned flow, each embedding its walkthrough and saying in two or three sentences what to watch for in it.
 5. `## Cross-cutting concerns`: invariants, error handling, persistence, testing, deployment: the rules a change must respect.
 6. `## Glossary`: the domain words a newcomer will meet, one line each.
 7. `## Check yourself`: 4–6 questions with answers in a collapsed `<details>` block.
@@ -37,11 +37,11 @@ Write each embed on its own line:
 
 - `![Containers](model:containers)` opens a LikeC4 view by its id.
 - `![Gate flow](view:seq-gate)` draws the checked diagram `content/views/seq-gate.json` inline.
-- `![Gate walkthrough](walkthrough:gate)` links a walkthrough.
+- `![Gate walkthrough](walkthrough:gate)` draws the walkthrough `content/walkthroughs/gate.json` as a sequence diagram, one lane per model component its steps run in and one arrow per step, each opening the step's code, with a link to step through it. The walkthrough writers work alongside you, so `atlas check` reports a `walkthrough:` embed as missing until they finish; take the ids from the plan.
 - `![Hotspots](chart:hotspots)` (also `coupling`, `clusters`, `modules`) renders a chart from `facts/`.
 - `![Who provides the outbox](query:who-provides?thing=Outbox)` pins one `atlas query` answer, with its `file:line` evidence, rendered at build time. Parameters are `thing`, `to` and `focus`, plus `types`, `tests`, `depth` and `limit` (for example `query:path?thing=handleRequest&to=SqlClient`, `query:uses?thing=module:apps/api/src/billing`). `atlas check` reports a pinned answer that no longer resolves, is ambiguous or comes back empty, so run the query on the command line first and pin only answers that hold. Use one where a reader would otherwise ask "who provides this?" or "how does A reach B?"; it stays correct as the code changes because the build recomputes it.
 
-A diagram is a JSON file `content/views/<name>.json` that the site draws inline and `atlas check` verifies:
+Draw your own diagram only for a mechanism no walkthrough or model view shows, such as a retry loop or a state machine. It is a JSON file `content/views/<name>.json` that the site draws inline and `atlas check` verifies:
 
 ```json
 {"title": "<the one sentence the diagram proves>", "kind": "flow",
@@ -53,4 +53,4 @@ A diagram is a JSON file `content/views/<name>.json` that the site draws inline 
 
 ## Done when
 
-`node <codeatlas>/bin/atlas.ts build` from {{ATLAS}} prints no problems, the guide embeds at least 3 diagrams, and you have opened the built `guide.html` and checked that every diagram draws and its arrows open the cited lines. Your final message lists the reader questions from the plan that the guide answers and those it leaves to the walkthroughs or the model views.
+`node <codeatlas>/bin/atlas.ts check --no-model` from {{ATLAS}} prints no problem in `guide.md` or your diagrams except `walkthrough:` embeds whose writers have not finished, and the guide embeds at least 3 diagrams. The orchestrator builds the site and looks at it once every writer is done. Your final message lists the reader questions from the plan that the guide answers and those it leaves to the walkthroughs or the model views.

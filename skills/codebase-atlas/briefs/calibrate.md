@@ -2,7 +2,7 @@
 
 You are planning an atlas of the repository at {{TARGET}}. The atlas lives at {{ATLAS}}, and its reader is {{READER}}. Your plan decides what every later writer covers, so a module you leave out will be missing from the whole atlas; omissions were the largest weakness of every unplanned overview we measured.
 
-Work read-only on the target. Write only `{{ATLAS}}/work/plan.md` and the `model` section of `{{ATLAS}}/atlas.json`.
+Work read-only on the target. Write only `{{ATLAS}}/work/plan.md`, the `model` section of `{{ATLAS}}/atlas.json`, and the store and external elements `model.externals` names in `{{ATLAS}}/content/model/system.c4`.
 
 ## Read first
 
@@ -15,13 +15,13 @@ Work read-only on the target. Write only `{{ATLAS}}/work/plan.md` and the `model
 1. **Reader and questions.** 8–12 questions the reader must be able to answer after using the atlas, such as "where does a webhook become a database row?" or "what must I run before handing off a change?". Take them from what the code makes hard: hidden coupling, hotspots, non-obvious entry points, rules in AGENTS.md.
 2. **Containers and components.** The deployable units (from Dockerfiles, deploy configs, package manifests) and, inside each, 5–15 components that a person would name. Name each with a lowerCamel id, a title, a technology and one sentence about what its code does (deployment belongs in the model's deployment view). Base boundaries on folders first; use `facts/clusters.json` only to notice where co-change disagrees with folders, and say how you resolved each disagreement.
 3. **Wiki page plan**, only when a wiki was asked for. One slug per page (8–20 pages for a mid-size repository), each with the files or folders it covers and the pages it depends on. Order them in waves: a page comes after every page it depends on. Every module in SUMMARY.md must belong to a page; list any you exclude on purpose and why.
-4. **Flows.** The 2–3 end-to-end flows worth a walkthrough: each crosses at least three components and is something the reader will debug or change. For each, give an id, the trigger, where it ends, and the entry file.
-5. **Views.** The diagrams the guide needs, usually a context view, a containers view and one sequence view per flow.
+4. **Flows.** The 2–3 end-to-end flows worth a walkthrough, most important first (the home page draws the first two): each crosses at least three components and is something the reader will debug or change. For each, give an id, the trigger, where it ends, and the entry file.
+5. **Views.** The model views the guide needs, usually a context view and a containers view; each flow is drawn from its walkthrough.
 6. **Out of scope.** Generated code, vendored code, leftovers.
 
 ## Update atlas.json
 
-Write the containers and components as rules, then run `node <codeatlas>/bin/atlas.ts analyze` from {{ATLAS}} and read the `files match no model.components rule` line it prints; adjust the rules until only files you accept as unplaced remain. The rule format:
+Write the containers and components as rules, then run `node <codeatlas>/bin/atlas.ts analyze` from {{ATLAS}} and read the `files match no model.components rule` line it prints; adjust the rules until only files you accept as unplaced remain. Then run `node <codeatlas>/bin/atlas.ts query matrix --level component` and look at each cycle and upward dependency: when one file alone makes it, because the file sits in the wrong component (a composition file that wires every layer, or a shared helper such as settings or a worker loop kept next to the entry point), put its path in the rule of the component it belongs to (adding a rule for a folder component that has none) and run `analyze` again. These rules are final once you hand off: the later stages read `facts/` while they work, so nothing reruns `analyze` until they finish. The rule format:
 
 ```json
 "model": {
@@ -32,7 +32,7 @@ Write the containers and components as rules, then run `node <codeatlas>/bin/atl
 
 `paths` entries are regular expressions matched against repo-relative paths; the first matching component wins, so put narrow rules before broad ones.
 
-If `facts/units.json` exists (a framework adapter, such as Effect, found services, layers and entry points), also decide whether components should come from those units. Add `"componentsFrom": "units"` to `model` when the code declares its parts as services: each service then becomes a component with the layers that provide it and the helpers only they use, nested inside the folder component it lives in, and its edges come from what each provider requires instead of from imports. Keep the folder rules either way; they become the grouping level, and code without units keeps its import edges. Map each external platform service the units require (`units.json` `externals`) onto a hand-owned element (`element`), name the external element it generates (`title`), or drop context services that are not systems (`false`), with `externals` in `model`:
+If `facts/units.json` exists (a framework adapter, such as Effect, found services, layers and entry points), also decide whether components should come from those units. Add `"componentsFrom": "units"` to `model` when the code declares its parts as services: each service then becomes a component with the layers that provide it and the helpers only they use, nested inside the folder component it lives in, and its edges come from what each provider requires instead of from imports. Keep the folder rules either way; they become the grouping level, and code without units keeps its import edges. Map each external platform service the units require (`units.json` `externals`) onto a hand-owned element (`element`, a `system.<id>` such as a database, which you add to `content/model/system.c4` with `metadata { source 'static' evidence '<the file that yields the service>' }` so the model validates; the Model stage refines it), name the external element it generates (`title`), or drop context services that are not systems (`false`), with `externals` in `model`:
 
 ```json
 "model": { "componentsFrom": "units", "externals": { "SqlClient.SqlClient": { "element": "system.appDb" }, "Metrics.Registry": false } }
