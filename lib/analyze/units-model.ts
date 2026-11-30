@@ -1,7 +1,8 @@
 import path from "node:path";
 import { citation, q, type AtlasConfig } from "../util.ts";
-import { CONTEXT_RE, type Entry, type Files, type Graph, type Layer, type Service, type Units } from "../facts.ts";
+import { type Entry, type Files, type Graph, type Layer, type Service, type Units } from "../facts.ts";
 import { EDGES } from "../edges.ts";
+import { CONTEXT_RE } from "./effect.ts";
 
 interface EntryUnit { unit: string; kind?: string; label: string; file: string; line: number | undefined; wiring?: boolean }
 interface UnitComp {

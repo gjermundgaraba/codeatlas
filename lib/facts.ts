@@ -32,7 +32,6 @@ export interface Graph { head?: string; decls: Record<string, Decl>; refs: Ref[]
 
 export interface Service { id: string; name: string; key?: string; file: string; start: number; end: number; style: string; providedBy: string[]; usedBy: string[] }
 export interface Layer { id: string; name: string; file: string; start: number; end: number; provides: string[]; requires: string[]; composes: string[]; kinds: string[] }
-export const CONTEXT_RE = /^(HttpServerRequest|HttpServerResponse|HttpRouter|HttpApp|Scope|Tracer|Clock|Random|Logger|ConfigProvider|FiberRef|References)(\.|$)/;
 export interface External { name: string; module: string; requiredBy: string[] }
 export interface Entry { kind: string; label: string; file: string; line: number; unit: string; method?: string; path?: string }
 export interface CallEntry extends Entry { end: number }
@@ -50,7 +49,7 @@ type SiteOf = {
   call: { to: string; ref?: true; input?: Record<string, string> };
   service: { service: string; member: string; input?: Record<string, string> };
   dynamic: { iface: string; member: string; decl: string; dispatch: Dispatch };
-  external: { system: string; bind?: string; store?: true };
+  external: { system: string; bind?: string; store?: true; plumbing?: true };
   register: { system: string; bind: string; member: string; handlers: string[] };
   define: { system: string; handlers: string[]; name?: string };
   next: { to: string; system: string; when?: Guard[] };

@@ -8,6 +8,7 @@ export interface Framework {
   runtime: RegExp;
   holdsFn: RegExp;
   handler: RegExp;
+  context: RegExp;
   services: ReadonlyMap<string, readonly ts.TypeElement[]>;
   shapes: ReadonlyMap<ts.Node, string>;
   wired: ReadonlySet<string>;
@@ -16,7 +17,7 @@ export interface Framework {
 }
 
 const NOTHING = /(?!)/;
-export const noFramework: Framework = { runtime: NOTHING, holdsFn: NOTHING, handler: NOTHING, services: new Map(), shapes: new Map(), wired: new Set(), serviceOf: () => null, implemented: () => null };
+export const noFramework: Framework = { runtime: NOTHING, holdsFn: NOTHING, handler: NOTHING, context: NOTHING, services: new Map(), shapes: new Map(), wired: new Set(), serviceOf: () => null, implemented: () => null };
 
 type Binding =
   | { kind: "service"; service: string }
@@ -30,6 +31,7 @@ const RUNTIME = /^(node:|react$|react-dom|@types\/|tslib$)/;
 const STORE = /sql|\bdb\b|database|redis|\bkv\b|mongo|prisma|drizzle|knex|kysely|postgres|\bpg\b|mysql|sqlite|dynamo|firestore|storage|cache/i;
 const CLIENT_TYPE = /(Client|Adapter|Harness|Runtime|Api|API|Sdk|SDK|Connection|Pool|Session|Conversation|Bus|Queue|Broker|Bot|Server|Socket|Transport|Store|Database|Db|Cache|Octokit|Agent)$/;
 const DATA_METHOD = /^(map|filter|join|find|findIndex|forEach|reduce|some|every|includes|slice|splice|push|pop|shift|concat|sort|flat|flatMap|keys|values|entries|toString|trim|split|replace|startsWith|endsWith|indexOf|at|get|has|set|then|catch|finally|pipe)$/;
+const TRANSACTION = /transaction/i;
 const HANDLER = /^(catch\w*|onError|retry\w*)$/;
 const SUBSET_TYPE = /^(Pick|Omit|Partial|Required|Readonly)$/;
 
@@ -54,6 +56,8 @@ type PackageJson = { name?: string; bin?: string | Record<string, string> };
 export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], { isTest, entryCalls = [], packages }: { isTest: (f: string) => boolean | undefined; entryCalls?: EntryCalls | undefined; packages: readonly [string, PackageJson][] }): Calls {
   const { ts, checker, sources, decls, declOfNode, symbolTarget, lineOf, rel, sym, aliased, importOf, text, calleeText, isFn, unwrap, outer, returnedBy, stringOf } = ctx;
   const runtime = (spec: string) => RUNTIME.test(spec) || fw.runtime.test(spec);
+  const outside = (b: { client: string; key: string; store?: boolean }, text: string): SiteBody & Pick<At, "text"> =>
+    ({ via: "external", system: b.client, bind: b.key, store: b.store || isStoreName(b.client) || undefined, plumbing: TRANSACTION.test(text) || fw.context.test(b.client) || undefined, text });
   const containsFn = (n: any, d = 0): boolean => {
     n = unwrap(n);
     if (!n || d > 6) return false;
@@ -548,7 +552,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
             const handlers = (n.arguments ?? []).flatMap((a: ts.Node) => { const x = rootOf(a); const id = x && ts.isIdentifier(x) ? scopeTarget(x) : null; return id && scopes[id]?.fn ? [id] : []; });
             add(callee, owner, scopeNode, handlers.length
               ? { via: "register", system: b.client, bind: b.key, handlers, member: callee.name.text, text: chain }
-              : { via: "external", system: b.client, bind: b.key, store: (b.kind === "client" && b.store) || isStoreName(b.client) || undefined, text: chain });
+              : outside(b, chain));
           }
         }
       } else if (ts.isObjectLiteralExpression(n) && defined.has(n)) {
@@ -561,7 +565,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
       } else if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && !(ts.isCallExpression(n.parent) && unwrap(n.parent.expression) === n)) {
         const b = bindingOf(n.expression);
         if (b?.kind === "service") add(n, owner, scopeNode, { via: "service", service: b.service, member: n.name.text, text: n.getText() });
-        else if (b?.kind === "client" && !DATA_METHOD.test(n.name.text) && (ts.isCallExpression(n.parent) && n.parent.arguments.includes(n)) && checker.getTypeAtLocation(n).getCallSignatures().length) add(n, owner, scopeNode, { via: "external", system: b.client, bind: b.key, store: b.store || isStoreName(b.client) || undefined, text: n.getText() });
+        else if (b?.kind === "client" && !DATA_METHOD.test(n.name.text) && (ts.isCallExpression(n.parent) && n.parent.arguments.includes(n)) && checker.getTypeAtLocation(n).getCallSignatures().length) add(n, owner, scopeNode, outside(b, n.getText()));
       } else if (ts.isIdentifier(n) && n.parent && !(ts.isCallExpression(n.parent) && n.parent.expression === n) && !(ts.isNewExpression(n.parent) && n.parent.expression === n) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) && !("name" in n.parent && n.parent.name === n) && !ts.isPropertyAssignment(n.parent)) {
         const t = scopeTarget(n);
         if (t && t !== owner) add(n, owner, scopeNode, { via: "call", to: t, ref: true, text: n.text });
@@ -596,7 +600,7 @@ export type PythonCalls = Omit<Calls, "sites" | "impls" | "binds"> & { sites: (E
 
 export const withPythonCalls = (calls: Calls | null, py: PythonCalls): Calls => {
   const sites = py.sites.flatMap((s): Site[] => {
-    if (!("sql" in s)) return [s];
+    if (!("sql" in s)) return [s.via === "external" && TRANSACTION.test(s.text) ? { ...s, plumbing: true } : s];
     const { sql, ...at } = s, q = sqlOf(sql);
     return q ? [{ ...at, ...q, text: q.keyword }] : [];
   });

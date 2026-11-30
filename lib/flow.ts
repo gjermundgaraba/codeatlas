@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import { loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
 import { AtlasError } from "./util.ts";
 import type { CallEntry, Calls, Cond, Files, Scope, Site, SiteVia, Units } from "./facts.ts";
-import { CONTEXT_RE, FUNCTION_PARAMETER_MEMBER, boundTargets, entryNamed, callTargets, contradicts, findScopes, paramTargets, scopeChain, type Bind } from "./facts.ts";
+import { FUNCTION_PARAMETER_MEMBER, boundTargets, entryNamed, callTargets, contradicts, findScopes, paramTargets, scopeChain, type Bind } from "./facts.ts";
 import type { WalkthroughNode, WalkthroughStep } from "./content.ts";
 
 interface Reader { e: CallEntry; at: string; hops: number }
@@ -566,7 +566,7 @@ const resolveTarget = (calls: Calls, units: Units, q: string) => Effect.gen(func
   return { scopes: scopesHit, sites: sitePred };
 });
 
-const callsOut = (s: SiteVia<"external">) => /transaction/i.test(s.text) || CONTEXT_RE.test(s.system) ? undefined : s.system;
+const callsOut = (s: SiteVia<"external">) => s.plumbing ? undefined : s.system;
 const actsOn = (s: Stop): string | undefined => {
   switch (s.kind) {
     case "store": return s.site.via === "sql" ? s.site.writes[0] : callsOut(s.site);
