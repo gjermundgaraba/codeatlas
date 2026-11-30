@@ -86,6 +86,9 @@ test("pages draw diagrams and model views inline instead of linking them", () =>
   assert.match(html, /<figure class="diagram">/);
   assert.match(html, /<script src="assets\/site\.js"><\/script>/);
   assert.match(html, /<likec4-view view-id="containers"/);
+  const minWidth = Number(html.match(/<likec4-view view-id="containers"[^>]*style="min-width:(\d+)px"/)?.[1]);
+  const laidOut = JSON.parse(f.read("build/likec4-model.json")).views.containers.bounds.width;
+  assert.ok(minWidth / laidOut >= 11 / 14, `a ${laidOut}px view may shrink to ${minWidth}px, below 11px edge labels`);
   assert.match(html, /assets\/likec4-views\.js/);
   assert.ok(fs.existsSync(path.join(f.dir, "build/site/assets/likec4-views.js")));
 });

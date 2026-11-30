@@ -18,6 +18,7 @@ import { siteScript } from "./site-script.ts";
 import { bars, chip, commitChip, figure, island, type CiteChip } from "./html.ts";
 
 const MAX_LINES = 160;
+const SITE_EDGE_LABEL_PX = 11, LIKEC4_EDGE_LABEL_PX = 14;
 
 interface ChartFacts { hot: any[]; coup: any[]; clusters: any; modules: Modules; gs: { months: number; commits: number } | null }
 interface ModelView { id: string; title: string; description: string; width: number | undefined }
@@ -101,7 +102,8 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, audits, r
     const v = modelViews.find((v) => v.id === id);
     const open = viewerOk ? ` <a href="${up}${viewerHref(id)}">Open in the viewer</a>` : "";
     if (!inlineOk) return `<div class="cards"><a class="card" href="${up}${viewerHref(id)}"><span class="t">${esc(caption || v?.title || id)}</span><span class="s">${esc(v?.description || "Open in the interactive model viewer")}</span></a></div>`;
-    return `<figure class="model-view"${v?.width ? ` style="max-width:${Math.ceil(v.width)}px"` : ""}><likec4-view view-id="${esc(id)}" browser="true"></likec4-view><figcaption class="ui-caption">${esc(caption || v?.title || id)}.${open}</figcaption></figure>`;
+    const size = (style: string, scale: number) => (v?.width ? ` style="${style}:${Math.ceil(v.width * scale)}px"` : "");
+    return `<figure class="model-view"${size("max-width", 1)}><likec4-view view-id="${esc(id)}" browser="true"${size("min-width", SITE_EDGE_LABEL_PX / LIKEC4_EDGE_LABEL_PX)}></likec4-view><figcaption class="ui-caption">${esc(caption || v?.title || id)}.${open}</figcaption></figure>`;
   };
 
   const nav: NavItem[] = [];
