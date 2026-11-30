@@ -132,6 +132,12 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
     }
     return null;
   };
+  const returnedBy = (obj: ts.Node): ts.FunctionLikeDeclaration | null => {
+    const p = outer(obj);
+    let fn: any = ts.isReturnStatement(p) ? p.parent : ts.isArrowFunction(p) && unwrap(p.body) === obj ? p : null;
+    while (fn && !isFn(fn)) fn = fn.parent;
+    return fn;
+  };
   const implOf = (obj: ts.Node): Owner | null => {
     const p = outer(obj);
     if (ts.isCallExpression(p)) {
@@ -140,8 +146,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
       if (/^(Layer\.(succeed|sync)|Context\.(add|make)|Effect\.provideService)$/.test(c) && p.arguments[1] === obj) return service(serviceOf(p.arguments[0]));
       return contractOf(p);
     }
-    let fn: any = ts.isReturnStatement(p) ? p.parent : ts.isArrowFunction(p) && p.body === obj ? p : null;
-    while (fn && !isFn(fn)) fn = fn.parent;
+    const fn = returnedBy(obj);
     if (!fn) return null;
     let call: any = fn.parent;
     if (madeBy.has(call)) return service(madeBy.get(call)!);
@@ -164,9 +169,7 @@ export function extractCalls(ctx: TsContext, units: Units | null, unitEntries: E
   const defined = new Map<ts.Node, { system: string; handlers: string[]; text: string }>();
   const libraryTyped = (obj: ts.Node) => {
     const p = outer(obj);
-    let fn: any = ts.isReturnStatement(p) ? p.parent : null;
-    while (fn && !isFn(fn)) fn = fn.parent;
-    const t = ts.isVariableDeclaration(p) ? p.type : ts.isArrowFunction(p) && unwrap(p.body) === obj ? p.type : fn?.type;
+    const t = ts.isVariableDeclaration(p) ? p.type : returnedBy(obj)?.type;
     const name = t && ts.isTypeReferenceNode(t) && ts.isIdentifier(t.typeName) ? t.typeName : null;
     const system = name && libraryImport(sym(name));
     return system ? { system, name: name.text } : null;
