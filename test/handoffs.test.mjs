@@ -142,14 +142,38 @@ test("a declared relation from an element nested in a component is checked as th
 }
 `);
   const r = JSON.parse(f.atlas("reflexion", "--json").out);
-  assert.deepEqual(r.unchecked.map((u) => `${u.from} -> ${u.to}`).sort(), ["payments -> system.api", "system.api -> system.store", "system.api.src.handler -> system.api.cache", "system.store -> system.api"], "a store nested in a container is not the container, code never depends out of a bound element, and imports can't show a #runtime relation");
+  assert.deepEqual(r.unchecked.map((u) => `${u.from} -> ${u.to}`).sort(), ["payments -> system.api", "system.api.src.handler -> system.api.cache", "system.store -> system.api"], "a store nested in a container is not the container, code never depends out of an element outside it, and a #runtime relation is not checkable only where no code connects its ends");
   assert.ok(!r.levels.container.some((x) => x.class === "absence"), "a #runtime relation with no code behind it is no absence");
   const row = r.levels.container.find((x) => x.from === "system.api" && x.to === "system.store");
   assert.equal(row.class, "convergence");
   assert.deepEqual(row.byKind, { ref: 1 });
+  assert.ok(row.declared.some((d) => d.title === "saves orders over HTTP"), "a #runtime relation the code connects converges");
   assert.doesNotMatch(f.atlas("reflexion").out, /^\s+convergence /m, "the text lists convergences only when asked");
   fs.rmSync(path.join(f.dir, "content/model/intent.c4"));
   f.write("atlas.json", original);
+});
+
+test("a relation tagged #fromParent or #toParent is declared between an element and its parent", () => {
+  f.write("content/model/intent.c4", `model {
+  system.api -> system.store 'everything uses the store' {
+    #fromParent
+    metadata {
+      evidence '⟦README.md#L3⟧'
+    }
+  }
+  system.api -> system.store 'the api uses everything' {
+    #toParent
+    metadata {
+      evidence '⟦README.md#L3⟧'
+    }
+  }
+}
+`);
+  const r = JSON.parse(f.atlas("reflexion", "--json").out);
+  for (const level of ["container", "component"]) assert.deepEqual(r.levels[level].filter((x) => x.class !== "convergence"), [], `${level}: the api's dependency on the store is allowed`);
+  const allowedBy = (level) => r.levels[level].find((x) => x.from.endsWith("api") || x.from.endsWith("api.src"))?.via.map((d) => `${d.from} -> ${d.to}`).sort();
+  for (const level of ["container", "component"]) assert.deepEqual(allowedBy(level), ["system -> system.store", "system.api -> system"]);
+  fs.rmSync(path.join(f.dir, "content/model/intent.c4"));
 });
 
 test("a claim audited wrong or partial, then rewritten and marked fixed, passes check", () => {
