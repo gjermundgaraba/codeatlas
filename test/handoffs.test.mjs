@@ -495,16 +495,23 @@ forbid: path:packages/store -> path:packages/api
   assert.match(f.read("build/site/fenced.html"), /The store keeps the orders\.[^\n]*<span class="badge confirmed"[^>]*Page fence audit/);
 });
 
-test("workspace package exports resolve to tracked sources without node_modules: conditions, built dist targets and subpath patterns", () => {
+test("workspace package exports resolve to tracked sources, with or without linked node_modules: conditions, built dist targets and subpath patterns", () => {
   f.writeRepo("packages/store/package.json", JSON.stringify({ name: "@shop/store", type: "module", main: "./lib/stale.js", exports: { ".": { import: { types: "./dist/orders.d.ts", default: "./dist/orders.js" } }, "./saving": { require: "./dist/orders.cjs", import: "./dist/orders.js" }, "./tables/*": "./src/*.ts" } }));
   f.writeRepo("packages/gone/package.json", JSON.stringify({ name: "@shop/gone", type: "module", exports: { import: "./src/missing.ts" } }));
   f.writeRepo("packages/api/src/checkout.ts", 'import { saveOrder } from "@shop/store";\nimport { saveOrder as save } from "@shop/store/saving";\nimport { db } from "@shop/store/tables/db";\nimport "@shop/gone";\nexport const checkout = [saveOrder, save, db];\n');
+  f.writeRepo("packages/web/src/page.ts", 'import { saveOrder } from "@shop/store";\nexport const page = saveOrder;\n');
+  f.writeRepo(".gitignore", "node_modules\ndist\n");
+  f.writeRepo("packages/store/dist/orders.d.ts", "export declare function saveOrder(order: { id: string }): string;\n");
+  fs.mkdirSync(path.join(f.repo, "packages/api/node_modules/@shop"), { recursive: true });
+  fs.symlinkSync("../../../store", path.join(f.repo, "packages/api/node_modules/@shop/store"));
   f.git("add", ".");
   f.git("commit", "-qm", "conditional exports");
   const a = f.atlas("analyze");
   assert.equal(a.code, 0, a.out);
-  const imports = JSON.parse(f.read("facts/files.json"))["packages/api/src/checkout.ts"].imports.map((i) => [i.spec, i.file ?? "unresolved"]);
-  assert.deepEqual(imports, [["@shop/store", "packages/store/src/orders.ts"], ["@shop/store/saving", "packages/store/src/orders.ts"], ["@shop/store/tables/db", "packages/store/src/db.ts"], ["@shop/gone", "unresolved"]]);
+  const files = JSON.parse(f.read("facts/files.json"));
+  const imports = (file) => files[file].imports.map((i) => [i.spec, i.file ?? "unresolved"]);
+  assert.deepEqual(imports("packages/api/src/checkout.ts"), [["@shop/store", "packages/store/src/orders.ts"], ["@shop/store/saving", "packages/store/src/orders.ts"], ["@shop/store/tables/db", "packages/store/src/db.ts"], ["@shop/gone", "unresolved"]]);
+  assert.deepEqual(imports("packages/web/src/page.ts"), [["@shop/store", "packages/store/src/orders.ts"]]);
 });
 
 test("generated views title each folder edge, and check fails a [...] edge in any other view until it is titled", () => {
