@@ -1,8 +1,8 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { loadFacts, exists, likec4, listFiles, readJSON, readJSONL, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
-import { hash16, overBudget } from "./util.ts";
-import { CHARTS, EMBED_RE, VERDICTS, citationGroups, loadDiagrams, loadPages, markdownLines, pageEmbeds, type Claim, type Evidence, type ParsedDiagram } from "./content.ts";
+import { CITE_RE, hash16, overBudget } from "./util.ts";
+import { CHARTS, EMBED_RE, VERDICTS, citationGroups, loadDiagrams, loadPages, markdownLines, pageEmbeds, type Claim, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
 import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
 import { parseRules, ruleFacts, runRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./query.ts";
@@ -18,7 +18,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const hasCommit = (sha: string) =>
     commits.has(sha) ? Effect.succeed(commits.get(sha)!) : atlas.git("cat-file", "-e", `${sha}^{commit}`).pipe(
       Effect.as(true), Effect.orElseSucceed(() => false), Effect.tap((ok) => Effect.sync(() => commits.set(sha, ok))));
-  const problems: string[] = [], warnings: string[] = [];
+  const problems: string[] = [];
   let reflexionWarnings: Reflexion["warnings"] = [];
   const claims: Claim[] = [];
   let unverified = 0;
@@ -142,31 +142,27 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       ...Object.entries<any>(model.relations ?? {}).map(([k, v]): [string, string, any] => ["relation", k, v]),
       ...Object.entries<any>(model.deployments?.elements ?? {}).filter(([, v]) => v.kind || v.metadata).map(([k, v]): [string, string, any] => ["deployment", k, v]),
     ];
-    const sources: Record<string, number> = {};
-    const top = new Set([...tracked].map((t) => t.split("/")[0]));
+    const code = new Map<string, EvidenceRange[]>();
+    const relations: { label: string; target: string; ranges: EvidenceRange[] }[] = [];
+    const generated = (item: any) => (item.tags ?? []).includes("generated");
     for (const [kind, key, item] of items) {
-      const meta = item.metadata ?? {};
-      const label = kind === "relation" ? `${item.source?.model ?? item.source} -> ${item.target?.model ?? item.target}` : key;
-      const evidence = meta.evidence;
-      if (!evidence) { problems.push(`model ${kind} ${label}: no evidence (see \`atlas brief model\`)`); continue; }
-      if (/^TODO/.test(evidence)) { warnings.push(`model ${kind} ${label}: evidence is still the starter's TODO (the model stage replaces it)`); continue; }
-      const source = meta.source ?? "?";
-      sources[source] = (sources[source] ?? 0) + 1;
-      if (!["config", "static", "runtime", "docs", "inferred"].includes(source)) problems.push(`model ${kind} ${label}: source '${source}' is not config|static|runtime|docs|inferred`);
-      const evs: Evidence[] = [];
-      for (const m of String(evidence).matchAll(PATH_IN_EVIDENCE)) {
-        const p = m[1].replace(/\.$/, "");
-        const before = evidence[m.index - 1];
-        if (!top.has(p.split("/")[0]) || before === "@") continue;
-        if (!tracked.has(p) && ![...tracked].some((t) => t.startsWith(p + "/"))) {
-          problems.push(`model ${kind} ${label}: cites missing ${p}`);
-          continue;
-        }
-        if (m[2] && tracked.has(p)) {
-          evs.push(yield* evidenceFor(p, +m[2], +(m[3] ?? m[2]), `model ${kind} ${label}`));
-        }
-      }
-      claims.push({ id: `model/${kind}/${label}`, key: hash16(`model\n${kind}\n${label}`), kind: "model", page: "model", claim: `${item.title ?? label}${item.description ? ": " + (item.description.txt ?? item.description) : ""}`, source, evidenceText: evidence, evidence: evs });
+      const label = kind === "relation" ? `${item.source.model} -> ${item.target.model}` : key;
+      const where = `model ${kind} ${label}`;
+      const evidence = yield* citations([...String(item.metadata?.evidence ?? "").matchAll(CITE_RE)], where);
+      if (!evidence.some((e) => e.path)) problems.push(`${where}: cites no code; its evidence needs a ⟦path#La-Lb⟧ citation (see \`atlas brief model\`)`);
+      const ranges = evidence.flatMap((e) => (e.path && e.ok ? [e] : []));
+      if (kind === "element") code.set(key, ranges);
+      if (kind === "relation" && !generated(item)) relations.push({ label, target: item.target.model, ranges });
+      if (!generated(item)) claims.push({ id: `model/${kind}/${label}`, key: hash16(`model\n${kind}\n${label}`), kind: "model", page: "model", claim: `${item.title ?? label}${item.description ? ": " + (item.description.txt ?? item.description) : ""}`, evidence });
+    }
+    const { owner, files } = yield* facts;
+    const within = (id: string, root: string) => id === root || id.startsWith(root + ".");
+    if (calls) for (const r of relations) {
+      const owned = new Set(Object.keys(owner).filter((f) => !files[f].test && within(`system.${owner[f]}`, r.target)));
+      const cited = [...code].filter(([id]) => within(id, r.target)).flatMap(([, rs]) => rs);
+      const hits = Object.values(calls.scopes).filter((s) => owned.has(s.file) || cited.some((t) => s.file === t.path && s.start >= t.start && s.end <= t.end)).map((s) => s.id);
+      const names = callsElsewhere(calls, called, r.ranges, new Set(hits));
+      if (names) problems.push(`model relation ${r.label}: its evidence calls ${names}, not code in ${r.target}; cite the line that calls into ${r.target}`);
     }
     for (const v of Object.values<any>(model.views ?? {})) {
       if (!v.sourcePath) continue;
@@ -178,7 +174,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
         problems.push(`model view ${v.id}: edge ${e.source} -> ${e.target} merges ${e.relations.length} relations (${titles.slice(0, 3).map((t) => `'${t}'`).join(", ")}${titles.length > 3 ? ", …" : ""}) and reads [...]; say what they carry in one title in the view: include ${e.source} -> ${e.target} with { title '…' }`);
       }
     }
-    return { items: items.length, sources };
+    return { items: items.length };
   });
 
   let modelStats = null;
@@ -227,21 +223,21 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   }
 
   yield* writeJSONL(atlas.build("claims.jsonl"), claims.map((c) => ({ head, ...c })));
-  return { head, claims: claims.length, sources: pages.length + walkthroughs.length + diagrams.length, unverified, problems, warnings, reflexionWarnings, model: modelStats, verdicts, rules };
+  return { head, claims: claims.length, sources: pages.length + walkthroughs.length + diagrams.length, unverified, problems, reflexionWarnings, model: modelStats, verdicts, rules };
 });
 
 function missedTargets(calls: Calls, called: string[], spec: ParsedDiagram): string[] {
-  const reaches = (id: string, hits: Set<string>) => hits.has(id) || scopeChain(calls.scopes, id).some((p) => hits.has(p));
   return spec.edges.flatMap((e, i) => {
     if (!e.ref || e.dashed) return [];
     const r = e.ref, label = spec.nodes.find((n) => n.id === e.to)?.label ?? "";
-    const hits = new Set(findScopes(calls, label));
-    const inRange = calls.sites.filter((s) => s.file === r.path && s.line >= r.start && s.line <= r.end).flatMap((s) => callTargets(calls.impls, s));
-    if (!hits.size || !inRange.length || !called.some((t) => reaches(t, hits)) || inRange.some((t) => reaches(t, hits))) return [];
-    const names = [...new Set(inRange.map((t) => t.split("#")[1]))].join(", ");
-    return [`edge ${i + 1} ${e.from} -> ${e.to}: ${r.path}#L${r.start}-L${r.end} calls ${names}, not ${label}; point the edge at what these lines call, or cite the line that calls ${label}`];
+    const names = callsElsewhere(calls, called, [r], new Set(findScopes(calls, label)));
+    return names ? [`edge ${i + 1} ${e.from} -> ${e.to}: ${r.path}#L${r.start}-L${r.end} calls ${names}, not ${label}; point the edge at what these lines call, or cite the line that calls ${label}`] : [];
   });
 }
 
-const PATH_IN_EVIDENCE = /(?<![\w/.-])((?:[\w.-]+\/)+[\w.-]*\w|[\w-]+\.(?:md|json|toml|ya?ml|tf|lock|txt|cfg|ini|mod))(?::(\d+)(?:-(\d+))?)?/g;
-
+function callsElsewhere(calls: Calls, called: string[], ranges: EvidenceRange[], target: Set<string>) {
+  const reaches = (id: string) => target.has(id) || scopeChain(calls.scopes, id).some((p) => target.has(p));
+  const inRange = calls.sites.filter((s) => ranges.some((r) => s.file === r.path && s.line >= r.start && s.line <= r.end)).flatMap((s) => callTargets(calls.impls, s));
+  if (!target.size || !inRange.length || !called.some(reaches) || inRange.some(reaches)) return null;
+  return [...new Set(inRange.map((t) => t.split("#")[1]))].join(", ");
+}

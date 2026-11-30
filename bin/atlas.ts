@@ -187,7 +187,7 @@ const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argu
 }))).pipe(described("what a change (<base>..<head>) does to the architecture, with no agent: touched components, new and removed dependencies, blast radius, new cycles, rules and divergences, missing co-change partners -> facts/changes/<id>.json and build/changes/<id>.html"));
 
 function report(r: CheckResult, warnings: boolean) {
-  console.log(`check @ ${r.head.slice(0, 8)}: ${r.claims} claims across ${r.sources} pages/walkthroughs${r.model ? `; model ${r.model.items} items ${JSON.stringify(r.model.sources)}` : ""}`);
+  console.log(`check @ ${r.head.slice(0, 8)}: ${r.claims} claims across ${r.sources} pages/walkthroughs${r.model ? `; model ${r.model.items} items` : ""}`);
   const v = Object.entries(r.verdicts).filter(([, n]) => n);
   if (v.length) console.log(`audits: ${v.map(([k, n]) => `${n} ${k}`).join(", ")}`);
   if (r.unverified) console.log(`UNVERIFIED markers: ${r.unverified}`);
@@ -198,8 +198,7 @@ function report(r: CheckResult, warnings: boolean) {
     for (const w of rx) { const k = `${w.class} (${w.level})`; n[k] = (n[k] ?? 0) + 1; }
     console.log(`reflexion: ${Object.entries(n).map(([k, c]) => `${c} ${k}`).join(", ")}; \`atlas reflexion\` or --warnings lists them`);
   }
-  for (const w of warnings ? [...rx.map((x) => x.text), ...r.warnings] : r.warnings.slice(0, 12)) console.log("warning: " + w);
-  if (!warnings && r.warnings.length > 12) console.log(`  … ${r.warnings.length - 12} more warnings (--warnings lists them)`);
+  if (warnings) for (const x of rx) console.log("warning: " + x.text);
   console.log(r.problems.length ? `${r.problems.length} problems:` : "no problems");
   for (const p of r.problems.slice(0, 60)) console.log("  " + p);
   if (r.problems.length > 60) console.log(`  … ${r.problems.length - 60} more`);

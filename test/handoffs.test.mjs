@@ -24,21 +24,12 @@ test("a fresh atlas builds before any agent stage", () => {
   const b = f.atlas("build");
   assert.equal(b.code, 0, b.out);
   assert.match(b.out, /no problems/);
-  assert.match(f.read("content/model/system.c4"), /user = person[\s\S]*?evidence 'README\.md'/);
+  assert.match(f.read("content/model/system.c4"), /system = softwareSystem[\s\S]*?evidence '⟦README\.md#L1-L4⟧'/);
   const ix = buildIndex(unpackFacts(JSON.parse(f.read("build/site/data/explore.json"))));
   const answer = ask(ix, "path", { thing: "handleRequest", to: "saveOrder" });
   const cli = f.atlas("query", "path", "handleRequest", "saveOrder", "--json");
   assert.equal(cli.code, 0, cli.out);
   assert.deepEqual(answer.json, JSON.parse(cli.out));
-});
-
-test("starter evidence that is still TODO warns instead of failing", () => {
-  const sys = f.read("content/model/system.c4");
-  f.write("content/model/system.c4", sys.replace(/(user = person[\s\S]*?evidence ')README\.md'/, "$1TODO: cite README or docs'"));
-  const c = f.atlas("check");
-  assert.equal(c.code, 0, c.out);
-  assert.match(c.out, /warning: model element user: evidence is still the starter's TODO/);
-  f.write("content/model/system.c4", sys);
 });
 
 test("reflexion warnings fold into one count line", () => {
@@ -83,29 +74,25 @@ test("a declared relation from an element nested in a component is checked as th
   extend system.api.src {
     handler = component 'Request handler' {
       metadata {
-        source 'static'
-        evidence 'packages/api/src/server.ts'
+        evidence '⟦packages/api/src/server.ts#L3-L6⟧'
       }
     }
   }
   extend system.api {
     cache = store 'Order cache' {
       metadata {
-        source 'static'
-        evidence 'packages/api/src/server.ts'
+        evidence '⟦packages/api/src/server.ts#L3-L6⟧'
       }
     }
   }
   system.api.src.handler -> system.store 'saves orders' {
     metadata {
-      source 'static'
-      evidence 'packages/api/src/server.ts:1'
+      evidence '⟦packages/api/src/server.ts#L5⟧'
     }
   }
   system.api.src.handler -> system.api.cache 'caches orders' {
     metadata {
-      source 'static'
-      evidence 'packages/api/src/server.ts:1'
+      evidence '⟦packages/api/src/server.ts#L5⟧'
     }
   }
 }

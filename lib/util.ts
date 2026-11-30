@@ -51,3 +51,6 @@ export function overBudget(kind: string, nodes: number, edges: number): string |
   const max = GRAPH_BUDGET.edgesPerNode * nodes;
   return nodes > GRAPH_BUDGET.nodes || edges > max ? `${nodes} nodes and ${edges} edges; keep it to ${GRAPH_BUDGET.nodes} nodes and ${GRAPH_BUDGET.edgesPerNode} edges per node (${max} for ${nodes} nodes)` : null;
 }
+
+export const q = (s: unknown) => String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+export const citation = (p: string, a: number, b = a) => (a === b ? `⟦${p}#L${a}⟧` : `⟦${p}#L${a}-L${b}⟧`);

@@ -1,9 +1,9 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { exists, listFiles, readEntries, readJSON, readText, writeJSON, writeText, type Atlas } from "../io.ts";
-import { type AtlasConfig, type ComponentRule, type Container } from "../util.ts";
+import { citation, q, type AtlasConfig, type ComponentRule, type Container } from "../util.ts";
 import type { FileEdge, Files, Modules } from "../facts.ts";
-import { generatedSpec, ident, q, unitsModel } from "./units-model.ts";
+import { generatedSpec, ident, unitsModel } from "./units-model.ts";
 
 type ModelConfig = NonNullable<AtlasConfig["model"]>;
 interface Comp { id: string; container: string; members: string[]; loc: number; rule: ComponentRule | undefined; module: string | null }
@@ -29,7 +29,11 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
 
   const dir = atlas.content("model");
   const sys = path.join(dir, "system.c4");
-  if (!(yield* exists(sys))) yield* writeText(sys, starterSystem(atlas, inv));
+  const holds = (fs: string[]) => fs.filter((f) => !files[f].test).sort((a, b) => files[b].loc - files[a].loc || a.localeCompare(b)).slice(0, 12).map((f) => citation(f, 1, files[f].loc)).join(" ");
+  if (!(yield* exists(sys))) {
+    const readme = yield* atlas.at((yield* readText(atlas.facts("head.txt"))).trim())("README.md");
+    yield* writeText(sys, starterSystem(atlas, inv, readme ? citation("README.md", 1, readme.length) : holds(Object.keys(files))));
+  }
   const handFiles = (yield* listFiles(dir, ".c4")).filter((f) => path.basename(f) !== "components.generated.c4");
   const handC4 = yield* Effect.forEach(handFiles, readText);
 
@@ -45,14 +49,14 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
     c.loc += r.loc;
   }
   yield* writeJSON(atlas.facts("model-map.json"), owner);
-  const pairs: Record<string, { from: string; to: string; imports: string[]; names: Record<string, number> }> = {};
+  const pairs: Record<string, { from: string; to: string; imports: FileEdge[]; names: Record<string, number> }> = {};
   for (const e of edges) {
     if (files[e.from].test) continue;
     const a = owner[e.from], b = owner[e.to];
     if (!a || !b || a === b) continue;
     const k = `${a} -> ${b}`;
     const p = (pairs[k] ??= { from: a, to: b, imports: [], names: {} });
-    p.imports.push(`${e.from} -> ${e.to}`);
+    p.imports.push(e);
     for (const n of e.names) if (n !== "*" && n !== "default") p.names[n] = (p.names[n] ?? 0) + 1;
   }
   const units = cfg.componentsFrom === "units"
@@ -66,7 +70,7 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
     ...((spec) => (spec.length ? ["specification {", ...spec, "}", ""] : []))(generatedSpec(handC4)),
     "model {",
   ];
-  L.push("  extend system {", ...cfg.containers.map((c) => containerBlock(c, inv)), "  }");
+  L.push("  extend system {", ...cfg.containers.map((c) => containerBlock(c, holds(Object.keys(owner).filter((f) => owner[f].split(".")[0] === c.id)))), "  }");
   const byContainer: Record<string, Comp[]> = {};
   for (const c of Object.values(comp)) (byContainer[c.container] ??= []).push(c);
   for (const k of Object.keys(unitsOn?.children ?? {})) if (!k.includes(".")) byContainer[k] ??= [];
@@ -75,12 +79,11 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
     for (const c of list.sort((a, b) => a.id.localeCompare(b.id))) {
       c.members.sort();
       const title = c.rule?.title ?? c.module!.split("/").slice(-1)[0];
-      L.push(`    ${c.id} = component '${q(title)}' {`);
+      L.push(`    ${c.id} = component '${q(title)}' {`, "      #generated");
       if (c.rule?.technology) L.push(`      technology '${q(c.rule.technology)}'`);
       L.push(`      description '${q(c.rule?.description ?? `${c.members.length} files, ${c.loc} lines in ${c.module}`)}'`);
       L.push("      metadata {");
-      L.push(`        source 'static'`);
-      L.push(`        evidence '${q(`${c.members.length} files: ${c.members.slice(0, 25).join(", ")}${c.members.length > 25 ? ", …" : ""}`)}'`);
+      L.push(`        evidence '${q(holds(c.members))}'`);
       L.push(`        rule '${q(c.rule ? c.rule.paths.join(" | ") : `module ${c.module}`)}'`);
       L.push("      }");
       L.push(...(unitsOn?.children[`${cid}.${c.id}`] ?? []));
@@ -101,8 +104,7 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
     else drawn[k] = ps.length;
     for (const t of extraTags) L.push(`    #${t}`);
     L.push("    metadata {");
-    L.push(`      source 'static'`);
-    L.push(`      evidence '${q(`import graph: ${ps.length} file imports, e.g. ${ps.sort()[0]}`)}'`);
+    L.push(`      evidence '${q(ps.slice(0, 5).map((e) => citation(e.from, e.line)).join(" "))}'`);
     L.push("    }");
     L.push("  }");
   }
@@ -139,30 +141,22 @@ export const componentKey = (container: string, module: string) => `${container}
 
 
 type Inventory = { manifests: string[]; deploy: string[]; docs: string[] };
-function containerBlock(c: Container, inv: Inventory) {
-  const dirOf = (c.paths[0] || ".").replace(/\/$/, "");
-  const evidence = inv.manifests.find((m) => path.posix.dirname(m) === dirOf) ?? (c.paths[0] ? dirOf : inv.docs[0] ?? "TODO");
+function containerBlock(c: Container, evidence: string) {
   return [
     `    ${c.id} = container '${q(c.title)}' {`,
+    "      #generated",
     ...(c.technology ? [`      technology '${q(c.technology)}'`] : []),
     ...(c.description ? [`      description '${q(c.description)}'`] : []),
     "      metadata {",
-    "        source 'static'",
     `        evidence '${q(evidence)}'`,
     "      }",
     "    }",
   ].join("\n");
 }
 
-function starterSystem(atlas: Atlas, inv: Inventory) {
-  return `// Hand-owned part of the architecture model. Written once by \`atlas analyze\` as a starter;
-// edit it freely.
-//
-// RULES (checked by \`atlas check\`):
-// - Every element and relationship carries metadata { source '...'; evidence '...' }.
-//   source is one of: config (Dockerfile, compose, k8s, Terraform, CI), static (import graph, grep),
-//   runtime (traces, logs), docs (README, ADR, AGENTS.md), inferred.
-// - evidence names repo paths, optionally path:line; every named path must exist.
+function starterSystem(atlas: Atlas, inv: Inventory, evidence: string) {
+  return `// Hand-owned part of the architecture model, written once by \`atlas analyze\` as a starter.
+// Every element and relation cites the code that backs it; see \`atlas brief model\`.
 // Deployment/config files found: ${inv.deploy.slice(0, 12).join(", ") || "none"}
 
 specification {
@@ -185,27 +179,15 @@ specification {
     }
   }
   tag weak
-  relationship inferred {
-    color amber
-    line dotted
-  }
   deploymentNode environment
   deploymentNode node
 }
 
 model {
-  user = person 'User' {
-    description 'TODO: who uses the system'
-    metadata {
-      source 'docs'
-      evidence '${inv.docs.includes("README.md") ? "README.md" : "TODO: cite README or docs"}'
-    }
-  }
 ${"  system = softwareSystem '" + q(atlas.config.name) + "' {"}
     description 'TODO: one sentence, from the README'
     metadata {
-      source 'docs'
-      evidence '${inv.docs.includes("README.md") ? "README.md" : "TODO"}'
+      evidence '${q(evidence)}'
     }
   }
 }

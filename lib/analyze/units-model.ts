@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { AtlasConfig } from "../util.ts";
+import { citation, q, type AtlasConfig } from "../util.ts";
 import { CONTEXT_RE, type Entry, type Files, type Graph, type Layer, type Service, type Units } from "../facts.ts";
 import { EDGES } from "../edges.ts";
 
@@ -10,18 +10,15 @@ interface UnitComp {
 }
 interface Relation { from: string; to: string; needs: Set<string>; wires: Set<string>; ev: string[]; count: number }
 
-export const q = (s: unknown) => String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 export const ident = (s: string) => (s.replace(/[^A-Za-z0-9]+(.)?/g, (_: string, c: string | undefined) => (c ? c.toUpperCase() : "")).replace(/^[^A-Za-z]+/, "") || "x").replace(/^./, (c: string) => c.toLowerCase());
 const INBOUND_RE = /^HttpServerRequest(\.HttpServerRequest)?$/;
 const KNOWN: [RegExp, string][] = [
   [/^SqlClient\b|^(Pg|Mysql|Sqlite|Mssql|Libsql|D1)Client\b/, "SQL database"],
-  [/^HttpClient\b/, "Outbound HTTP"],
   [/^KeyValueStore\b/, "Key-value store"],
   [/^FileSystem\b/, "File system"],
   [/^(Redis|RedisClient)\b/, "Redis"],
-  [/^(Socket|SocketServer)\b/, "Network sockets"],
-  [/^CommandExecutor\b/, "Child processes"],
 ];
+const TRANSPORT_RE = /^(HttpClient|Socket|SocketServer|CommandExecutor)\b/;
 function relationLabel(rs: Relation[]) {
   return (["needs", "wires"] as const).flatMap((kind) => {
     const n: Record<string, number> = {};
@@ -142,7 +139,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
   for (const c of Object.values(comps)) for (const s of c.services) compOfService[s.id] = c;
   const externals: Record<string, Units["externals"][number] & { ref: string; own: boolean; title: string; users: string[] }> = {};
   for (const x of units.externals) {
-    if (CONTEXT_RE.test(x.name) || cfgExt[x.name] === false) continue;
+    if (CONTEXT_RE.test(x.name) || cfgExt[x.name] === false || (TRANSPORT_RE.test(x.name) && !cfgExt[x.name])) continue;
     const o = cfgExt[x.name] || {};
     externals[x.name] = { ...x, ref: o.element ?? `ext${ident(x.name.split(".")[0]).replace(/^./, (ch) => ch.toUpperCase())}`, own: !o.element, title: o.title ?? `${KNOWN.find(([re]) => re.test(x.name))?.[1] ?? x.name} (${x.name.split(".")[0]})`, users: [] };
   }
@@ -158,20 +155,21 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
     const k = `${from.ref}\t${ext ? ext.ref : to!.ref}`;
     const r = (rel[k] ??= { from: from.ref!, to: ext ? ext.ref : to!.ref!, needs: new Set(), wires: new Set(), ev: [], count: 0 });
     r.needs.add(ext ? u.to.slice(9).split(".")[0] : services[u.to].name);
-    r.ev.push(`${u.file}:${u.line}`);
+    r.ev.push(citation(u.file, u.line));
     r.count += u.count;
-    if (ext) ext.users.push(`${u.file}:${u.line}`);
+    if (ext) ext.users.push(citation(u.file, u.line));
   }
   const compOfLayer = (id: string) => comps[member[declOf(id)]];
   for (const c of Object.values(comps)) {
     for (const e of c.entries.filter((e) => e.wiring)) {
-      for (const sub of layers[e.unit].composes) {
+      const L = layers[e.unit];
+      for (const sub of L.composes) {
         const to = compOfLayer(sub);
         if (!to || to === c) continue;
         const k = `${c.ref}\t${to.ref}`;
         const r = (rel[k] ??= { from: c.ref!, to: to.ref!, needs: new Set(), wires: new Set(), ev: [], count: 0 });
         r.wires.add(sub.split("#")[1]);
-        r.ev.push(`${e.file}:${e.line}`);
+        r.ev.push(citation(L.file, L.start, L.end));
         r.count++;
       }
     }
@@ -180,7 +178,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
   const ev = (id: string) => {
     const L = layers[id], d = graph.decls[declOf(id)];
     const s = L && !graph.decls[id] ? L : d;
-    return s ? `${s.file}:${s.start}-${s.end}` : null;
+    return s ? citation(s.file, s.start, s.end) : null;
   };
   const children: Record<string, string[]> = {};
   for (const c of Object.values(comps)) {
@@ -196,23 +194,23 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
       desc = `${c.services.length > 1 ? `Services ${c.services.map((s) => s.name).join(", ")}; p` : "P"}${prov.length ? `rovided by ${prov.join(", ")}` : "rovider not found in the repository"}.`;
     } else desc = `${[...new Set(c.entries.map((e) => e.label))].slice(0, 2).join("; ")}${c.entries.length > 2 ? "; …" : ""}.`;
     desc += ` ${fl.length} file${fl.length === 1 ? "" : "s"}, ${loc} lines.`;
-    const evidence = [...new Set([...named.map(ev), ...c.entries.map((e) => e.line && `${e.file}:${e.line}`)].filter(Boolean))];
-    const L: string[] = [`${c.id} = component '${q(c.title)}' {`];
+    const evidence = [...new Set([...named.map(ev), ...c.entries.map((e) => e.line && citation(e.file, e.line)), ...helpers.map(ev)].filter(Boolean))];
+    const L: string[] = [`${c.id} = component '${q(c.title)}' {`, "  #generated"];
     for (const t of [...c.tags].sort()) L.push(`  #${t}`);
     L.push(`  technology '${q(c.kind === "service" ? [...new Set(c.services.map((s) => s.style))].join(", ") : [...c.tags].filter((t) => t !== "entry").sort().join(", "))}'`);
     L.push(`  description '${q(desc)}'`);
     if (c.kind === "entry") L.push("  style {", "    color secondary", "  }");
-    L.push("  metadata {", "    source 'static'");
+    L.push("  metadata {");
     if (requires.length) L.push(`    requires '${q(requires.join(", "))}'`);
     L.push(`    declarations '${q(`${named.length} declared units, ${helpers.length} helper declarations that only they use`)}'`);
-    L.push(`    evidence '${q(`${evidence.slice(0, 12).join("; ")}${fl.length ? `; files: ${fl.slice(0, 12).join(", ")}${fl.length > 12 ? ", …" : ""}` : ""}`)}'`);
+    L.push(`    evidence '${q(evidence.join(" "))}'`);
     L.push(`    rule '${q(c.kind === "service" ? "service with its providers and the declarations only they use (facts/units.json)" : "entry points and wiring in one file (facts/units.json)")}'`);
     L.push("  }", "}");
     (children[c.area] ??= []).push(...L.map((l) => "      " + l));
   }
   const lines: string[] = [];
   for (const x of Object.values(externals).filter((x) => x.own && x.users.length)) {
-    lines.push(`  ${x.ref} = external '${q(x.title)}' {`, "    #unit", `    description '${q(`Required from ${x.module}, not provided in the repository; ${new Set(x.requiredBy).size} declarations yield it.`)}'`, "    metadata {", "      source 'static'", `      evidence '${q(`yield* ${x.name} at ${x.users.slice(0, 6).join("; ")}`)}'`, "    }", "  }");
+    lines.push(`  ${x.ref} = external '${q(x.title)}' {`, "    #generated", "    #unit", `    description '${q(`Required from ${x.module}, not provided in the repository; ${new Set(x.requiredBy).size} declarations yield it.`)}'`, "    metadata {", `      evidence '${q(`yield* ${x.name} at ${x.users.slice(0, 6).join(" ")}`)}'`, "    }", "  }");
   }
   let relations = 0;
   for (const r of Object.values(rel).sort((a, b) => (a.from + a.to).localeCompare(b.from + b.to))) {
@@ -220,7 +218,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
     lines.push(`  ${r.from} -> ${r.to} '${q(relationLabel([r]))}' {`, "    #generated");
     if (!r.needs.size) lines.push("    #wiring");
     const how = [r.needs.size && "yield*", r.wires.size && "Layer composition"].filter(Boolean).join(" and ");
-    lines.push("    metadata {", "      source 'static'", `      evidence '${q(`${how} (${r.count}x) at ${[...new Set(r.ev)].slice(0, 5).join("; ")}`)}'`, "    }", "  }");
+    lines.push("    metadata {", `      evidence '${q(`${how} (${r.count}x) at ${[...new Set(r.ev)].slice(0, 5).join(" ")}`)}'`, "    }", "  }");
   }
   const areaOfRef = (ref: string) => ref.replace(/^system\./, "").split(".").slice(0, -1).join(".");
   const byArea: Record<string, Relation[]> = {};

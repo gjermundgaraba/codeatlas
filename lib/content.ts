@@ -9,7 +9,7 @@ export type Evidence =
   | { commit: string; ok: boolean; path?: undefined };
 export interface Claim {
   id: string; key: string; kind: "page" | "walkthrough" | "view" | "model"; page: string; line?: number; claim: string;
-  evidence: Evidence[]; source?: string; evidenceText?: string; head?: string;
+  evidence: Evidence[]; head?: string;
   audit?: { verdict: string; note?: string; by: string; fixed?: boolean };
 }
 
