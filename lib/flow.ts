@@ -677,10 +677,12 @@ const resolveEnd = (calls: Calls, units: Units, q: string) => Effect.gen(functio
   const scopesHit = new Set([...findScopes(calls, q), ...calls.entries.filter((e) => entryNamed(e, q)).map((e) => e.unit)]);
   const svc = units.services.find((s) => s.name === q || s.id === q);
   if (svc) for (const ims of Object.values(calls.impls[svc.id] ?? {})) for (const i of ims) scopesHit.add(i);
-  const table = tableName(q.replace(/^table:/, ""));
   const call = (s: Site) => s.via !== "call" && (s.text === q || s.text.endsWith("." + q));
   const service = (s: Site) => s.via === "service" ? s.service : undefined;
-  const sitePred = (s: Site) => call(s) || (!!ext && (service(s) === `external:${ext.name}` || systemOf(s) === ext.name)) || (s.via === "sql" && (s.writes.includes(table) || s.reads.includes(table))) || (s.via === "external" && (s.system === q || !!s.routes?.includes(q))) || (!!svc && service(s) === svc.id);
+  const inCode = (s: Site) => call(s) || (!!ext && (service(s) === `external:${ext.name}` || systemOf(s) === ext.name)) || (s.via === "external" && (s.system === q || !!s.routes?.includes(q))) || (!!svc && service(s) === svc.id);
+  const table = tableName(q.replace(/^table:/, ""));
+  const touchesTable = (s: Site) => s.via === "sql" && (s.writes.includes(table) || s.reads.includes(table));
+  const sitePred = scopesHit.size || calls.sites.some(inCode) ? inCode : touchesTable;
   if (!scopesHit.size && !calls.sites.some(sitePred)) {
     const outside = calls.sites.flatMap((s) => s.via === "sql" ? [...s.writes, ...s.reads] : s.via === "external" ? [s.system, ...s.routes ?? []] : []);
     return yield* new AtlasError({ message: `--to "${q}" matches no declaration, service, external system, outside route or table${nearNameHint(q, [...declared(calls), ...calls.entries.map((e) => e.label), ...units.services.map((s) => s.name), ...units.externals.map((x) => x.name), ...outside])}` });

@@ -40,13 +40,13 @@ const isStoreName = (s: string) => STORE.test(s);
 const topLevelOf = (f: string) => `${f}#(top-level)`;
 const byMember = <T>(rec: Record<string, Record<string, T[]>>, key: string, member: string) => ((rec[key] ??= Object.create(null))[member] ??= []);
 
-const TABLE = String.raw`((?:["\`]?\w+["\`]?\.)?["\`]?\w+)`;
+const TABLE = String.raw`((?:["\`]?\w+["\`]?\.)*["\`]?\w+)`;
 
 const sqlOf = (q: string) => {
   const kw = q.match(/\b(INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|SELECT|WITH|CREATE|REPLACE\s+INTO)\b/i);
   if (!kw) return null;
   const writes = [...q.matchAll(new RegExp(String.raw`(?:\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|DELETE\s+FROM)|(?:^|[;(])\s*UPDATE(?:\s+OR\s+\w+)?)\s+${TABLE}`, "gi"))].map((m) => tableName(m[1]));
-  const reads = [...q.matchAll(new RegExp(String.raw`\b(?:FROM|JOIN)\s+${TABLE}`, "gi"))].map((m) => tableName(m[1])).filter((t) => t !== "select");
+  const reads = [...q.matchAll(new RegExp(String.raw`\b(?:FROM|JOIN)\s+${TABLE}`, "gi"))].map((m) => tableName(m[1]));
   if (!writes.length && !reads.length) return null;
   const from = q.match(new RegExp(String.raw`\bSELECT\b[\s\S]*?\bFROM\s+${TABLE}`, "i"))?.[1];
   return { from: from && tableName(from), writes: [...new Set(writes)], reads: [...new Set(reads.filter((t) => !writes.includes(t) || /\bSELECT\b/i.test(q)))], keyword: kw[0], ordered: /\bORDER\s+BY\b/i.test(q) };
