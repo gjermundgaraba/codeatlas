@@ -2,7 +2,8 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import { exists, listFiles, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
 import { loadFacts, readChange, type Facts } from "./load-facts.ts";
-import { CITE_RE, citedRange, describeSize, hash16, overBudget } from "./util.ts";
+import { CITE_RE, citedRange, describeSize, hash16, overBudget, sample } from "./util.ts";
+import { within } from "./model-views.ts";
 import { CHARTS, EMBED_RE, citationGroups, uncitedEndings, loadAudits, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type Problem, type Evidence, type EvidenceRange, type LineEvidence, type ParsedDiagram } from "./content.ts";
 import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
 import { parseRules, ruleFacts, runRules } from "./rules.ts";
@@ -170,7 +171,6 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       if (!generated(item)) claims.push({ id: `model/${kind}/${label}`, key: hash16(`model\n${kind}\n${label}`), kind: "model", page: "model", claim: `${item.title ?? label}${description ? ": " + description : ""}`, evidence });
     }
     const { owner, files } = yield* facts;
-    const within = (id: string, root: string) => id === root || id.startsWith(root + ".");
     const ownsCode = (id: string, f: string) => !!owner[f] && within(id, `system.${owner[f]}`);
     if (calls) for (const r of relations) {
       const owned = new Set(Object.keys(owner).filter((f) => !files[f].test && within(`system.${owner[f]}`, r.target)));
@@ -202,7 +202,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const { source, target } = group[0]!.e;
       const relations = new Set<string>(group.flatMap(({ e }) => e.relations));
       const titles = [...new Set<string>([...relations].map((id) => model.relations[id].title).filter(Boolean))];
-      problem("model", `model ${group.length > 1 ? "views" : "view"} ${group.map((g) => g.where).join(", ")}: edge ${source} -> ${target} merges ${relations.size} relations (${titles.slice(0, 3).map((t) => `'${t}'`).join(", ")}${titles.length > 3 ? ", …" : ""}) and reads [...]; say what they carry in one title: include ${source} -> ${target} with { title '…' } in ${group.length > 1 ? "each" : "the"} view${model.elements[source] && model.elements[target] ? `, or declare the relation ${source} -> ${target} itself with that title and its evidence, which titles the edge in every view that draws both; a relation between their parents or children does not` : ""}`);
+      problem("model", `model ${group.length > 1 ? "views" : "view"} ${group.map((g) => g.where).join(", ")}: edge ${source} -> ${target} merges ${relations.size} relations (${sample(titles.map((t) => `'${t}'`), 3)}) and reads [...]; say what they carry in one title: include ${source} -> ${target} with { title '…' } in ${group.length > 1 ? "each" : "the"} view${model.elements[source] && model.elements[target] ? `, or declare the relation ${source} -> ${target} itself with that title and its evidence, which titles the edge in every view that draws both; a relation between their parents or children does not` : ""}`);
     }
     const refs = (x: unknown): string[] => Array.isArray(x) ? x.flatMap(refs) : x && typeof x === "object" ? Object.entries(x).flatMap(([k, v]) => (k === "model" && typeof v === "string" ? [v] : refs(v))) : [];
     for (const v of parsedViews) if (v.viewOf) for (const id of new Set(refs(v.rules))) {

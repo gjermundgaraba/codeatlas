@@ -7,7 +7,7 @@ import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
-import { AtlasError, ROOT, plural, type AtlasConfig } from "../lib/util.ts";
+import { AtlasError, ROOT, plural, sample, type AtlasConfig } from "../lib/util.ts";
 import { exists, listFiles, loadAtlas, makeDirectory, readJSON, readText, run, writeJSON, writeText, type Atlas } from "../lib/io.ts";
 import { loadFacts } from "../lib/load-facts.ts";
 import { analyzeGraph } from "../lib/analyze/graph.ts";
@@ -23,6 +23,7 @@ import { LEVEL_NAMES, QUESTIONS } from "../lib/query-core.ts";
 import { describeRules, draftRule, parseRules, ruleFacts, runRules, violationLabel, type Violation } from "../lib/rules.ts";
 import { describeAudits } from "../lib/content.ts";
 import { describeReflexion, loadModel, packagesText, reflexionPackages, reflexionText, writeReflexion } from "../lib/reflexion.ts";
+import { drawnView, drawnViewText } from "../lib/model-views.ts";
 import { flow, writeFlow } from "../lib/flow.ts";
 import { diff, diffText } from "../lib/diff.ts";
 import { standalonePage } from "../lib/diff-site.ts";
@@ -71,7 +72,7 @@ const analyze = Command.make("analyze", {}, () => withAtlas((atlas) => Effect.ge
     console.log(`model: ${m.components} generated components, ${m.relations} relations -> content/model/components.generated.c4`);
     const u = m.units;
     if (u) console.log("note" in u ? `model: componentsFrom "units": ${u.note}` : `model: units: ${u.components} components from services, ${u.entries} entry elements, ${u.externals} external systems, ${u.relations} unit relations${u.unattributed ? ` (${u.unattributed} needs from shared code not drawn)` : ""}`);
-    console.log(`model: ${m.unmatched.length} unplaced files${m.unmatched.length ? `: ${m.unmatched.slice(0, 12).join(", ")}${m.unmatched.length > 12 ? ", …" : ""}` : ""}`);
+    console.log(`model: ${m.unmatched.length} unplaced files${m.unmatched.length ? `: ${sample(m.unmatched, 12)}` : ""}`);
     console.log(`done in ${((Date.now() - t0) / 1000).toFixed(1)}s. Read facts/SUMMARY.md and facts/repo-map.md next.`);
 }))).pipe(described("facts/: inventory, import graph, repo map, git signals, clusters, SUMMARY.md, and content/model/components.generated.c4 (atlas.json model.componentsFrom: folders | units)"));
 
@@ -190,6 +191,16 @@ const reflexion = Command.make("reflexion", {
     process.stdout.write((c.json ? JSON.stringify(r, null, 2) : reflexionText(r, { level: c.level, cls: c.class, evidence: c.evidence })) + "\n");
 }))).pipe(described("declared model vs actual dependencies: convergences, divergences, absences (--level container|component|unit, --class divergence). Each regex in atlas.json reflexion.bind[].imports is tested against an import's full path, so ^@scope/pkg/sub matches a subpath import"));
 
+const modelCmd = Command.make("model", { views: Argument.variadic(Argument.String("view")).pipe(Argument.withDescription("the view ids to list (default every view)")) }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+    const m = yield* loadModel(atlas).pipe(Effect.catchTag("ModelInvalid", (e) => new AtlasError({ message: `content/model does not validate:\n${e.errors.join("\n")}` })));
+    if (!m) return yield* new AtlasError({ message: "no .c4 files in content/model" });
+    const views = Object.values<any>(m.model.views).filter((v) => v.sourcePath);
+    const unknown = c.views.filter((id) => !views.some((v) => v.id === id));
+    if (unknown.length) return yield* new AtlasError({ message: `no model view ${unknown.join(", ")}; the views are ${views.map((v) => v.id).join(", ")}` });
+    const parsed = new Map(m.parsedViews.map((v) => [v.id, v]));
+    console.log(views.filter((v) => !c.views.length || c.views.includes(v.id)).map((v) => drawnViewText(drawnView(v, parsed.get(v.id)))).join("\n\n"));
+}))).pipe(described("what each model view draws: its nodes and edges, the nodes it draws with no edge, and the edges its rules name that LikeC4 left out"));
+
 const flowCmd = Command.make("flow", {
   entry: Argument.String("entry"),
   to: opt(Flag.String("to").pipe(Flag.withDescription("a,b: where the flow ends: each hop stops at the first of these declarations, services, external systems, outside routes or table:<name> it reaches"))),
@@ -242,7 +253,7 @@ function report(r: CheckResult, warnings: boolean) {
 }
 
 const atlas = Command.make("atlas").pipe(
-  Command.withSubcommands([init, analyze, checkCmd, rules, refreshCmd, build, status, brief, queryCmd, reflexion, diffCmd, flowCmd]),
+  Command.withSubcommands([init, analyze, checkCmd, rules, refreshCmd, build, status, brief, queryCmd, reflexion, modelCmd, diffCmd, flowCmd]),
   Command.withGlobalFlags([AtlasDir]),
 );
 process.stdout.on("error", (e: NodeJS.ErrnoException) => { if (e.code !== "EPIPE") throw e; });

@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 import { LikeC4 } from "likec4";
 import { listFiles, writeJSON, type Atlas } from "./io.ts";
 import type { Facts } from "./load-facts.ts";
-import { AtlasError, plural, type AtlasConfig } from "./util.ts";
+import { AtlasError, plural, sample, type AtlasConfig } from "./util.ts";
 import { REFLEXION_CLASSES, REFLEXION_LEVELS, declOf, type ReflexionLevelId } from "./facts.ts";
 import { EDGES, EDGE_RANK, declName, finestEdges, packageEdges, typeOnly, type Edge, type EdgeKind } from "./edges.ts";
 
@@ -221,7 +221,7 @@ export const describeReflexion = (r: Reflexion) => REFLEXION_LEVELS.flatMap((l) 
   const c = r.counts[l];
   const warned = (cls: ReflexionClass) => {
     const rows = r.warnings.filter((w) => w.level === l && w.class === cls);
-    return rows.length ? `${rows.length} warned: ${rows.slice(0, 4).map((w) => `${short(w.from)} -> ${short(w.to)}`).join(", ")}${rows.length > 4 ? ", …" : ""}` : "";
+    return rows.length ? `${rows.length} warned: ${sample(rows.map((w) => `${short(w.from)} -> ${short(w.to)}`), 4)}` : "";
   };
   const weak = c.weakDivergence && r.weakRule === "allow" ? `${c.weakDivergence} weak, not warned` : "";
   const detail = (parts: string[]) => (parts.some(Boolean) ? ` (${parts.filter(Boolean).join("; ")})` : "");

@@ -1255,7 +1255,8 @@ test("rule sides: package globs select imports, not Effect services, a rule must
   assert.match(f.atlas("rules", "--try", "forbid: path:packages/store/src/order-fixtures.ts -> *").out, /examines no edge[^\n]*1 start in test files/, "a file that imports a test runner is test code");
   const testsOnly = f.atlas("rules", "--try", "forbid: path:**/*.test.ts -> path:packages/store/**");
   assert.match(testsOnly.out, /error: [^\n]*examines no edge once its ! exclusions, tests: and edges: apply/);
-  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> external:HttpClient; edges: imports").out, /INVALID[\s\S]*external:HttpClient is only on needs edges, which the rule's edges: leaves out/);
+  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> external:HttpClient; edges: wires").out, /INVALID[\s\S]*external:HttpClient is only on needs edges, which the rule's edges: leaves out; edges of those kinds reach [^\n]*external:FetchHttpClient\.layer/, "a service selector on wiring edges names the library layers they reach");
+  assert.match(f.atlas("rules", "--try", "only: path:packages/api/src/status.ts -> unit:Tools").out, /examines no edge/, "only: skips the edges from the file of the B they reach");
   assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:effect/Schema#Strukt").out, /matches nothing: files import effect\/Schema, but never its Strukt; they import [^\n]*Struct/);
   assert.equal(f.atlas("rules", "--try", "acyclic: packages").out, f.atlas("rules", "--try", "acyclic: path:packages").out, "a bare directory is a path");
   assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> path:packages/store/**; except: component:api -> component:store: the API owns orders").out, /HOLDS WITH EXCEPTIONS/);
