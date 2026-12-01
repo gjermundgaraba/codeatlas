@@ -35,6 +35,7 @@ export function makeFixture() {
   };
   const init = atlas("init", repo, "--out", dir);
   if (init.code !== 0) throw new Error(init.out);
+  fs.writeFileSync(path.join(dir, "content/model/intended.c4"), "model {\n  system.api -> system.store 'stores orders' {\n    metadata {\n      evidence '⟦README.md#L3⟧'\n    }\n  }\n}\n");
   const write = (rel, text) => {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     fs.writeFileSync(path.join(dir, rel), text);

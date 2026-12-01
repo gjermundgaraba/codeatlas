@@ -30,9 +30,10 @@ export const AtlasConfig = Schema.Struct({
     externals: opt(Schema.Record(Schema.String, Schema.Union([Schema.Literal(false), Schema.Struct({ element: opt(Schema.String), title: opt(Schema.String) })]))),
   })),
   reflexion: opt(Schema.Struct({
-    strict: opt(Schema.Union([Schema.Boolean, Schema.Array(Schema.Literals(["divergence", "absence"]))])),
+    strict: opt(Schema.Boolean),
     bind: opt(Schema.Array(Schema.Struct({ element: Schema.String, imports: Strings }))),
     weak: opt(Schema.Literals(["warn", "allow"])),
+    drift: opt(Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String, why: Schema.String }))),
   })),
 });
 export type AtlasConfig = typeof AtlasConfig.Type;
