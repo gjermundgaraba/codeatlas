@@ -22,7 +22,7 @@ main { padding: 28px 40px 80px; max-width: 980px; min-width: 0; container-type: 
 	main { padding: 16px 16px 60px; }
 }
 .prose { max-width: 76ch; }
-.prose figure.model-view, .prose figure.diagram { width: 100cqw; }
+.prose figure.diagram { width: 100cqw; }
 .prose h1 { font-size: 22px; line-height: 30px; font-weight: 500; margin: 0 0 12px; text-wrap: balance; }
 .prose h2 { font-size: 17px; line-height: 26px; font-weight: 500; margin: 32px 0 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 .prose h3 { font-size: 14px; font-weight: 500; margin: 22px 0 6px; }
@@ -85,25 +85,18 @@ iframe.view { width: 100%; border: 0; display: block; margin: 12px 0; min-height
 .claims-table td:first-child { font: 11px var(--font-mono); white-space: nowrap; }
 @media print { nav.side, .menu-toggle, #pop { display: none !important; } .shell { display: block; } }
 nav.side .meta a { display: inline; padding: 0; color: var(--muted-foreground); font-size: 11px; }
-.model-view { margin: 12px 0 20px; }
-@property --mv-fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@keyframes mv-more { from { --mv-fade: 64px; } 90% { --mv-fade: 64px; } to { --mv-fade: 0px; } }
-.model-view .mv-scroll { overflow-x: auto; scrollbar-width: thin; animation: mv-more linear both; animation-timeline: scroll(self inline); mask-image: linear-gradient(to right, #000 calc(100% - var(--mv-fade)), transparent); }
-.model-view svg { display: block; max-width: 100%; height: auto; font-family: var(--font-sans); }
-.model-view .mv-title { font-size: 12px; font-weight: 500; }
-.model-view .mv-small, .model-view .mv-group, .model-view .mv-label { font-size: 11px; }
-.model-view .mv-label { fill: var(--muted-foreground); paint-order: stroke; stroke: var(--background); stroke-width: 3px; }
-.model-view .mv-edge { fill: none; stroke: var(--muted-foreground); }
-.model-view marker path { fill: var(--muted-foreground); }
-.model-view figcaption { margin-top: 6px; }
-.diagram { margin: 16px 0 20px; overflow-x: auto; }
-.diagram .dg-title { margin: 0 0 10px; font-weight: 500; }
-.diagram svg { display: block; overflow: visible; }
-.diagram text.dg-n { font-size: 12px; fill: var(--foreground); }
-.diagram text.dg-s, .diagram text.dg-e { font-size: 11px; fill: var(--muted-foreground); }
-.diagram text.dg-e { paint-order: stroke; stroke: var(--background); stroke-width: 3px; }
+.diagram { margin: 16px 0 20px; }
+.diagram .dg-heading { margin: 0 0 10px; font-weight: 500; }
+@property --dg-fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes dg-more { from { --dg-fade: 64px; } 90% { --dg-fade: 64px; } to { --dg-fade: 0px; } }
+.diagram .dg-scroll { overflow-x: auto; scrollbar-width: thin; animation: dg-more linear both; animation-timeline: scroll(self inline); mask-image: linear-gradient(to right, #000 calc(100% - var(--dg-fade)), transparent); }
+.diagram svg { display: block; max-width: 100%; height: auto; font-family: var(--font-sans); }
+.diagram .dg-name { font-size: 12px; font-weight: 500; }
+.diagram .dg-sub, .diagram .dg-group, .diagram .dg-label { font-size: 11px; }
+.diagram .dg-label { fill: var(--muted-foreground); paint-order: stroke; stroke: var(--background); stroke-width: 3px; }
+.diagram .dg-edge { fill: none; }
+.diagram .dg-life { fill: none; stroke: var(--border); }
 .diagram .dg-cite { cursor: pointer; outline: none; }
 .diagram .dg-cite:hover text, .diagram .dg-cite.active text, .diagram .dg-cite:focus-visible text { fill: var(--link); }
 .diagram .dg-cite:hover rect, .diagram .dg-cite.active rect, .diagram .dg-cite:focus-visible rect { stroke: var(--link); }
-.diagram figcaption { margin-top: 8px; }
-.diagram svg text { font-family: var(--font-sans); }
+.diagram figcaption { margin-top: 6px; }

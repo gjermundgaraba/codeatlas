@@ -99,7 +99,7 @@ test("pages draw diagrams and model views inline instead of linking them", () =>
   const html = f.read("build/site/orders.html");
   assert.match(html, /<figure class="diagram">/);
   assert.match(html, /<script src="assets\/site\.js"><\/script>/);
-  assert.match(html, /<figure class="model-view">.*<svg class="mv".*>packages\/api<\/tspan>.*<\/svg>.*<\/figure>/s);
+  assert.match(html, /<figure class="diagram">.*<svg class="dg".*>packages\/api<\/tspan>.*<\/svg>.*<\/figure>/s);
 });
 
 test("a model view with more relations than twice its elements fails check", () => {
@@ -167,11 +167,13 @@ test("the guide needs at least three diagrams, a walkthrough is drawn as one wit
   f.write(guide, `${intro}\n![System context](model:context)\n\n![Containers](model:containers)\n`);
   const ok = f.atlas("build");
   assert.equal(ok.code, 0, ok.out);
-  const drawn = JSON.parse(f.read("build/site/guide.html").match(/<figure class="diagram">.*?<script type="application\/json">(.*?)<\/script>/s)[1]);
-  assert.equal(drawn.kind, "sequence");
-  assert.deepEqual(drawn.edges.map((e) => e.label), ["step parse", "step keep", "step reply"]);
-  assert.deepEqual(drawn.nodes.map((n) => n.id), ["Client", "API", "orders table"]);
-  assert.deepEqual(drawn.edges.map((e) => `${e.from}>${e.to}`), ["Client>API", "API>orders table", "API>Client"]);
+  const page = f.read("build/site/guide.html");
+  const svg = page.match(/<figure class="diagram">.*?<\/svg>/s)[0];
+  const ev = JSON.parse(page.match(/<script type="application\/json" id="ev">(.*?)<\/script>/s)[1]);
+  assert.deepEqual([...svg.matchAll(/class="dg-name"[^>]*><tspan[^>]*>([^<]*)</g)].map((m) => m[1]), ["Client", "API", "orders table"]);
+  const messages = [...svg.matchAll(/<g class="cite dg-cite"[^>]*aria-label="([^"]*)" data-k="([^"]*)"/g)];
+  assert.deepEqual(messages.map((m) => m[1]), ["1. step parse", "2. step keep", "3. step reply"]);
+  assert.deepEqual(messages.map((m) => ev[m[2]]?.path), ["packages/api/src/server.ts", "packages/store/src/db.ts", "packages/api/src/server.ts"], "each message opens the code its step cites");
   const title = f.read("build/claims.jsonl").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((c) => c.id === "walkthrough/order#title");
   assert.deepEqual(title?.evidence.map((e) => `${e.path}#L${e.start}-L${e.end}`), ["packages/api/src/server.ts#L3-L6", "packages/store/src/db.ts#L1-L1", "packages/api/src/server.ts#L5-L5"], "a walkthrough's title is a claim citing its steps");
   assert.match(f.read("build/site/claims.html").replace(/<[^>]+>/g, " "), /\b1\s+uncited claims/, "the claims page counts the omits sentence, the one claim without evidence, apart from the cited ones");

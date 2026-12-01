@@ -3,8 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { BadgeToggle, MenuToggle, savedTheme, TableFilter, ThemeSwitch } from "./Chrome.ts";
 import { CitePopover } from "./CitePopover.ts";
-import { Diagram } from "./Diagram.ts";
-import type { Cited, DiagramSpec, ReflexionLevel, WalkthroughSpec } from "../../lib/facts.ts";
+import type { Cited, ReflexionLevel, WalkthroughSpec } from "../../lib/facts.ts";
 import { ReflexionFilter, ReflexionView } from "./Reflexion.ts";
 import { Walkthrough } from "./Walkthrough.ts";
 import { evidence, readIsland } from "./evidence.ts";
@@ -47,8 +46,4 @@ Effect.runFork(Layer.launch(Layer.mergeAll(
   ...each(".rx-view").map((el) => BrowserHost.mount(ReflexionView, { level: el.dataset.level!, ...reflexion![el.dataset.level!] }, el)),
   ...each('[data-mount="explore"]').map((el) => withFacts(el, (facts) => BrowserHost.mount(Explore(facts), {}, el))),
   ...each('[data-mount="matrix"]').map((el) => withFacts(el, (facts) => BrowserHost.mount(Matrix(facts), {}, el))),
-  ...each("figure.diagram").map((fig) => {
-    const host = fig.insertBefore(document.createElement("div"), fig.querySelector("figcaption"));
-    return BrowserHost.mount(Diagram, readIsland<DiagramSpec>(fig.querySelector('script[type="application/json"]'))!, host);
-  }),
 )));
