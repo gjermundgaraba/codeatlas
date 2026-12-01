@@ -28,7 +28,7 @@ test("a diagram edge is checked like a citation", () => {
   assert.deepEqual(claims.map((c) => c.claim).sort(), ["handleRequest", "handleRequest calls saveOrder"]);
 
   f.write("content/views/order.json", diagram([{ from: "api", to: "store", label: "calls", evidence: "packages/api/src/server.ts#L50" }]));
-  assert.match(f.atlas("check", "--no-model").out, /view\/order edge 1 api -> store: packages\/api\/src\/server\.ts#L50-L50 range outside 1-7/);
+  assert.match(f.atlas("check", "--no-model").out, /view\/order edge 1 api -> store: packages\/api\/src\/server\.ts#L50-L50 range outside 1-6/);
 });
 
 test("a diagram edge must call the declaration it points at", () => {
@@ -132,6 +132,7 @@ ${item("ledger = external 'Ledger'", "⟦packages/store/src/db.ts#L1⟧")}
 ${item("system.api.src -> ledger 'records orders'", "⟦packages/api/src/server.ts#L5⟧")}
 ${item("system.api.src -> system.store.src.orders 'keeps orders'", "⟦packages/api/src/server.ts#L5⟧")}
 ${item("system.api.src -> system.store.src 'saves orders'", "⟦packages/api/src/server.ts#L5⟧")}
+${item("system.api.src -> system.store.src.orders 'queues orders' {\n    #runtime\n  }", "⟦packages/api/src/server.ts#L5⟧").replace(" {\n    #runtime\n  } {", " {\n    #runtime")}
 }
 `);
   const out = f.atlas("check").out;
@@ -139,6 +140,7 @@ ${item("system.api.src -> system.store.src 'saves orders'", "⟦packages/api/src
   assert.match(out, /made-up\.c4:24: model relation system\.api\.src -> system\.store\.src\.orders: its evidence calls or names saveOrder, not code in system\.store\.src\.orders/);
   assert.doesNotMatch(out, /system\.api\.src -> system\.store\.src:/);
   assert.doesNotMatch(out, /system\.api\.src -> ledger:/, "an external's citation is where the code reaches it, not its own code");
+  assert.equal(out.match(/system\.api\.src -> system\.store\.src\.orders:/g).length, 1, "a #runtime relation crosses no code, so its evidence names what makes the call");
   fs.rmSync(path.join(f.dir, "content/model/made-up.c4"));
 });
 

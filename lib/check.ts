@@ -31,7 +31,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     else {
       const L = yield* read(p);
       if (!L) ev.error = "missing at atlas commit";
-      else if (a < 1 || b < a || b > L.length) ev.error = `range outside 1-${L.length}`;
+      else if (a < 1 || b < a || b > L.length) ev.error = `range outside 1-${L.at(-1) === "" ? L.length - 1 : L.length}`;
       else { ev.ok = true; ev.sha256 = hash16(L.slice(a - 1, b).join("\n")); }
     }
     if (!ev.ok) problem(file, `${where}: ${p}#L${a}-L${b} ${ev.error}`);
@@ -160,7 +160,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       if (!evidence.some((e) => e.path)) problem("model", `${where}: cites no lines; its evidence needs a ⟦path#La-Lb⟧ citation (see \`atlas brief model\`)`);
       const ranges = evidence.flatMap((e) => (e.path && e.ok ? [e] : []));
       if (kind === "element") code.set(key, ranges);
-      if (kind === "relation" && !generated(item)) relations.push({ where, target: item.target.model, ranges });
+      if (kind === "relation" && !generated(item) && !item.tags?.includes("runtime")) relations.push({ where, target: item.target.model, ranges });
       if (!generated(item)) claims.push({ id: `model/${kind}/${label}`, key: hash16(`model\n${kind}\n${label}`), kind: "model", page: "model", claim: `${item.title ?? label}${description ? ": " + description : ""}`, evidence });
     }
     const { owner, files } = yield* facts;
