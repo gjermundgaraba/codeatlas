@@ -69,9 +69,10 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
         if (missing) problem(file, `${at}: ${kind}:${arg} ${missing}`, true);
       }
       for (const m of line.matchAll(/\[\[([a-z0-9][a-z0-9/-]*)\]\]/g)) if (!slugs.has(m[1])) problem(file, `${at}: [[${m[1]}]] has no content/pages/${m[1]}.md`, true);
-      const groups = citationGroups(line);
-      const checked = new Map((yield* Effect.forEach(groups, (g) => Effect.map(citations(file, g.items, at), (evs) => g.items.map((m, i) => [m, evs[i]!] as const)))).flat());
-      for (const g of groups) claims.push({ id: `${slug}#${++n}`, key: hash16(slug + "\n" + g.claim), kind, page: slug, line: li + 1 + offset, claim: g.claim, evidence: g.sentenceCitations.map((m) => checked.get(m)!) });
+      for (const sentence of Map.groupBy(citationGroups(line), (g) => g.sentence).values()) {
+        const evidence = yield* citations(file, sentence.flatMap((g) => g.items), at);
+        for (const g of sentence) claims.push({ id: `${slug}#${++n}`, key: hash16(slug + "\n" + g.claim), kind, page: slug, line: li + 1 + offset, claim: g.claim, evidence });
+      }
     }
     files.push({ at: file, claims: n });
   });
@@ -180,7 +181,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const nodes = (v.nodes ?? []).filter((n: any) => !n.children?.length).length, edges = (v.edges ?? []).length;
       views.push({ at: `model view ${v.id}`, size: describeSize(v._type, nodes, edges) });
       const over = overBudget(v._type, nodes, edges);
-      if (over) problem(`model view ${v.id}`, `${where}: ${over}, not counting the parent boxes LikeC4 draws around included elements (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
+      if (over) problem("model", `${where}: ${over}, not counting the parent boxes LikeC4 draws around included elements (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
       for (const e of v.edges ?? []) if (e.label === "[...]") merged.push({ where: `${at[`view ${v.id}`]} ${v.id}`, e });
     }
     for (const group of Map.groupBy(merged, ({ e }) => `${e.source} -> ${e.target}`).values()) {
@@ -192,7 +193,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     const refs = (x: unknown): string[] => Array.isArray(x) ? x.flatMap(refs) : x && typeof x === "object" ? Object.entries(x).flatMap(([k, v]) => (k === "model" && typeof v === "string" ? [v] : refs(v))) : [];
     for (const v of parsedViews) if (v.viewOf) for (const id of new Set(refs(v.rules))) {
       const name = id.slice(id.lastIndexOf(".") + 1);
-      if (id !== name && model.elements[name]) problem(`model view ${v.id}`, `${at[`view ${v.id}`]}: model view ${v.id}: ${id} shares its name with the top-level ${name}, and a view of ${v.viewOf} resolves a bare \`${name}\` to ${id}; drop \`of ${v.viewOf}\` and name nested elements by their full id`);
+      if (id !== name && model.elements[name]) problem("model", `${at[`view ${v.id}`]}: model view ${v.id}: ${id} shares its name with the top-level ${name}, and a view of ${v.viewOf} resolves a bare \`${name}\` to ${id}; drop \`of ${v.viewOf}\` and name nested elements by their full id`);
     }
     return { items: items.length, views };
   });
@@ -230,13 +231,14 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const audits: Audit[] = [];
   const rows = (yield* Effect.forEach(yield* listFiles(atlas.content("audits"), ".jsonl"), (f) => Effect.map(readJSONL(f), (rs) => rs.map((row) => ({ f, row }))))).flat();
   const superseded = new Set(rows.map(({ row }) => row.supersedes).filter(Boolean));
-  const fixes = rows.filter(({ row }) => row.fixed && row.verdict === undefined);
+  const isFix = ({ row }: (typeof rows)[number]) => !!row.fixed && row.verdict === undefined;
+  const fixes = rows.filter(isFix), verdicts = rows.filter((r) => !isFix(r));
   const fixedRefs = new Set(fixes.map(({ row }) => row.key ?? row.id));
-  const audited = new Set(rows.filter(({ row }) => row.verdict !== undefined).map(({ row }) => row.key ?? row.id));
+  const audited = new Set(verdicts.map(({ row }) => row.key ?? row.id));
   for (const { f, row } of fixes) if (!audited.has(row.key ?? row.id)) problem(`audits/${path.basename(f)}`, `${path.basename(f)}: fix row ${row.key ?? row.id} matches no audit row; give it the key of the row it fixes`);
-  for (const { f, row } of rows) {
+  for (const { f, row } of verdicts) {
     const ref = row.key ?? row.id;
-    if (superseded.has(ref) || fixes.some((x) => x.row === row)) continue;
+    if (superseded.has(ref)) continue;
     const fixed = !!row.fixed || fixedRefs.has(ref);
     const page = row.page ?? String(row.id ?? "").split("#")[0];
     const c = byKey.get(row.key) ?? (row.text ? byText.get(`${page}\n${norm(row.text)}`) : undefined) ?? (row.text ? undefined : byId.get(row.id));

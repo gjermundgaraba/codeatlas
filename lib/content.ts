@@ -156,16 +156,11 @@ export function citationGroups(line: string) {
     cur.end = m.index + m[0].length;
   }
   if (cur) groups.push(cur);
-  const sentences: CitationGroup[][] = [];
-  for (const [i, g] of groups.entries()) {
+  let sentence = 0;
+  return groups.map((g, i) => {
     const prev = groups[i - 1];
-    const continues = prev && !/[.!?]\s*$/.test(line.slice(prev.textStart, prev.index)) && !/[.!?](\s|$)|\|/.test(line.slice(g.textStart, g.index));
-    if (continues) sentences.at(-1)!.push(g);
-    else sentences.push([g]);
-  }
-  return sentences.flatMap((s) => {
-    const sentenceCitations = s.flatMap((g) => g.items);
-    return s.map((g) => ({ ...g, sentenceCitations, claim: line.slice(g.textStart, g.index).replace(CITE_RE, "").replace(/^[\s|*\->#\d.]+/, "").replace(/\s+/g, " ").trim() }));
+    if (prev && (/[.!?]\s*$/.test(line.slice(prev.textStart, prev.index)) || /[.!?](\s|$)|\|/.test(line.slice(g.textStart, g.index)))) sentence++;
+    return { ...g, sentence, claim: line.slice(g.textStart, g.index).replace(CITE_RE, "").replace(/^[\s|*\->#\d.]+/, "").replace(/\s+/g, " ").trim() };
   });
 }
 

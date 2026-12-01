@@ -58,16 +58,14 @@ export const GRAPH_BUDGET = { nodes: 12, edgesPerNode: 2 };
 const STEP_BUDGET: Record<string, { nodes: number; steps: number }> = { sequence: { nodes: 8, steps: 30 } };
 const budget = (kind: string, nodes: number) => {
   const s = STEP_BUDGET[kind];
-  return s ? { nodes: s.nodes, edges: s.steps, edge: "steps" } : { nodes: GRAPH_BUDGET.nodes, edges: GRAPH_BUDGET.edgesPerNode * nodes, edge: "edges" };
+  if (s) return { nodes: s.nodes, edges: s.steps, edge: "step", limit: `${s.nodes} nodes and ${s.steps} steps` };
+  const edges = GRAPH_BUDGET.edgesPerNode * nodes;
+  return { nodes: GRAPH_BUDGET.nodes, edges, edge: "edge", limit: `${GRAPH_BUDGET.nodes} nodes and ${GRAPH_BUDGET.edgesPerNode} edges per node, ${edges} for ${plural(nodes, "node")}` };
 };
-export const describeSize = (kind: string, nodes: number, edges: number) => {
-  const b = budget(kind, nodes);
-  return `${nodes} nodes and ${edges} ${b.edge} (at most ${b.nodes} and ${b.edges})`;
-};
+export const describeSize = (kind: string, nodes: number, edges: number) => `${plural(nodes, "node")} and ${plural(edges, budget(kind, nodes).edge)}, at most ${budget(kind, nodes).limit}`;
 export function overBudget(kind: string, nodes: number, edges: number): string | null {
   const b = budget(kind, nodes);
-  if (nodes <= b.nodes && edges <= b.edges) return null;
-  return STEP_BUDGET[kind] ? `${nodes} nodes and ${edges} steps; keep it to ${b.nodes} nodes and ${b.edges} steps` : `${nodes} nodes and ${edges} edges; keep it to ${GRAPH_BUDGET.nodes} nodes and ${GRAPH_BUDGET.edgesPerNode} edges per node (${b.edges} for ${nodes} nodes)`;
+  return nodes <= b.nodes && edges <= b.edges ? null : `${plural(nodes, "node")} and ${plural(edges, b.edge)}; keep it to ${b.limit}`;
 }
 
 export const plural = (n: number, word: string, many = word + "s") => `${n} ${n === 1 ? word : many}`;
