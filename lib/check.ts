@@ -1,8 +1,8 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { loadFacts, exists, listFiles, readJSON, readJSONL, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Facts, type Io, type Lines } from "./io.ts";
+import { loadFacts, exists, listFiles, readJSON, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Facts, type Io, type Lines } from "./io.ts";
 import { CITE_RE, citedRange, describeSize, hash16, overBudget } from "./util.ts";
-import { CHARTS, EMBED_RE, VERDICTS, citationGroups, uncitedEndings, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type Problem, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
+import { CHARTS, EMBED_RE, citationGroups, uncitedEndings, loadAudits, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type Problem, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
 import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
 import { parseRules, ruleFacts, runRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./query.ts";
@@ -225,27 +225,25 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   } else yield* remove(atlas.build("rules.json"));
 
   const byKey = new Map(claims.map((c) => [c.key, c]));
-  const byId = new Map(claims.map((c) => [c.id, c]));
-  const norm = (t: unknown) => String(t ?? "").replace(/[`*_]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  const norm = (t: string) => t.replace(/[`*_]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
   const byText = new Map(claims.map((c) => [`${c.page}\n${norm(c.claim)}`, c]));
   const audits: Audit[] = [];
-  const rows = (yield* Effect.forEach(yield* listFiles(atlas.content("audits"), ".jsonl"), (f) => Effect.map(readJSONL(f), (rs) => rs.map((row) => ({ f, row }))))).flat();
-  const superseded = new Set(rows.map(({ row }) => row.supersedes).filter(Boolean));
-  const isFix = ({ row }: (typeof rows)[number]) => !!row.fixed && row.verdict === undefined;
-  const fixes = rows.filter(isFix), verdicts = rows.filter((r) => !isFix(r));
-  const fixedKeys = new Set(fixes.map(({ row }) => row.key).filter(Boolean));
-  const audited = new Set(verdicts.map(({ row }) => row.key).filter(Boolean));
-  for (const { f, row } of fixes) if (!audited.has(row.key)) problem(`audits/${path.basename(f)}`, `${path.basename(f)}: fix row ${row.key ?? row.id} matches no audit row; give it the key of the row it fixes`);
-  for (const { f, row } of verdicts) {
-    const ref = row.key ?? row.id;
-    if (superseded.has(ref)) continue;
+  const rows = yield* loadAudits(atlas);
+  for (const { file, line, problems: ps } of [...rows.verdicts, ...rows.fixes]) for (const p of ps) problem(`audits/${file}`, `${file}:${line}: ${p}`);
+  const verdicts = rows.verdicts.flatMap(({ file, value: row }) => (row ? [{ file, row }] : []));
+  const fixes = rows.fixes.flatMap(({ file, value: row }) => (row ? [{ file, row }] : []));
+  const superseded = new Set(verdicts.flatMap(({ row }) => row.supersedes ?? []));
+  const fixedKeys = new Set(fixes.map(({ row }) => row.key));
+  const audited = new Set(verdicts.map(({ row }) => row.key));
+  for (const { file, row } of fixes) if (!audited.has(row.key)) problem(`audits/${file}`, `${file}: fix row ${row.key} matches no audit row; give it the key of the row it fixes`);
+  for (const { file, row } of verdicts) {
+    if (superseded.has(row.key)) continue;
     const fixed = fixedKeys.has(row.key);
-    const page = row.page ?? String(row.id ?? "").split("#")[0];
-    const c = byKey.get(row.key) ?? (row.text ? byText.get(`${page}\n${norm(row.text)}`) : undefined) ?? (row.text ? undefined : byId.get(row.id));
-    if (!c && !fixed) { problem(`audits/${path.basename(f)}`, `${path.basename(f)}: audit row ${row.id ?? ref} matches no current claim; re-audit the claim with a row for its current text and "supersedes": "${ref}", or append a fix row for it`); continue; }
-    if (!VERDICTS.includes(row.verdict)) { problem(`audits/${path.basename(f)}`, `${path.basename(f)}: ${row.id}: verdict must be one of ${VERDICTS.join(", ")}`); continue; }
-    audits.push({ page: c?.page ?? page, claim: c?.id, verdict: row.verdict, note: row.note, by: row.by ?? path.basename(f, ".jsonl"), ...(fixed && { fixed }) });
-    if (row.verdict === "wrong" && !fixed) problem(c?.page ?? page, `${c?.id ?? row.id}: audited wrong: ${row.note ?? ""}; fix the claim, then append {"key": "${row.key}", "fixed": true} to content/audits/fixes.jsonl`);
+    const page = row.id.split("#")[0]!;
+    const c = byKey.get(row.key) ?? byText.get(`${page}\n${norm(row.text)}`);
+    if (!c && !fixed) { problem(`audits/${file}`, `${file}: audit row ${row.id} matches no current claim; re-audit the claim with a row for its current text and "supersedes": "${row.key}", or append a fix row for it`); continue; }
+    audits.push({ page: c?.page ?? page, claim: c?.id, verdict: row.verdict, note: row.note, by: row.by, ...(fixed && { fixed }) });
+    if (row.verdict === "wrong" && !fixed) problem(c?.page ?? page, `${c?.id ?? row.id}: audited wrong: ${row.note}; fix the claim, then append {"key": "${row.key}", "fixed": true} to content/audits/fixes.jsonl`);
   }
 
   yield* writeJSONL(atlas.build("claims.jsonl"), claims.map((c) => ({ head, ...c })));

@@ -161,7 +161,7 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script>${body.includes("<
   };
   const badge = (c: Claim | null | undefined) => {
     const a = c && auditOf.get(c.id);
-    return a ? `<span class="badge ${esc(a.verdict)}" title="${esc(`${a.verdict}${a.fixed ? " (fixed)" : ""} — ${a.note ?? ""} (${a.by})`)}">${esc(a.verdict)}${a.fixed ? " · fixed" : ""}</span>` : "";
+    return a ? `<span class="badge ${esc(a.verdict)}" title="${esc(`${a.verdict}${a.fixed ? " (fixed)" : ""} — ${a.note} (${a.by})`)}">${esc(a.verdict)}${a.fixed ? " · fixed" : ""}</span>` : "";
   };
 
   const embed = (kind: string, arg: string, caption: string, rel: string, ev: CitedMap) => {
