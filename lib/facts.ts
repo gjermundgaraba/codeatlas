@@ -72,7 +72,7 @@ const SITES_BUT_SQL = [
   Schema.Struct({ ...AtFields, via: Schema.Literal("external"), system: Str, bind: opt(Str), store: opt(Schema.Literal(true)), routes: opt(Strings), lookup: opt(Schema.Literal(true)) }),
   Schema.Struct({ ...AtFields, via: Schema.Literal("register"), system: Str, bind: Str, member: Str, handlers: Strings }),
   Schema.Struct({ ...AtFields, via: Schema.Literal("define"), system: Str, handlers: Strings, name: opt(Str) }),
-  Schema.Struct({ ...AtFields, via: Schema.Literal("next"), to: Str, system: Str, when: opt(Schema.Array(Guard)) }),
+  Schema.Struct({ ...AtFields, via: Schema.Literal("next"), to: Str, system: Str, when: opt(Schema.Array(Guard)), with: opt(Strings) }),
 ] as const;
 const Site = Schema.Union([...SITES_BUT_SQL, Schema.Struct({ ...AtFields, via: Schema.Literal("sql"), system: Str, writes: Strings, reads: Strings, from: opt(Str), keyword: Str, ordered: Schema.Boolean })]);
 export type Site = typeof Site.Type;
