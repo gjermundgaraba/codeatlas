@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { BadgeToggle, MenuToggle, savedTheme, TableFilter, ThemeSwitch } from "./Chrome.ts";
 import { CitePopover } from "./CitePopover.ts";
+import { DiagramPan } from "./DiagramPan.ts";
 import type { Cited, ReflexionLevel, WalkthroughSpec } from "../../lib/facts.ts";
 import { ReflexionFilter, ReflexionView } from "./Reflexion.ts";
 import { Walkthrough } from "./Walkthrough.ts";
@@ -41,6 +42,7 @@ Effect.runFork(Layer.launch(Layer.mergeAll(
   ...each('[data-mount="menu"]').map((el) => BrowserHost.mount(MenuToggle, {}, el)),
   ...each('[data-mount="badges"]').map((el) => BrowserHost.mount(BadgeToggle, {}, el)),
   ...each('[data-mount="filter"]').map((el) => BrowserHost.mount(TableFilter, { table: el.dataset.table ?? "", placeholder: el.dataset.placeholder ?? "" }, el)),
+  ...each('[data-mount="pan"]').map((el) => BrowserHost.mount(DiagramPan, {}, el)),
   ...each('[data-mount="walkthrough"]').map((el) => BrowserHost.mount(Walkthrough, readIsland<WalkthroughSpec>(document.getElementById("wt-data"))!, el)),
   ...each('[data-mount="rx-filter"]').map((el) => BrowserHost.mount(ReflexionFilter, {}, el)),
   ...each(".rx-view").map((el) => BrowserHost.mount(ReflexionView, { level: el.dataset.level!, ...reflexion![el.dataset.level!] }, el)),

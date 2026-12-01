@@ -86,7 +86,6 @@ export const WalkthroughFile = Schema.Struct({
   background: none(Schema.Tuple([Schema.String, Schema.String])),
   intuition: none(Schema.String),
   omits: orEmpty,
-  default: Schema.optionalKey(Schema.String),
   steps: Schema.Array(WalkthroughStep),
   quiz: none(Schema.Struct({ q: Schema.String, options: Schema.Array(Schema.String), answer: Schema.Number, why: Schema.String, node: Schema.String })),
   flow: scaffold,

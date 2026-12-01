@@ -1,7 +1,8 @@
 * { box-sizing: border-box; }
 body { font-size: 14px; line-height: 22px; }
 a { color: var(--link); }
-.shell { display: grid; grid-template-columns: 260px minmax(0, 1fr); min-height: 100vh; }
+:root { --side: 260px; }
+.shell { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); min-height: 100vh; }
 nav.side { position: sticky; top: 0; height: 100vh; overflow: auto; border-right: 1px solid var(--border); padding: 16px 12px 40px; background: var(--card); }
 nav.side .brand { font-size: 14px; font-weight: 500; padding: 0 8px; }
 nav.side .meta { font-size: 11px; color: var(--muted-foreground); padding: 0 8px 8px; font-family: var(--font-mono); }
@@ -15,6 +16,7 @@ nav.side .theme button[aria-pressed="true"] { color: var(--foreground); }
 main { padding: 28px 40px 80px; max-width: 980px; min-width: 0; container-type: inline-size; }
 .menu-toggle { display: none; }
 @media (max-width: 860px) {
+	:root { --side: 0px; }
 	.shell { grid-template-columns: minmax(0, 1fr); }
 	nav.side { position: static; height: auto; display: none; border-right: 0; border-bottom: 1px solid var(--border); }
 	nav.side.open { display: block; }
@@ -23,7 +25,7 @@ main { padding: 28px 40px 80px; max-width: 980px; min-width: 0; container-type: 
 }
 .prose { max-width: 76ch; }
 .prose figure.diagram { width: 100cqw; }
-.prose h1 { font-size: 22px; line-height: 30px; font-weight: 500; margin: 0 0 12px; text-wrap: balance; }
+main h1 { font-size: 22px; line-height: 30px; font-weight: 500; margin: 0 0 12px; text-wrap: balance; }
 .prose h2 { font-size: 17px; line-height: 26px; font-weight: 500; margin: 32px 0 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 .prose h3 { font-size: 14px; font-weight: 500; margin: 22px 0 6px; }
 .prose p, .prose li { text-wrap: pretty; }
@@ -49,8 +51,8 @@ a.commit { font: 11px var(--font-mono); }
 .badge.unsupported { color: var(--muted-foreground); box-shadow: 0 0 0 1px var(--border); }
 .badges-off .badge { display: none; }
 .marker { font-size: 11px; padding: 0 5px; border-radius: 4px; background: var(--muted); color: var(--muted-foreground); }
-#pop { z-index: 20; width: min(720px, calc(100vw - 24px)); background: var(--background); border-radius: 10px; box-shadow: 0 0 0 1px var(--border), 0 12px 32px -8px rgb(0 0 0 / 0.25); overflow: hidden; }
-#pop header { display: flex; gap: 10px; align-items: baseline; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px; }
+#pop { z-index: 20; width: min(720px, calc(100vw - var(--side) - 24px)); background: var(--background); border-radius: 10px; box-shadow: 0 0 0 1px var(--border), 0 12px 32px -8px rgb(0 0 0 / 0.25); overflow: hidden; }
+#pop header { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px; }
 #pop header b { font: 500 12px var(--font-mono); word-break: break-all; }
 #pop header span { margin-left: auto; color: var(--muted-foreground); white-space: nowrap; }
 #pop .src { max-height: 340px; overflow: auto; margin: 0; font: 11.5px/17px var(--font-mono); padding: 6px 0; }
@@ -87,9 +89,9 @@ iframe.view { width: 100%; border: 0; display: block; margin: 12px 0; min-height
 nav.side .meta a { display: inline; padding: 0; color: var(--muted-foreground); font-size: 11px; }
 .diagram { margin: 16px 0 20px; }
 .diagram .dg-heading { margin: 0 0 10px; font-weight: 500; }
-@property --dg-fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@keyframes dg-more { from { --dg-fade: 64px; } 90% { --dg-fade: 64px; } to { --dg-fade: 0px; } }
-.diagram .dg-scroll { overflow-x: auto; scrollbar-width: thin; animation: dg-more linear both; animation-timeline: scroll(self inline); mask-image: linear-gradient(to right, #000 calc(100% - var(--dg-fade)), transparent); }
+.diagram .dg-pan .ui-row { justify-content: flex-end; margin-bottom: 6px; }
+.diagram .dg-pan .ui-btn:disabled { opacity: 0.4; cursor: default; }
+.diagram .dg-scroll { overflow-x: auto; scrollbar-width: thin; }
 .diagram svg { display: block; max-width: 100%; height: auto; font-family: var(--font-sans); }
 .diagram .dg-name { font-size: 12px; font-weight: 500; }
 .diagram .dg-sub, .diagram .dg-group, .diagram .dg-label { font-size: 11px; }

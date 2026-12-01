@@ -259,11 +259,11 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script></body></html>`;
     const node = (n: WalkthroughNode) => ({ id: n.id, label: n.label, sub: n.sub, ...snippet(n), text: n.text, boundary: n.boundary });
     const steps = s.steps.map((st) => ({ ...node(st), out: st.out, branches: st.branches.map(node) }));
     const count = steps.length + steps.reduce((n, st) => n + st.branches.length, 0);
-    const data: WalkthroughSpec = { title: s.title, sub: s.sub, background: s.background, intuition: s.intuition, omits: s.omits, default: s.default ?? steps[0].id, steps, quiz: s.quiz };
+    const data: WalkthroughSpec = { title: s.title, sub: s.sub, background: s.background, intuition: s.intuition, omits: s.omits, steps, quiz: s.quiz };
     const audited = pageAudits(`walkthrough/${w.id}`);
     const footer = `<p class="ui-caption" style="margin-top: 16px">Snippets are read from ${esc(atlas.config.name)} at <code>${short}</code>, and each of the ${count} boxes is checked against its lines by <code>atlas check</code>.${audited.length ? ` Verifier audits: ${describeAudits(audited)}.` : ""}</p>`;
     const rel = `walkthroughs/${w.id}.html`;
-    write(rel, shell(rel, rel, s.label ?? s.title, `<link rel="stylesheet" href="../assets/walkthrough.css"><div class="wt"><div data-mount="walkthrough"></div>${footer}</div>${island(data, "wt-data")}`));
+    write(rel, shell(rel, rel, s.label ?? s.title, `<link rel="stylesheet" href="../assets/walkthrough.css"><h1>${esc(s.label ?? s.title)}</h1><div class="wt"><div data-mount="walkthrough"></div>${footer}</div>${island(data, "wt-data")}`));
   }
 
   for (const { rel: name, text: html } of views) {

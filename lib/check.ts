@@ -99,7 +99,6 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     if (steps < 3 || steps > 12) problem(slug, `${slug}: ${steps} main steps (3-12; branches do not count)`);
     for (const s of spec.steps) if (!s.from || !s.to) problem(slug, `${slug}/${s.id}: name its from and to, the parts of the system its arrow in the diagram joins`);
     const ids = new Set(nodes.map((n) => n.id));
-    if (spec.default && !ids.has(spec.default)) problem(slug, `${slug}: default ${spec.default} is not a node`);
     for (const q of spec.quiz) {
       if (!ids.has(q.node)) problem(slug, `${slug}: quiz node ${q.node} is not a node`);
       if (!(q.answer >= 0 && q.answer < q.options.length)) problem(slug, `${slug}: quiz answer out of range: ${q.q}`);

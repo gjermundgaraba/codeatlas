@@ -47,7 +47,7 @@ export const Walkthrough = Html.component({
   model: Schema.Struct({ selected: Schema.String, answers: Schema.Record(Schema.String, Schema.Number), layout: Schema.NullOr(Layout) }),
   message: Message,
 }).make({
-  init: ({ props }) => ({ selected: props.default, answers: {}, layout: null }),
+  init: ({ props }) => ({ selected: props.steps[0]!.id, answers: {}, layout: null }),
   update: {
     Selected: ($, { id }) => $.evolve({ selected: id }).run(focusNode(id)),
     Moved: ($, { id, to }) => {

@@ -625,7 +625,6 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     background: [],
     intuition: [],
     omits: "",
-    default: steps[0]?.id,
     steps,
     quiz: [],
     flow: {

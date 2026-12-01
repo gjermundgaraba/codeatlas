@@ -12,7 +12,6 @@
   "Two things keep it correct: the order is stored before the provider is called, so a crash never loses a payment, and the webhook updates the order only while it is still pending, so a repeated webhook changes nothing."
  ],
  "omits": "Left out: refunds, the email receipt worker, and retries of failed provider calls.",
- "default": "webhook",
  "steps": [
   {
    "id": "route",

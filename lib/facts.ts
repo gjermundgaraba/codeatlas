@@ -216,7 +216,6 @@ export const WalkthroughSpec = Schema.Struct({
   background: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
   intuition: Schema.Array(Schema.String),
   omits: Schema.String,
-  default: Schema.String,
   steps: Schema.Array(Schema.Struct({ ...WtNode.fields, out: Schema.String, branches: Schema.Array(WtNode) })),
   quiz: Schema.Array(Schema.Struct({ q: Schema.String, options: Schema.Array(Schema.String), answer: Schema.Number, why: Schema.String, node: Schema.String })),
 });
