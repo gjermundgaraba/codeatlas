@@ -165,14 +165,14 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   }
 
   const strict: string[] = cfg.strict === true ? ["divergence", "absence"] : Array.isArray(cfg.strict) ? cfg.strict : [];
-  const warnings: { class: ReflexionClass; level: string; text: string }[] = [], problems: string[] = [];
+  const warnings: { class: ReflexionClass; level: string; from: string; to: string; text: string }[] = [], problems: string[] = [];
   for (const row of REFLEXION_LEVELS.flatMap((l) => levels[l])) {
     if (row.class === "convergence" || (row.class === "divergence" && row.weak && weakRule === "allow")) continue;
     const ex = row.items[0];
     const msg = row.class === "divergence"
       ? `reflexion divergence (${row.level}): ${row.from} -> ${row.to} is not declared; ${row.total} dependencies${row.typeOnly ? " (types only)" : ""}, e.g. ${ex.file}:${ex.line} ${ex.detail}`
       : `reflexion absence (${row.level}): declared ${row.from} -> ${row.to}${row.declared[0].title ? ` '${row.declared[0].title}'` : ""} has no dependency in the code`;
-    if (strict.includes(row.class)) problems.push(msg); else warnings.push({ class: row.class, level: row.level, text: msg });
+    if (strict.includes(row.class)) problems.push(msg); else warnings.push({ class: row.class, level: row.level, from: row.from, to: row.to, text: msg });
   }
   const counts = Object.fromEntries(REFLEXION_LEVELS.map((l) => [l, { ...Object.fromEntries(REFLEXION_CLASSES.map((c) => [c, levels[l].filter((r) => r.class === c).length])), weakDivergence: levels[l].filter((r) => r.class === "divergence" && r.weak).length }])) as Record<ReflexionLevelId, Record<ReflexionClass | "weakDivergence", number>>;
   return { head, weakRule, strict, counts, declared: declared.length, unchecked, levels, warnings, problems, bound: [...bound] };
@@ -180,8 +180,14 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
 
 export const describeReflexion = (r: Reflexion) => REFLEXION_LEVELS.flatMap((l) => {
   const c = r.counts[l];
-  const weak = c.weakDivergence ? ` (${c.weakDivergence} weak${r.weakRule === "allow" ? ", not warned" : ""})` : "";
-  const found = [c.divergence ? plural(c.divergence, "divergence") + weak : "", c.absence ? plural(c.absence, "absence") : ""].filter(Boolean);
+  const short = (id: string) => id.replace(/^system\./, "");
+  const warned = (cls: ReflexionClass) => {
+    const rows = r.warnings.filter((w) => w.level === l && w.class === cls);
+    return rows.length ? `${rows.length} warned: ${rows.slice(0, 4).map((w) => `${short(w.from)} -> ${short(w.to)}`).join(", ")}${rows.length > 4 ? ", …" : ""}` : "";
+  };
+  const weak = c.weakDivergence && r.weakRule === "allow" ? `${c.weakDivergence} weak, not warned` : "";
+  const detail = (parts: string[]) => (parts.some(Boolean) ? ` (${parts.filter(Boolean).join("; ")})` : "");
+  const found = [c.divergence ? plural(c.divergence, "divergence") + detail([warned("divergence"), weak]) : "", c.absence ? plural(c.absence, "absence") + detail([warned("absence")]) : ""].filter(Boolean);
   return found.length ? [`${l}: ${found.join(", ")}`] : [];
 }).join("; ");
 

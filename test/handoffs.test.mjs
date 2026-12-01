@@ -54,7 +54,7 @@ test("a fresh atlas builds before any agent stage and analyze preserves hand edi
 
 test("reflexion warnings fold into one count line", () => {
   const c = f.atlas("check");
-  assert.match(c.out, /^reflexion: container: 1 divergence; component: 1 divergence;/m);
+  assert.match(c.out, /^reflexion: container: 1 divergence \(1 warned: api -> store\); component: 1 divergence \(1 warned: /m);
   assert.doesNotMatch(c.out, /reflexion divergence/);
   assert.match(f.atlas("check", "--warnings").out, /warning: reflexion divergence \(container\): system\.api -> system\.store/);
 });
@@ -732,9 +732,13 @@ export class ${name} extends Context.Service<${name}, { readonly run: () => numb
   const original = f.read("atlas.json");
   setConfig((c) => { c.model.componentsFrom = "units"; });
   assert.equal(f.atlas("analyze").code, 0);
-  f.write("content/model/views.c4", "views {\n  view containers {\n    include system, system.*\n  }\n}\n");
+  f.write("content/model/views.c4", "views {\n  view containers {\n    include system, system.*\n  }\n  view apiStore {\n    include system.api, system.store\n  }\n}\n");
   const r = f.atlas("check");
-  assert.match(r.out, /model view containers: edge system\.api -> system\.store merges 2 relations/);
+  assert.match(r.out, /model views views\.c4:\d+ containers, views\.c4:\d+ apiStore: edge system\.api -> system\.store merges 2 relations/);
+  f.write("content/model/declared.c4", "model {\n  system.api -> system.store 'orders and stock' {\n    metadata {\n      evidence '⟦packages/api/src/checkout-flow.ts#L6-L7⟧'\n    }\n  }\n}\n");
+  const declared = f.atlas("check");
+  assert.equal(declared.code, 0, declared.out);
+  fs.rmSync(path.join(f.dir, "content/model/declared.c4"));
   assert.doesNotMatch(r.out, /storeComponents/);
   f.write("content/model/views.c4", "views {\n  view containers {\n    include system, system.*\n    include system.api -> system.store with { title 'orders and stock' }\n  }\n}\n");
   const ok = f.atlas("check");
@@ -1146,6 +1150,8 @@ test("rule sides: package globs select imports, not Effect services, a rule must
   f.writeRepo("packages/store/src/test-orders.ts", `import { fakeOrder } from "./testing.js";\nexport const orders = [fakeOrder];\n`);
   f.writeRepo("packages/api/src/server.test.ts", `import { saveOrder } from "../../store/src/orders.js";\nimport { orders } from "../../store/src/test-orders.js";\nsaveOrder(orders[0]);\n`);
   f.git("add", ".");
+  f.writeRepo("packages/api/src/wired.ts", `import { Context, Layer } from "effect";\nconst toolkit = { layer: Layer.empty };\nexport class Tools extends Context.Service<Tools, { readonly n: number }>()("Tools") {}\nexport const ToolsLive = Layer.succeed(Tools, { n: 1 }).pipe(\n  Layer.provide(toolkit.layer)\n);\n`);
+  f.git("add", ".");
   f.git("commit", "-qm", "schema, an http client and a test");
   assert.equal(f.atlas("analyze").code, 0);
   const packages = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:e*");
@@ -1160,9 +1166,12 @@ test("rule sides: package globs select imports, not Effect services, a rule must
   const named = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:effect/Schema#Struct");
   assert.match(named.out, /violation: packages\/api\/src\/ids\.ts -> package:effect\/Schema#Struct$/m, named.out);
   assert.doesNotMatch(named.out, /schema\.ts/, named.out);
+  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/src/wired.ts -> unit:*; edges: wires").out, /wired\.ts:4  ToolsLive wires in toolkit\.layer/, "a layer passed to Layer.provide is wired in, whatever made it");
   const testsOnly = f.atlas("rules", "--try", "forbid: path:**/*.test.ts -> path:packages/store/**");
   assert.match(testsOnly.out, /error: [^\n]*examines no edge once its ! exclusions, tests: and edges: apply/);
-  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> external:HttpClient; edges: imports").out, /INVALID[\s\S]*external:HttpClient matches nothing/);
+  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> external:HttpClient; edges: imports").out, /INVALID[\s\S]*external:HttpClient is only on needs edges, which the rule's edges: leaves out/);
+  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:effect/Schema#Strukt").out, /matches nothing: files import effect\/Schema, but never its Strukt; they import [^\n]*Struct/);
+  assert.equal(f.atlas("rules", "--try", "acyclic: packages").out, f.atlas("rules", "--try", "acyclic: path:packages").out, "a bare directory is a path");
   assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> path:packages/store/**; except: component:api -> component:store: the API owns orders").out, /HOLDS WITH EXCEPTIONS/);
   assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> path:packages/store/**; except: bogus:api -> component:store: typo").out, /INVALID[\s\S]*--try option 2: "bogus:api" is not a selector/);
   const oneLine = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:effect/Schema; except: packages/api/src/schema.ts, packages/api/src/ids.ts -> *: schemas -> shared");

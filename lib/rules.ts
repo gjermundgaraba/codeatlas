@@ -106,10 +106,8 @@ function parseSelector(raw: string, at: string, errors: RuleError[]): Selector |
   let s = raw.trim(), neg = false;
   if (s.startsWith("!")) { neg = true; s = s.slice(1).trim(); }
   if (s === "*") return { raw: raw.trim(), neg, kind: "any", value: s, re: /^/, exact: /^/, at };
-  let m = s.match(/^([a-z]+):(.+)$/);
-  let parts: string[] | null = m;
-  if (!parts && /[/*]/.test(s)) parts = [s, "path", s];
-  if (!parts || !SELECTORS.includes(parts[1])) { errors.push({ at, message: `"${raw.trim()}" is not a selector; write ${SELECTORS.map((k) => k + ":").join(", ")}, a path glob or * for anything` }); return null; }
+  const parts = s.match(/^([a-z]+):(.+)$/) ?? [s, "path", s];
+  if (!SELECTORS.includes(parts[1])) { errors.push({ at, message: `"${raw.trim()}" is not a selector; write ${SELECTORS.map((k) => k + ":").join(", ")}, a path or * for anything` }); return null; }
   const value = parts[2].trim();
   return { raw: raw.trim(), neg, kind: parts[1], value, re: selectorRe(parts[1], parts[1] === "package" ? value.split("#")[0] : value), exact: exactRe(value), at };
 }
@@ -206,6 +204,14 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
     const to = short(e.to.node) ?? e.to.external ?? (e.to.package ? e.to.package + (e.to.export ? `#${e.to.export}` : "") : e.to.file);
     return `${short(e.from.node) ?? path.posix.basename(e.from.file!)} ${EDGES[e.kind]} ${to}`;
   };
+  const unmatched = (s: Selector, kinds: Set<EdgeKind>) => {
+    const elsewhere = [...new Set(facts.edges.filter((e) => !kinds.has(e.kind) && (one(s, e.from) || one(s, e.to))).map((e) => e.kind))];
+    if (elsewhere.length) return `${s.raw} is only on ${elsewhere.join(", ")} edges, which the rule's edges: leaves out`;
+    const [spec, name] = s.value.split("#");
+    const exported = s.kind === "package" && name ? [...new Set(facts.edges.filter((e) => e.to.package && s.re.test(e.to.package) && e.to.export).map((e) => e.to.export))] : [];
+    if (exported.length) return `${s.raw} matches nothing: files import ${spec}, but never its ${name}; they import ${exported.slice(0, 6).join(", ")}${exported.length > 6 ? ", …" : ""}`;
+    return `${s.raw} matches nothing in the files or on any edge: either it is misspelt or the code has none; look its name up with \`atlas query\` or in facts/`;
+  };
   const evidence = (es: Edge[]): EvidenceRow[] => [...es].sort((a, b) => EDGE_RANK[a.kind] - EDGE_RANK[b.kind]).slice(0, 4).map((e) => ({ file: e.file, line: e.line, kind: e.kind, what: describe(e) }));
 
   const results = parsed.rules.map((rule): RuleResult => {
@@ -217,7 +223,7 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
     res.edgesLabel = c.edgesText ?? (c.type === "acyclic" ? "runtime" : "all");
     const sels = [c.from, c.to, c.scope, ...(c.sets ?? [])].flatMap((s) => s?.all ?? []);
     const endpoints = [...files, ...facts.edges.filter((e) => kinds.has(e.kind)).flatMap((e) => [e.from, e.to])];
-    for (const s of sels) if (!endpoints.some((ep) => one(s, ep))) errs.push({ at: s.at, message: `${s.raw} matches nothing in the files or the ${res.edgesLabel} edges` });
+    for (const s of sels) if (!endpoints.some((ep) => one(s, ep))) errs.push({ at: s.at, message: unmatched(s, kinds) });
     if (errs.length) return finish(res, errs);
     res.exceptions = c.except.map((x) => x.exception);
     const unitRule = sels.some((s) => s.kind === "unit");

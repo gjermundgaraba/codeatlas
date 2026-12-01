@@ -28,14 +28,17 @@ import { standalonePage } from "../lib/diff-site.ts";
 
 const BRIEFS = path.join(ROOT, "skills", "codebase-atlas", "briefs");
 const opt = <A>(f: Flag.Flag<A>) => f.pipe(Flag.optional, Flag.map(Option.getOrUndefined));
-const bool = (name: string) => Flag.Boolean(name).pipe(Flag.withDefault(false));
+const bool = (name: string, description: string) => Flag.Boolean(name).pipe(Flag.withDefault(false), Flag.withDescription(description));
+const json = bool("json", "print the result as JSON, for agents");
 const AtlasDir = GlobalFlag.Setting("atlas")({ flag: opt(Flag.String("atlas").pipe(Flag.withFallbackConfig(Config.String("ATLAS_DIR")), Flag.withDescription("the atlas directory (default: $ATLAS_DIR, else cwd or its parents)"))) });
 const withAtlas = <A, E, R>(f: (atlas: Atlas) => Effect.Effect<A, E, R>) => AtlasDir.pipe(Effect.orDie, Effect.flatMap(loadAtlas), Effect.flatMap(f));
 const described = (text: string) => Command.withDescription(text);
 
 const init = Command.make("init", {
-  target: Argument.String("target-repo"),
-  out: opt(Flag.String("out")), name: opt(Flag.String("name")), repoUrl: opt(Flag.String("repo-url")),
+  target: Argument.String("target-repo").pipe(Argument.withDescription("the git checkout the atlas describes")),
+  out: opt(Flag.String("out").pipe(Flag.withDescription("the atlas directory to create (default ./atlas-<name>)"))),
+  name: opt(Flag.String("name").pipe(Flag.withDescription("the name the site shows (default the checkout's directory name)"))),
+  repoUrl: opt(Flag.String("repo-url").pipe(Flag.withDescription("the GitHub URL citations link to (default from the origin remote)"))),
 }, (c) => Effect.gen(function* () {
     const target = path.resolve(c.target);
     if (!(yield* exists(path.join(target, ".git")))) return yield* new AtlasError({ message: `${target} is not a git checkout` });
@@ -72,20 +75,21 @@ const analyze = Command.make("analyze", {}, () => withAtlas((atlas) => Effect.ge
 }))).pipe(described("facts/: inventory, import graph, repo map, git signals, clusters, SUMMARY.md, and content/model/components.generated.c4 (atlas.json model.componentsFrom: folders | units)"));
 
 const model = Flag.Boolean("model").pipe(Flag.withDefault(true), Flag.withDescription("--no-model skips the LikeC4 model"));
-const checkCmd = Command.make("check", { model, warnings: bool("warnings") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+const warnings = bool("warnings", "print every reflexion warning, not only their count");
+const checkCmd = Command.make("check", { model, warnings }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const r = yield* check(atlas, { model: c.model });
     report(r, c.warnings);
     if (r.problems.length) process.exitCode = 1;
 }))).pipe(described("mechanical gate over content/ -> build/claims.jsonl (exit 1 on problems), including the architecture rules in content/rules.md"));
 
-const refreshCmd = Command.make("refresh", { rev: Argument.String("rev").pipe(Argument.withDefault("HEAD")), relink: bool("relink") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+const refreshCmd = Command.make("refresh", { rev: Argument.String("rev").pipe(Argument.withDefault("HEAD"), Argument.withDescription("the target commit to compare the atlas with (default HEAD)")), relink: bool("relink", "move citations whose lines only moved to their new lines") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const r = yield* refresh(atlas, c.rev, { relink: c.relink });
     console.log(`refresh ${r.from.slice(0, 8)} -> ${r.to.slice(0, 8)}: ${r.changedFiles} files changed; ${r.ok} claims unchanged, ${r.moved.length} only moved${r.relinked != null ? ` (${r.relinked} citations relinked)` : ""}, ${r.stale.length} stale, ${r.gone.length} cite deleted files`);
     for (const s of r.stale.slice(0, 40)) console.log(`  stale ${s.id}: ${s.claim.slice(0, 100)}  [${s.evidence.join(", ")}]`);
     if (r.stale.length > 40) console.log(`  … ${r.stale.length - 40} more in build/refresh.json`);
 }))).pipe(described("which claims went stale at <rev> (default HEAD of the target)"));
 
-const build = Command.make("build", { model, warnings: bool("warnings"), force: bool("force") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+const build = Command.make("build", { model, warnings, force: bool("force", "build even when check finds problems") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const r = yield* check(atlas, { model: c.model });
     report(r, c.warnings);
     if (r.problems.length && !c.force) return yield* new AtlasError({ message: `${r.problems.length} problems; fix them or pass --force to build anyway` });
@@ -113,29 +117,29 @@ const status = Command.make("status", {}, () => withAtlas((atlas) => Effect.gen(
     console.log("\nPipeline: skills/codebase-atlas/SKILL.md lists the stages and what each one writes.");
 }))).pipe(described("what exists, what is missing, what to do next"));
 
-const brief = Command.make("brief", { stage: Argument.Literals("stage", fs.readdirSync(BRIEFS).map((x) => x.replace(/\.md$/, ""))) }, (c) => withAtlas((a) => Effect.gen(function* () {
+const brief = Command.make("brief", { stage: Argument.Literals("stage", fs.readdirSync(BRIEFS).map((x) => x.replace(/\.md$/, ""))).pipe(Argument.withDescription("the stage whose brief to print")) }, (c) => withAtlas((a) => Effect.gen(function* () {
     const text = (yield* readText(path.join(BRIEFS, `${c.stage}.md`))).split("<codeatlas>").join(ROOT);
     process.stdout.write(text.split("{{ATLAS}}").join(a.dir).split("{{TARGET}}").join(a.target).split("{{READER}}").join(a.config.reader ?? "a new engineer"));
 }))).pipe(described("prints the subagent brief for a stage (see skills/)"));
 
 const queryCmd = Command.make("query", {
-  question: Argument.Literals("question", [...QUESTIONS.map((x) => x.q), "matrix"]),
-  args: Argument.variadic(Argument.String("args")),
+  question: Argument.Literals("question", [...QUESTIONS.map((x) => x.q), "matrix"]).pipe(Argument.withDescription(`what to ask. ${QUESTIONS.map((x) => `${x.q}: ${x.help}`).join(" ")} matrix: the layered dependency matrix.`)),
+  args: Argument.variadic(Argument.String("args")).pipe(Argument.withDescription("the question's things: a file, module, declaration, service or external system, and for path and why a second one; map takes words")),
   thing: opt(Flag.String("thing").pipe(Flag.withDescription("the first argument, as a flag"))),
   to: opt(Flag.String("to").pipe(Flag.withDescription("path and why: the second argument, as a flag"))),
   focus: opt(Flag.String("focus").pipe(Flag.withDescription("map: the words to rank files toward"))),
-  types: bool("types").pipe(Flag.withDescription("count type-only references")),
-  tests: bool("tests").pipe(Flag.withDescription("include test files")),
+  types: bool("types", "count type-only references"),
+  tests: bool("tests", "include test files"),
   depth: opt(Flag.Int("depth").pipe(Flag.withDescription("blast: how many hops"))),
   limit: opt(Flag.Int("limit").pipe(Flag.withDescription("map: how many files"))),
   level: opt(Flag.Literals("level", LEVEL_NAMES).pipe(Flag.withDescription("matrix: which groups to compare"))),
-  json: bool("json"),
+  json,
 }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const r = yield* query(atlas, c.question, [...c.args], c);
     process.stdout.write((c.json && r.json !== undefined ? JSON.stringify(r.json, null, 2) : r.text) + "\n");
 }))).pipe(described(`${QUESTIONS.map((x) => x.q).join(" | ")} | matrix (--json for agents); the site's explore.html, matrix.html and ![cap](query:…) embeds ask the same questions`));
 
-const rules = Command.make("rules", { try: opt(Flag.String("try").pipe(Flag.withDescription("evaluate this one rule instead of content/rules.md, such as \"forbid: path:src/a/** -> package:pg; tests: include\""))), json: bool("json").pipe(Flag.withDescription("print each rule's result as JSON")) }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+const rules = Command.make("rules", { try: opt(Flag.String("try").pipe(Flag.withDescription("evaluate this one rule instead of content/rules.md, such as \"forbid: path:src/a/** -> package:pg; tests: include\""))), json }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const file = atlas.content("rules.md");
     if (!c.try && !(yield* exists(file))) return yield* new AtlasError({ message: `no ${file}; write one (see \`atlas brief rules\`) or pass --try "<rule>"` });
     const facts = yield* loadFacts(atlas);
@@ -160,7 +164,12 @@ const rules = Command.make("rules", { try: opt(Flag.String("try").pipe(Flag.with
     if (r.problems.length) process.exitCode = 1;
 }))).pipe(described("evaluates content/rules.md (or one draft rule with --try \"<rule>\") and lists every violation"));
 
-const reflexion = Command.make("reflexion", { level: opt(Flag.Literals("level", REFLEXION_LEVELS)), class: opt(Flag.Literals("class", REFLEXION_CLASSES)), evidence: Flag.Int("evidence").pipe(Flag.withDefault(5)), json: bool("json") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+const reflexion = Command.make("reflexion", {
+  level: opt(Flag.Literals("level", REFLEXION_LEVELS).pipe(Flag.withDescription("list the rows of this level only (default every level that has rows)"))),
+  class: opt(Flag.Literals("class", REFLEXION_CLASSES).pipe(Flag.withDescription("list the rows of this class only (default divergences and absences)"))),
+  evidence: Flag.Int("evidence").pipe(Flag.withDefault(5), Flag.withDescription("file:line examples to print under each row (default 5)")),
+  json,
+}, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const m = yield* loadModel(atlas).pipe(Effect.catchTag("ModelInvalid", (e) => new AtlasError({ message: `content/model does not validate:\n${e.errors.join("\n")}` })));
     const r = yield* writeReflexion(atlas, m?.model ?? null, yield* loadFacts(atlas));
     process.stdout.write((c.json ? JSON.stringify(r, null, 2) : reflexionText(r, { level: c.level, cls: c.class, evidence: c.evidence })) + "\n");
@@ -173,9 +182,10 @@ const flowCmd = Command.make("flow", {
   then: opt(Flag.String("then").pipe(Flag.withDescription("e2,e3: entry points that continue the flow, in order"))),
   max: opt(Flag.Int("max").pipe(Flag.withDescription("steps besides the path's ends in the skeleton (default 12)"))),
   depth: opt(Flag.Int("depth").pipe(Flag.withDescription("call depth to trace (default 16)"))),
-  noCross: bool("no-cross").pipe(Flag.withDescription("cross no queue tables")),
-  id: opt(Flag.String("id")), tree: bool("tree").pipe(Flag.withDescription("print every traced hop, and write no skeleton")), json: bool("json"),
-  out: opt(Flag.String("out")),
+  noCross: bool("no-cross", "cross no queue tables"),
+  id: opt(Flag.String("id").pipe(Flag.withDescription("the walkthrough id (default from the entry)"))),
+  tree: bool("tree", "print every traced hop, and write no skeleton"), json,
+  out: opt(Flag.String("out").pipe(Flag.withDescription("where to write the skeleton (default work/flows/<id>.json)"))),
 }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const r = yield* flow(atlas, c.entry, c);
     if (c.json) { process.stdout.write(JSON.stringify(r.walkthrough, null, 1) + "\n"); return; }
@@ -184,7 +194,7 @@ const flowCmd = Command.make("flow", {
     console.log(`\nskeleton: ${path.relative(process.cwd(), yield* writeFlow(atlas, r, c))} (${r.walkthrough.steps.length} steps, ${r.boundaries.length} boundaries); write its text, then copy it to content/walkthroughs/${r.id}.json`);
 }))).pipe(described("walkthrough skeleton from the call graph -> work/flows/<id>.json"));
 
-const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argument.withDefault("HEAD~1..HEAD")), id: opt(Flag.String("id")), json: bool("json") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argument.withDefault("HEAD~1..HEAD"), Argument.withDescription("<base>..<head> in the target (default HEAD~1..HEAD)")), id: opt(Flag.String("id").pipe(Flag.withDescription("the change page id (default from the range)"))), json }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const r = yield* diff(atlas, c.range, { id: c.id });
     const page = atlas.build("changes", `${r.id}.html`);
     yield* writeText(page, yield* standalonePage(atlas, r));

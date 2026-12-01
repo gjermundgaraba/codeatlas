@@ -163,20 +163,25 @@ export function citationGroups(line: string) {
 
 const FACTS_RE = /\(facts:[^)]*\)/g;
 
-function uncitedEnding(text: string) {
+const embedOnly = (t: Token | undefined) => t?.type === "paragraph" && !t.raw.replace(EMBED_RE, "").trim();
+const EMBED_AT_END_RE = new RegExp(`:\\s*${EMBED_RE.source}\\s*$`);
+
+function uncitedEnding(text: string, beforeEmbed: boolean) {
   if (/\bUNVERIFIED:/.test(text)) return null;
   const citedThrough = Math.max(0, ...[...text.matchAll(CITE_RE), ...text.matchAll(FACTS_RE)].map((m) => m.index + m[0].length));
-  const tail = text.slice(citedThrough).replace(EMBED_RE, "").replace(/\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)|<[^>]*>/g, "").replace(/^[\s.,;:)]+/, "").trim();
-  return /[\p{L}\p{N}]/u.test(tail) && !tail.endsWith("?") ? tail : null;
+  const rest = text.slice(citedThrough);
+  const introducesEmbed = beforeEmbed || EMBED_AT_END_RE.test(rest);
+  const tail = rest.replace(EMBED_RE, "").replace(/\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)|<[^>]*>/g, "").replace(/^[\s.,;:)]+/, "").trim();
+  return /[\p{L}\p{N}]/u.test(tail) && !tail.endsWith("?") && !(introducesEmbed && tail.endsWith(":")) ? tail : null;
 }
 
 const lineCount = (raw: string) => raw.replace(/\n+$/, "").split("\n").length;
 export function uncitedEndings(markdown: string) {
   const out: { line: number; text: string }[] = [];
-  const judge = (line: number, text: string) => { const tail = uncitedEnding(text); if (tail) out.push({ line, text: tail }); };
+  const judge = (line: number, text: string, beforeEmbed = false) => { const tail = uncitedEnding(text, beforeEmbed); if (tail) out.push({ line, text: tail }); };
   const walk = (tokens: readonly Token[], line: number) => {
-    for (const t of tokens) {
-      if (t.type === "paragraph" || t.type === "text") judge(line + lineCount(t.raw) - 1, t.raw);
+    for (const [i, t] of tokens.entries()) {
+      if (t.type === "paragraph" || t.type === "text") judge(line + lineCount(t.raw) - 1, t.raw, embedOnly(tokens.slice(i + 1).find((x) => x.type !== "space")));
       else if (t.type === "list") walk((t as Tokens.List).items, line);
       else if (t.type === "list_item" || t.type === "blockquote") walk((t as Tokens.ListItem | Tokens.Blockquote).tokens, line);
       else if (t.type === "table") (t as Tokens.Table).rows.forEach((row, i) => judge(line + 2 + i, row.map((c) => c.text).join(" | ")));

@@ -67,11 +67,13 @@ test("a diagram edge without evidence, or to a missing node, fails check", () =>
 });
 
 test("a prose line on a cited page must end with a citation, a facts note or UNVERIFIED:, unless it asks a question", () => {
-  f.write("content/pages/orders.md", "# Orders\n\nIt has 91 revisions and no tests.\n\nEach order is saved once (facts: hotspots).\n\nThe store saves each order\nand returns its ID. ⟦packages/store/src/orders.ts#L3-L6⟧ This can never fail.\n\n<details><summary>Answers</summary>\n\n1. What does the API do?\n\n</details>\n");
+  f.write("content/pages/orders.md", "# Orders\n\nIt has 91 revisions and no tests.\n\nEach order is saved once (facts: hotspots).\n\nThe store saves each order\nand returns its ID. ⟦packages/store/src/orders.ts#L3-L6⟧ This can never fail.\n\nThe store hands off like this:\n\n![Hotspots](chart:hotspots)\n\nA colon before prose still needs one:\n\nIt ends here.\n\n<details><summary>Answers</summary>\n\n1. What does the API do?\n\n</details>\n");
   const out = f.atlas("check", "--no-model").out;
   assert.match(out, /orders:3: ends without a citation: "It has 91 revisions and no tests\."/);
   assert.match(out, /orders:8: ends without a citation: "This can never fail\."/);
-  assert.doesNotMatch(out, /orders:(5|7|10|12):/);
+  assert.match(out, /orders:14: ends without a citation: "A colon before prose still needs one:"/);
+  assert.match(out, /orders:16: ends without a citation: "It ends here\."/);
+  assert.doesNotMatch(out, /orders:(5|7|10|12|20):/);
 });
 
 test("an embed must name an existing view, chart, eval or agent file, and --no-model names the model: embeds it skips", () => {
