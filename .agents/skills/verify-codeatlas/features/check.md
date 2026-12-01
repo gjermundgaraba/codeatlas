@@ -16,12 +16,12 @@
 - `check-audit` rejects an audit row that lacks a field or has an extra one, naming the file, the line and the field: rows in `content/audits/fixes.jsonl` are fix rows `{"key", "fixed": true}`, and rows in every other audit file are verdict rows with `id`, `key`, `text`, `verdict`, `note`, `by` and an optional `supersedes`. It rejects a claim audited `wrong` until a fix row names its `key`, and an unfixed row that matches no claim, or a fix row that matches no audit row. It counts every row it accepts, including a fixed row whose claim text changed, and the site shows the same counts.
 - `check-unverified` counts `UNVERIFIED:` markers.
 - `check-todo` lists every `TODO:` in page prose and in model titles and descriptions, by place, without failing.
-- `check-reflexion` fails a reflexion divergence that is not weak until the model declares it or `atlas.json` judges it under `reflexion.drift` or `reflexion.undocumented`, fails an entry that matches no divergence, and folds the remaining reflexion warnings (absences, and weak divergences under `"weak": "warn"`) into one count line, listing them instead with `--warnings`.
+- `check-reflexion` fails a reflexion divergence that is not weak until the model declares it or `atlas.json` judges it under `reflexion.drift` or `reflexion.undocumented`, fails an absence until `reflexion.drift` lists it, fails an entry that matches nothing it can judge, and counts each class on one `reflexion:` line.
 - `check-no-model` skips the LikeC4 model and its checks with `--no-model` and says what it skipped, naming each `model:` embed; it accepts model audit rows without matching them, and says the full check matches them.
 
 ## How to get to it (user POV)
 
-- `atlas check [--warnings] [--no-model]` from the atlas.
+- `atlas check [--no-model]` from the atlas.
 - `atlas build`, which runs the same check first.
 
 ## Driving it with the atlas CLI and agent-browser

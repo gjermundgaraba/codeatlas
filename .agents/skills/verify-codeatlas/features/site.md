@@ -16,7 +16,7 @@
 
 ## How to get to it (user POV)
 
-- `atlas build [--force] [--no-model] [--warnings]`, then serve `build/site` as `../SKILL.md` Launch says.
+- `atlas build [--force] [--no-model]`, then serve `build/site` as `../SKILL.md` Launch says.
 - In the browser: `index.html`, a page per `content/pages/<slug>.md` at `<slug>.html`, and `architecture.html`, `facts.html` and `claims.html`, all linked from the side navigation (`nav[aria-label="Atlas"]`).
 
 ## Driving it with the atlas CLI and agent-browser

@@ -77,10 +77,9 @@ const analyze = Command.make("analyze", {}, () => withAtlas((atlas) => Effect.ge
 }))).pipe(described("facts/: inventory, import graph, repo map, git signals, clusters, SUMMARY.md, and content/model/components.generated.c4 (atlas.json model.componentsFrom: folders | units)"));
 
 const model = Flag.Boolean("model").pipe(Flag.withDefault(true), Flag.withDescription("--no-model skips the LikeC4 model"));
-const warnings = bool("warnings", "print every reflexion warning, not only their count");
-const checkCmd = Command.make("check", { model, warnings }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+const checkCmd = Command.make("check", { model }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const r = yield* check(atlas, { model: c.model });
-    report(r, c.warnings);
+    report(r);
     if (r.problems.length) process.exitCode = 1;
 }))).pipe(described("mechanical gate over content/ -> build/claims.jsonl (exit 1 on problems), including the architecture rules in content/rules.md"));
 
@@ -91,9 +90,9 @@ const refreshCmd = Command.make("refresh", { rev: Argument.String("rev").pipe(Ar
     if (r.stale.length > 40) console.log(`  … ${r.stale.length - 40} more in build/refresh.json`);
 }))).pipe(described("which claims went stale at <rev> (default HEAD of the target)"));
 
-const build = Command.make("build", { model, warnings, force: bool("force", "build even when check finds problems") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+const build = Command.make("build", { model, force: bool("force", "build even when check finds problems") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const r = yield* check(atlas, { model: c.model });
-    report(r, c.warnings);
+    report(r);
     if (r.problems.length && !c.force) return yield* new AtlasError({ message: `${r.problems.length} problems; fix them or pass --force to build anyway` });
     const s = yield* buildSite(atlas, { model: r.model !== null, audits: r.audits, rules: r.rules, reflexion: r.model?.reflexion ?? null });
     console.log(`site: ${s.out} (${s.pages} pages, ${s.walkthroughs} walkthroughs, ${s.views} views, viewer ${s.viewer ? "ok" : "absent"}, ${s.claims} claims)`);
@@ -231,7 +230,7 @@ const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argu
     console.log(`page: ${path.relative(process.cwd(), page)} (one file; \`atlas build\` also adds it to the site)`);
 }))).pipe(described("what a change (<base>..<head>) does to the architecture, with no agent: touched components, new and removed dependencies, blast radius, new cycles, rules and divergences, missing co-change partners -> facts/changes/<id>.json and build/changes/<id>.html"));
 
-function report(r: CheckResult, warnings: boolean) {
+function report(r: CheckResult) {
   console.log(`check @ ${r.head.slice(0, 8)}: ${plural(r.claims, "claim")}`);
   const problems = r.problems.filter((p) => !p.pending), pending = r.problems.filter((p) => p.pending);
   for (const at of new Set([...r.files.map((f) => f.at), ...r.problems.map((p) => p.file)])) {
@@ -246,11 +245,10 @@ function report(r: CheckResult, warnings: boolean) {
   const rx = r.model?.reflexion;
   const found = rx && describeReflexion(rx);
   if (found) console.log(`reflexion: ${found}; \`atlas reflexion --class <class>\` lists them`);
-  if (warnings) for (const x of rx?.warnings ?? []) console.log("warning: " + x.text);
   console.log(problems.length ? `${problems.length} problems:` : "no problems");
   for (const p of problems.slice(0, 60)) console.log("  " + p.text);
   if (problems.length > 60) console.log(`  … ${problems.length - 60} more`);
-  if (pending.length) console.log(`${pending.length} pending: they name content not written yet, and check fails until it exists:`);
+  if (pending.length) console.log(`${pending.length} pending: check fails until the content they name is written or they are judged:`);
   for (const p of pending) console.log("  " + p.text);
 }
 

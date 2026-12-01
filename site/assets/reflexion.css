@@ -5,6 +5,7 @@
 .rx-arrow.drift, .rx-arrow.divergence { stroke: var(--destructive); }
 .rx-arrow.undocumented { stroke: var(--muted-foreground); }
 .rx-arrow.absence { stroke: var(--warning); stroke-dasharray: 6 4; }
+.rx-arrow.empty { stroke-dasharray: 6 4; }
 .rx-arrow.weak { stroke-dasharray: 2 3; opacity: 0.5; }
 .rx-head.convergence { fill: var(--success); }
 .rx-head.drift, .rx-head.divergence { fill: var(--destructive); }

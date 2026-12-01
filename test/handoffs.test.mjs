@@ -54,7 +54,7 @@ test("a fresh atlas with its one dependency declared builds before any other age
   f.write(model, starter);
 });
 
-test("a divergence that is not weak fails check until it is declared or judged drift or undocumented, drift wins, and an entry that matches nothing fails", () => {
+test("a divergence that is not weak fails check until it is declared or judged drift or undocumented, an absence until it is judged drift, and an entry that matches nothing fails", () => {
   const intended = f.read("content/model/intended.c4");
   fs.rmSync(path.join(f.dir, "content/model/intended.c4"));
   const c = f.atlas("check");
@@ -66,10 +66,20 @@ test("a divergence that is not weak fails check until it is declared or judged d
   setConfig((x) => { x.reflexion = { undocumented: [{ from: "system.api", to: "system.store" }], drift: [{ from: "system.api.src", to: "system.store.src", why }, { from: "system.store", to: "system.api", why: "gone" }, { from: "system", to: "system", why: "everything" }] }; });
   const listed = f.atlas("check");
   assert.match(listed.out, /^reflexion: container: 1 drift; component: 1 drift/m, "drift under an undocumented entry stays drift, and marks its container pair");
-  assert.deepEqual(listed.out.match(/reflexion\.(drift|undocumented): .*/g), ["reflexion.drift: system.store -> system.api matches no divergence; remove it, or name the elements by their full ids", "reflexion.drift: system -> system joins an element to itself or its own parent or child; name the two elements the dependency joins"]);
+  assert.deepEqual(listed.out.match(/reflexion\.(drift|undocumented): .*/g), ["reflexion.drift: system.store -> system.api matches no divergence or absence; remove it, or name the elements by their full ids", "reflexion.drift: system -> system joins an element to itself or its own parent or child; name the two elements the dependency joins"]);
   assert.doesNotMatch(listed.out, /reflexion divergence/);
   setConfig((x) => { x.reflexion.drift = [{ from: "system.api.src", to: "system.store.src", why }]; });
   assert.match(f.atlas("reflexion").out, /^  drift +system\.api\.src -> system\.store\.src  \[drift: the API should reach the store through a queue\]/m);
+  f.write("content/model/absent.c4", "model {\n  system.store -> system.api 'calls back' {\n    metadata {\n      evidence '⟦README.md#L3⟧'\n    }\n  }\n}\n");
+  setConfig((x) => { x.reflexion.undocumented.push({ from: "system.store", to: "system.api" }); });
+  const absent = f.atlas("check");
+  assert.equal(absent.code, 1, absent.out);
+  assert.match(absent.out, /reflexion absence \(container\): declared system\.store -> system\.api 'calls back' has no dependency in the code; .*reflexion\.drift/);
+  assert.match(absent.out, /reflexion\.undocumented: system\.store -> system\.api matches no divergence;/, "a declared relation is never undocumented");
+  setConfig((x) => { x.reflexion.undocumented.pop(); x.reflexion.drift.push({ from: "system.store", to: "system.api", why: "the store should call back" }); });
+  const judged = f.atlas("check");
+  assert.equal(judged.code, 0, judged.out);
+  fs.rmSync(path.join(f.dir, "content/model/absent.c4"));
   setConfig((x) => { delete x.reflexion; });
   f.write("content/model/intended.c4", intended);
 });
