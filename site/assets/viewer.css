@@ -4,4 +4,9 @@
 @media (width >= 48rem) {
 	.likec4-navigation-panel__root.show_md { display: flex; }
 	.likec4-navigation-panel__root .mantine-visible-from-md { display: block !important; }
+	.likec4-navigation-panel__root--panelPosition_left {
+		--share-export-clearance: 266px;
+		max-width: calc(100% - var(--share-export-clearance));
+	}
+	.likec4-navigation-panel__root--panelPosition_left :has(.likec4-navigation-panel__breadcrumb) { max-width: 100%; }
 }
