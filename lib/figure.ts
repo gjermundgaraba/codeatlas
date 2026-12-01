@@ -107,7 +107,7 @@ const layoutPass = <R>(graph: Graph<R>, m: Metrics, widen: ReadonlyMap<string, n
       id: String(i),
       sources: [a.from],
       targets: [a.to],
-      labels: labels[i] ? [{ text: a.label!, width: labels[i].w, height: labels[i].h }] : [],
+      labels: labels[i] ? [{ text: a.label!, width: labels[i].w, height: labels[i].h, layoutOptions: { "elk.edgeLabels.inline": "true" } }] : [],
     })),
   };
   const laid = yield* Effect.promise(() => elk.layout(root));
@@ -203,7 +203,7 @@ export const drawFigure = <R>(id: string, title: string, laid: Laid<R>, cite: (r
     const m = `url(#${marker(colorOf(a))})`;
     return `<path d="${d}" class="dg-edge" stroke="${colorOf(a)}"${DASH[a.line]}${a.tail ? ` marker-start="${m}"` : ""}${a.head ?? true ? ` marker-end="${m}"` : ""}/>`;
   });
-  const labels = laid.labels.map((l) => cited(l.arrow.ref, l.text, `<text class="dg-label" text-anchor="${l.anchor}">${tspans(l.lines, l.x, l.y + SMALL.px - 1, SMALL)}</text>`));
+  const labels = laid.labels.map((l) => cited(l.arrow.ref, l.text, `<rect class="dg-label-bg" x="${px(l.anchor === "middle" ? l.x - l.w / 2 : l.x)}" y="${px(l.y)}" width="${px(l.w)}" height="${px(l.h)}"/><text class="dg-label" text-anchor="${l.anchor}">${tspans(l.lines, l.x, l.y + SMALL.px - 1, SMALL)}</text>`));
   const defs = colors.map((c) => `<marker id="${marker(c)}" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0L6,3L0,6z" fill="${c}"/></marker>`);
   return `<svg class="dg" viewBox="0 0 ${laid.width} ${laid.height}" width="${laid.width}" style="min-width:${Math.ceil(laid.width * READABLE_SCALE)}px" role="group" aria-label="${esc(title)}"><defs>${defs.join("")}</defs>${groups.join("")}${wires.join("")}${titles.join("")}${boxes.join("")}${labels.join("")}</svg>`;
 };
