@@ -26,7 +26,7 @@ export const loadClaims = (atlas: Atlas) => Effect.gen(function* () {
   return rows.flatMap((r) => (r.value ? [r.value] : []));
 });
 export interface Problem { file: string; text: string; pending?: true }
-export interface Audit { page: string; claim?: string; verdict: Verdict; note: string; by: string; fixed?: boolean }
+export interface Audit { page: string; claim: string; verdict: Verdict; note: string; by: string; fixed?: boolean }
 
 export const auditTally = (audits: readonly Audit[]) => ({
   audited: audits.length,
