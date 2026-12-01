@@ -16,7 +16,7 @@ export interface Claim {
   evidence: Evidence[]; head?: string;
 }
 export interface Problem { file: string; text: string; pending?: true }
-export interface Audit { page: string; claim?: string; verdict: Verdict; note?: string; by: string; fixed?: boolean }
+export interface Audit { page: string; claim?: string; verdict: Verdict; note: string; by: string; fixed?: boolean }
 
 export const auditTally = (audits: readonly Audit[]) => ({
   audited: audits.length,
@@ -96,6 +96,17 @@ export const EvalFile = Schema.Struct({
   notes: Schema.optionalKey(Schema.String),
 });
 export type EvalFile = typeof EvalFile.Type;
+
+const VerdictRow = Schema.Struct({ id: Schema.String, key: Schema.String, text: Schema.String, verdict: Schema.Literals(VERDICTS), note: Schema.String, by: Schema.String, supersedes: Schema.optionalKey(Schema.String) });
+const FixRow = Schema.Struct({ key: Schema.String, fixed: Schema.Literal(true) });
+const decodeRows = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, files: string[]) =>
+  Effect.map(Effect.forEach(files, (f) => Effect.map(readText(f), (raw) =>
+    raw.split("\n").flatMap((l, i) => l.trim() ? [{ file: path.basename(f), line: i + 1, ...decodeJSON(schema, l) }] : []))), (rows) => rows.flat());
+export const loadAudits = (atlas: Atlas) => Effect.gen(function* () {
+  const files = yield* listFiles(atlas.content("audits"), ".jsonl");
+  const fixes = atlas.content("audits", "fixes.jsonl");
+  return { verdicts: yield* decodeRows(VerdictRow, files.filter((f) => f !== fixes)), fixes: yield* decodeRows(FixRow, files.filter((f) => f === fixes)) };
+});
 
 const EVIDENCE_RE = /^(.+?)#L(\d+)(?:-L(\d+))?$/;
 const Evidence = Schema.String.check(Schema.isPattern(EVIDENCE_RE, { message: "evidence must be path#La-Lb" }));
