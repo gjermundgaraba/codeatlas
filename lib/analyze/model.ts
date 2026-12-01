@@ -195,6 +195,7 @@ function componentViews(containers: readonly Container[], comp: Record<string, C
         return t ? [`\n    include system.${c.id}.${a} -> system.${c.id}.${b} with { title '${q(t)}' }`] : [];
       }));
       views.push(`  view ${c.id}Components${suffix} {
+    #generated
     title '${title}'${description}
     include ${g.map((id) => `system.${c.id}.${id}`).join(", ")}${titled.join("")}
     exclude * -> * where tag is #weak or tag is not #generated

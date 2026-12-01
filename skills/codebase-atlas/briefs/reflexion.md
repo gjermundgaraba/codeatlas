@@ -1,6 +1,6 @@
 # Reflexion brief: check the declared architecture against the code
 
-You are comparing the architecture model of the repository at {{TARGET}} with its code, and declaring the intended dependencies between its components where the model, not the code, is incomplete. The atlas is `{{ATLAS}}`. Run the CLI as `node <codeatlas>/bin/atlas.ts <command>` from `{{ATLAS}}`. Work read-only on the target. You own `content/model/intended.c4` and the `reflexion` section of `atlas.json`. The Model writer has finished `system.c4`, `deployment.c4` and `views.c4`; a wrong relation there is theirs to fix, so name it in your final message instead of editing it. Nobody reruns `atlas analyze` while you work.
+You are comparing the architecture model of the repository at {{TARGET}} with its code, and declaring the intended dependencies between its components where the model, not the code, is incomplete. The atlas is `{{ATLAS}}`. Run the CLI as `node <codeatlas>/bin/atlas.ts <command>` from `{{ATLAS}}`. Work read-only on the target. You own `content/model/intended.c4` and the `reflexion` section of `atlas.json`. The Model writer has finished `system.c4`, `deployment.c4` and `views.c4`. Nobody reruns `atlas analyze` while you work.
 
 ## What the comparison is
 

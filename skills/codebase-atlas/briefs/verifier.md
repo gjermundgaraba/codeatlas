@@ -6,7 +6,7 @@ Work read-only on the target and on `content/pages`. Write only your audit file.
 
 ## Sample
 
-Your claims are given at the end of this brief, or take them from `{{ATLAS}}/build/claims.jsonl` (run `node <codeatlas>/bin/atlas.ts check` first if it is missing): about 50 rows: every claim in the guide, every model relation between containers, every model view's title and the edge titles it sets (`model/view/…`), and every walkthrough's `omits` sentence, then a random sample of walkthrough steps and diagram edges to make up the rest. A claim with no evidence, such as an `omits` sentence, is checked against the code it names. Each row has `id`, `key`, `page`, `claim` and `evidence` (paths and line ranges).
+Your claims are given at the end of this brief, or take them from `{{ATLAS}}/build/claims.jsonl` (run `node <codeatlas>/bin/atlas.ts check` first if it is missing): about 50 rows: every claim in the guide, every model relation between containers, every model view's title and the edge titles it sets (`model/view/…`), and every walkthrough's `omits` sentence, then a random sample of walkthrough steps and diagram edges to make up the rest, at least 20 of them even when that takes you past 50. A claim with no evidence, such as an `omits` sentence, is checked against the code it names. Each row has `id`, `key`, `page`, `claim` and `evidence` (paths and line ranges).
 
 ## For each claim
 

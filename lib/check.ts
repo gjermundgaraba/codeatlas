@@ -154,6 +154,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     const generated = (item: any) => (item.tags ?? []).includes("generated");
     const describe = (item: any): string => item.description?.md ?? item.description?.txt ?? item.description ?? "";
     const relationEvidence = new Map<string, Evidence[]>();
+    const drawn = (e: any): Evidence[] => e.relations.flatMap((id: string) => relationEvidence.get(id) ?? []);
     for (const [kind, key, item] of items) {
       const label = kind === "relation" ? `${item.source.model} -> ${item.target.model}` : key;
       const where = `${at[`${kind} ${key}`]}: model ${kind} ${label}`;
@@ -187,15 +188,13 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const over = overBudget(v._type, nodes, edges);
       if (over) problem("model", `${where}: ${over}, not counting the parent boxes LikeC4 draws around included elements (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
       for (const e of v.edges ?? []) if (e.label === "[...]") merged.push({ where: `${at[`view ${v.id}`]} ${v.id}`, e });
-      if (v.sourcePath === "components.generated.c4") continue;
-      const drawn = (e: any): Evidence[] => e.relations.flatMap((id: string) => relationEvidence.get(id) ?? []);
-      const unique = (es: Evidence[]) => [...new Map(es.map((e) => ["path" in e ? `${e.path}#${e.start}-${e.end}` : e.commit, e])).values()];
-      const description = describe(v);
-      claims.push({ id: `model/view/${v.id}`, key: hash16(`model\nview\n${v.id}`), kind: "model", page: "model", claim: `${v.title ?? v.id}${description ? ": " + description : ""}`, evidence: unique((v.edges ?? []).flatMap(drawn)) });
+      if (generated(v)) continue;
+      const title = [v.title, describe(v)].filter(Boolean).join(": ");
+      if (title) claims.push({ id: `model/view/${v.id}`, key: hash16(`model\nview\n${v.id}\n${title}`), kind: "model", page: "model", claim: title, evidence: [] });
       for (const e of v.edges ?? []) {
-        if (!e.label || e.label === "[...]" || e.relations.some((id: string) => model.relations[id]?.title === e.label)) continue;
-        const label = `${e.source} -> ${e.target}`;
-        claims.push({ id: `model/view/${v.id}/${label}`, key: hash16(`model\nview\n${v.id}\n${label}`), kind: "model", page: "model", claim: `${label}: ${e.label}`, evidence: unique(drawn(e)) });
+        if (!e.label || e.label === "[...]" || e.relations.some((id: string) => model.relations[id].title === e.label)) continue;
+        const claim = `${e.source} -> ${e.target}: ${e.label}`;
+        claims.push({ id: `model/view/${v.id}/${e.source} -> ${e.target}`, key: hash16(`model\nview\n${v.id}\n${claim}`), kind: "model", page: "model", claim, evidence: drawn(e) });
       }
     }
     for (const group of Map.groupBy(merged, ({ e }) => `${e.source} -> ${e.target}`).values()) {
