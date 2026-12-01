@@ -272,7 +272,7 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script></body></html>`;
   }
 
   if (modelViews.length || viewerOk) {
-    const body = `<article class="prose"><h1>Architecture model</h1><p>One LikeC4 model, many views. Every element and relationship cites the code that backs it; open its links in the viewer. Containers come from the atlas's configuration, and components and their dependencies are generated${atlas.config.model?.componentsFrom === "units" ? " from the services, layers and entry points the code declares, grouped by folder" : " from the import graph"}; people, external systems, stores and deployment are hand-owned.</p>
+    const body = `<article class="prose"><h1>Architecture model</h1><p>One LikeC4 model, many views. Every element and relationship cites the code that backs it: the viewer links to it, except for deployment relations, whose citations are under <a href="claims.html">All claims and verdicts</a>. Containers come from the atlas's configuration, and components and their dependencies are generated${atlas.config.model?.componentsFrom === "units" ? " from the services, layers and entry points the code declares, grouped by folder" : " from the import graph"}; people, external systems, stores and deployment are hand-owned.</p>
 ${modelViews.filter((v) => v.id !== "index").map((v) => `<h2>${esc(v.title)}</h2>${v.description ? `<p>${esc(v.description)}</p>` : ""}${modelFigure(v.id, v.title, "")}`).join("")}
 ${hasReflexion ? `<p><a href="reflexion.html">Declared vs actual</a> compares the hand-owned relations with the dependencies in the code.</p>` : ""}
 ${viewerOk ? "" : `<p class="marker">The interactive viewer did not build; see the build log.</p>`}</article>`;

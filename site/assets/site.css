@@ -15,7 +15,7 @@ nav.side .theme button { background: none; border: 0; padding: 0 8px 0 0; color:
 nav.side .theme button[aria-pressed="true"] { color: var(--foreground); }
 main { padding: 28px 40px 80px; max-width: 980px; min-width: 0; container-type: inline-size; }
 .menu-toggle { display: none; }
-@media (max-width: 860px) {
+@media (max-width: 991px) {
 	:root { --side: 0px; }
 	.shell { grid-template-columns: minmax(0, 1fr); }
 	nav.side { position: static; height: auto; display: none; border-right: 0; border-bottom: 1px solid var(--border); }
@@ -51,11 +51,11 @@ a.commit { font: 11px var(--font-mono); }
 .badge.unsupported { color: var(--muted-foreground); box-shadow: 0 0 0 1px var(--border); }
 .badges-off .badge { display: none; }
 .marker { font-size: 11px; padding: 0 5px; border-radius: 4px; background: var(--muted); color: var(--muted-foreground); }
-#pop { z-index: 20; width: min(720px, calc(100vw - var(--side) - 24px)); background: var(--background); border-radius: 10px; box-shadow: 0 0 0 1px var(--border), 0 12px 32px -8px rgb(0 0 0 / 0.25); overflow: hidden; }
+#pop { z-index: 20; width: min(720px, calc(100vw - var(--side) - 24px)); max-height: var(--available-height); display: flex; flex-direction: column; background: var(--background); border-radius: 10px; box-shadow: 0 0 0 1px var(--border), 0 12px 32px -8px rgb(0 0 0 / 0.25); overflow: hidden; }
 #pop header { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px; }
 #pop header b { font: 500 12px var(--font-mono); word-break: break-all; }
 #pop header span { margin-left: auto; color: var(--muted-foreground); white-space: nowrap; }
-#pop .src { max-height: 340px; overflow: auto; margin: 0; font: 11.5px/17px var(--font-mono); padding: 6px 0; }
+#pop .src { max-height: 340px; min-height: 0; flex: 0 1 auto; overflow: auto; margin: 0; font: 11.5px/17px var(--font-mono); padding: 6px 0; }
 #pop .src div { white-space: pre; padding-right: 12px; }
 #pop .src i { display: inline-block; width: 52px; padding-right: 10px; text-align: right; color: var(--muted-foreground); font-style: normal; user-select: none; }
 #pop footer { padding: 8px 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted-foreground); }

@@ -100,7 +100,7 @@ body:has(.dsm-sheet) .dsm-t td { scroll-margin: 40px 0 calc(42vh + 12px) 260px; 
 .dsm-t td.cup { box-shadow: inset 0 0 0 1.5px var(--warning); }
 .dsm-t td.sel { outline: 2px solid var(--foreground); outline-offset: -1px; z-index: 1; }
 .dsm-t td.on:focus-visible { outline: 2px solid var(--link); outline-offset: -1px; }
-.dsm-sheet { position: fixed; left: 260px; right: 0; bottom: 0; height: 42vh; z-index: 12; background: var(--background); border-top: 1px solid var(--border); box-shadow: 0 -12px 32px -12px rgb(0 0 0 / 0.25); display: flex; flex-direction: column; }
+.dsm-sheet { position: fixed; left: var(--side); right: 0; bottom: 0; height: 42vh; z-index: 12; background: var(--background); border-top: 1px solid var(--border); box-shadow: 0 -12px 32px -12px rgb(0 0 0 / 0.25); display: flex; flex-direction: column; }
 .dsm-sheet header { display: flex; gap: 12px; align-items: center; padding: 8px 40px 8px 40px; border-bottom: 1px solid var(--border); }
 .dsm-sheet header b { font: 500 13px var(--font-mono); word-break: break-all; }
 .dsm-sheet header button { margin-left: auto; }
@@ -108,4 +108,4 @@ body:has(.dsm-sheet) .dsm-t td { scroll-margin: 40px 0 calc(42vh + 12px) 260px; 
 .dsm-note { margin: 0 0 6px; color: var(--muted-foreground); }
 .linkish { all: unset; cursor: pointer; color: var(--link); margin: 0 8px; }
 body:has(.dsm-sheet) main { padding-bottom: calc(42vh + 40px); }
-@media (max-width: 860px) { .dsm-sheet { left: 0; } .dsm-sheet header, .dsm-sheet .qa { padding-left: 16px; padding-right: 16px; } .dsm-t th.lab { width: 120px; max-width: 120px; min-width: 120px; } .dsm-t th.num { left: 120px; } }
+@media (max-width: 991px) { .dsm-sheet header, .dsm-sheet .qa { padding-left: 16px; padding-right: 16px; } .dsm-t th.lab { width: 120px; max-width: 120px; min-width: 120px; } .dsm-t th.num { left: 120px; } }
