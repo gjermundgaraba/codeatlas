@@ -190,7 +190,7 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     const pref = (s: Site) => Math.max(0, ...targets(s).map((t) => leadsToVia.get(t) ?? 0));
     const served = (byScope.get(servedFor.get(scopeId) ?? "") ?? []).filter((s) => s.via === "dynamic");
     const own = ownSites(scopeId).filter((s) => !range || (range[0] <= s.line && s.line <= range[1]));
-    for (const s of [...served, ...own].sort((a, b) => pref(b) - pref(a))) {
+    for (const s of [...served, ...own.sort((a, b) => pref(b) - pref(a))]) {
       if (target?.sites(s)) { node.stops.push({ kind: "target", site: s }); node.hit = true; continue; }
       switch (s.via) {
         case "call":

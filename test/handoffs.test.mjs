@@ -501,7 +501,7 @@ export const idleWorker = pollTable(ignoreJob, idleLane);
   assert.deepEqual(JSON.parse(callback.out).steps.map((s) => s.flow.scope.split("#")[1]), ["startWorker", "notify"]);
 });
 
-test("handlers a library serves for a contract are entries, a contract a library-built value names runs before that value's handlers, a call on a client returned through a function handed to a library wrapper is an outside call, functions a kept library definition holds are callbacks the library runs later, a definition the flow crosses to runs before the phases the library runs after it, and atlas flow --to reaches a library call made in a callback or through an inline yield*, and analyze survives an object literal passed to an in-repo value", () => {
+test("library-served handlers, middleware, wrappers and definitions: entries and the order atlas flow runs them in", () => {
   f.writeRepo("packages/chat/src/chat.ts", `import { Context, Data, Effect, Layer } from "effect";
 import * as Action from "some-actions";
 import { WebClient } from "some-chat";
@@ -535,6 +535,10 @@ export const keyed = Action.implement(KeyedApi, Effect.gen(function* () {
 export const KeyLive = Layer.unwrap(Effect.gen(function* () {
   return Auth.layer(Key, (key: string) => sql\`SELECT id FROM keys WHERE key = \${key}\`);
 }));
+
+export const Counter = Auth.make("Counter");
+export const Both = Auth.combine({ a: Counter });
+export const pick = Auth.wrap(Auth.useStore(Counter, (n: number) => n));
 
 const openTalk = async (harness: Harness) => harness.conversation();
 export const talk = (harness: Harness) => Effect.gen(function* () {
