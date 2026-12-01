@@ -65,6 +65,36 @@ export const loadModel = (atlas: Atlas) => Effect.gen(function* () {
 export class ModelInvalid extends Schema.TaggedError<ModelInvalid>()("ModelInvalid", { errors: Schema.Array(Schema.String) }) {}
 
 type ReflexionFacts = Pick<Facts, "head" | "files" | "owner" | "unitMap" | "graph" | "units" | "fileEdges">;
+type CodeFacts = Pick<Facts, "files" | "owner" | "unitMap" | "graph">;
+
+const short = (id: string) => id.replace(/^system\./, "");
+const bindsOf = (config: AtlasConfig) => (config.reflexion?.bind ?? []).map((b) => ({ element: b.element, imports: b.imports.map((r) => new RegExp(r)) }));
+
+function codeKeys({ files, owner, unitMap, graph }: CodeFacts) {
+  const unitsIn = new Map<string, Set<string | undefined>>();
+  for (const [id, d] of Object.entries(graph.decls)) (unitsIn.get(d.file) ?? unitsIn.set(d.file, new Set()).get(d.file)!).add(unitMap[id]);
+  const fileUnit = (f: string) => { const us = unitsIn.get(f); return us?.size === 1 ? [...us][0] : undefined; };
+  const keyOf = (f: string, decl?: string) => (owner[f] && !files[f]?.test ? `system.${(decl && unitMap[declOf(decl)]) || fileUnit(f) || owner[f]}` : null);
+  const unitKeys = new Set(Object.values(unitMap).map((k) => `system.${k}`));
+  const componentOf = (k: string) => (unitKeys.has(k) ? k.slice(0, k.lastIndexOf(".")) : k);
+  return { keyOf, unitKeys, componentOf };
+}
+
+export function reflexionPackages(config: AtlasConfig, facts: CodeFacts) {
+  const { keyOf, componentOf } = codeKeys(facts);
+  const binds = bindsOf(config);
+  const importers = new Map<string, Map<string, boolean>>();
+  for (const e of packageEdges(facts.files, facts.graph)) {
+    const from = keyOf(e.file, e.from.node);
+    if (!from) continue;
+    const byComponent = importers.get(e.to.package!) ?? importers.set(e.to.package!, new Map()).get(e.to.package!)!, component = componentOf(from);
+    byComponent.set(component, (byComponent.get(component) ?? true) && typeOnly(e.kind));
+  }
+  return [...importers].map(([name, byComponent]) => ({
+    name, boundTo: binds.filter((b) => b.imports.some((re) => re.test(name))).map((b) => b.element),
+    components: [...byComponent].map(([id, typesOnly]) => ({ id, typesOnly })).sort((a, b) => a.id.localeCompare(b.id)),
+  })).sort((a, b) => a.components.length - b.components.length || a.name.localeCompare(b.name));
+}
 
 export const writeReflexion = (atlas: Atlas, model: unknown, facts: Facts) => Effect.gen(function* () {
   const r = reflexion(atlas.config, model, facts);
@@ -77,19 +107,20 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   const elements = model?.elements ?? {};
   const title = (id: string): string => elements[id]?.title ?? id;
 
-  const unitsIn = new Map<string, Set<string | undefined>>();
-  for (const [id, d] of Object.entries(graph.decls)) (unitsIn.get(d.file) ?? unitsIn.set(d.file, new Set()).get(d.file)!).add(unitMap[id]);
-  const fileUnit = (f: string) => { const us = unitsIn.get(f); return us?.size === 1 ? [...us][0] : undefined; };
-  const keyOf = (f: string, decl?: string) => (owner[f] && !files[f]?.test ? `system.${(decl && unitMap[declOf(decl)]) || fileUnit(f) || owner[f]}` : null);
-  const unitKeys = new Set(Object.values(unitMap).map((k) => `system.${k}`));
+  const { keyOf, unitKeys, componentOf } = codeKeys({ files, owner, unitMap, graph });
   const components = new Set([...Object.values(owner).map((k) => `system.${k}`), ...unitKeys]);
   const code = new Set([...components].flatMap((k) => [k, k.split(".").slice(0, 2).join(".")]));
-  const binds = (cfg.bind ?? []).map((b) => ({ element: b.element, imports: b.imports.map((r) => new RegExp(r)) }));
+  const binds = bindsOf(config);
   const serviceElement = new Map(Object.entries(config.model?.externals ?? {}).flatMap(([name, x]) => (x && x.element ? [[name, x.element]] : [])));
   const bound = new Set([...binds.map((b) => b.element), ...serviceElement.values()]);
   const covers = (anc: string, k: string) => k === anc || k.startsWith(anc + ".");
   const mapped = (e: string) => [...code].some((k) => covers(e, k));
   const checkable = (e: string) => bound.has(e) || mapped(e);
+  const liftTo: Record<ReflexionLevelId, (k: string) => string> = {
+    unit: (k) => k,
+    component: componentOf,
+    container: (k) => (code.has(k) ? k.split(".").slice(0, 2).join(".") : k),
+  };
 
   const deps = new Map<string, { from: string; to: string; items: Item[] }>();
   const add = (a: string | null, b: string | null, item: Item) => {
@@ -138,11 +169,6 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     const sorted = [...items].sort((x, y) => EDGE_RANK[x.kind] - EDGE_RANK[y.kind] || x.file.localeCompare(y.file) || x.line - y.line);
     return { total: items.length, byKind, files: new Set(items.map((i) => i.file)).size, filePairs, typeOnly: types, weak: items.length > 0 && types && filePairs <= 1, items: sorted.slice(0, MAX_ITEMS) };
   };
-  const liftTo: Record<ReflexionLevelId, (k: string) => string> = {
-    unit: (k) => k,
-    component: (k) => (unitKeys.has(k) ? k.slice(0, k.lastIndexOf(".")) : k),
-    container: (k) => (code.has(k) ? k.split(".").slice(0, 2).join(".") : k),
-  };
   const rank = (k: string) => (unitKeys.has(k) ? 2 : components.has(k) ? 1 : 0);
   const levels = {} as Record<ReflexionLevelId, ReflexionRow[]>;
   for (const level of REFLEXION_LEVELS) {
@@ -187,12 +213,12 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   }
   const counts = Object.fromEntries(REFLEXION_LEVELS.map((l) => [l, { ...Object.fromEntries(REFLEXION_CLASSES.map((c) => [c, levels[l].filter((r) => r.class === c).length])), weakDivergence: levels[l].filter((r) => r.class === "divergence" && r.weak).length }])) as Record<ReflexionLevelId, Record<ReflexionClass | "weakDivergence", number>>;
   unchecked.sort((a, b) => UNCHECKED_ORDER.indexOf(a.why[0]!) - UNCHECKED_ORDER.indexOf(b.why[0]!));
-  return { head, weakRule, strict, counts, declared: declared.length, unchecked, levels, warnings, problems, bound: [...bound] };
+  const allowsOnly = (d: Declared) => covers(d.from, d.to) || covers(d.to, d.from);
+  return { head, weakRule, strict, counts, declared: declared.filter((d) => !allowsOnly(d)).length, allowing: declared.filter(allowsOnly).length, unchecked, levels, warnings, problems, bound: [...bound] };
 }
 
 export const describeReflexion = (r: Reflexion) => REFLEXION_LEVELS.flatMap((l) => {
   const c = r.counts[l];
-  const short = (id: string) => id.replace(/^system\./, "");
   const warned = (cls: ReflexionClass) => {
     const rows = r.warnings.filter((w) => w.level === l && w.class === cls);
     return rows.length ? `${rows.length} warned: ${rows.slice(0, 4).map((w) => `${short(w.from)} -> ${short(w.to)}`).join(", ")}${rows.length > 4 ? ", …" : ""}` : "";
@@ -203,10 +229,15 @@ export const describeReflexion = (r: Reflexion) => REFLEXION_LEVELS.flatMap((l) 
   return found.length ? [`${l}: ${found.join(", ")}`] : [];
 }).join("; ");
 
+export const packagesText = (packages: ReturnType<typeof reflexionPackages>) => [
+  `external packages the code imports, by import path, those imported by the fewest components first:`,
+  ...packages.map((p) => `  ${p.name}  ${p.components.map((c) => `${short(c.id)}${c.typesOnly ? " (types only)" : ""}`).join(", ")}${p.boundTo.length ? `  [bound to ${p.boundTo.join(", ")}]` : ""}`),
+].join("\n");
+
 export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { level?: ReflexionLevelId; cls?: ReflexionClass; evidence?: number } = {}) {
   const levels = level ? [level] : REFLEXION_LEVELS.filter((x) => r.levels[x].length);
   const L: string[] = [];
-  L.push(`reflexion @ ${r.head.slice(0, 8)}: ${plural(r.declared, "declared relation")} checked against the code, ${r.unchecked.length} not checkable${r.unchecked.length ? ` (${describeUnchecked(r)})` : ""}; weak edges ${r.weakRule === "allow" ? "count as present, weak divergences do not warn" : "warn"}${cls ? "" : "; --class convergence lists the convergences"}`);
+  L.push(`reflexion @ ${r.head.slice(0, 8)}: ${plural(r.declared, "declared relation")} checked against the code, ${r.allowing ? `${r.allowing} #fromParent/#toParent that only allow the pairs below them, ` : ""}${r.unchecked.length} not checkable${r.unchecked.length ? ` (${describeUnchecked(r)})` : ""}; weak edges ${r.weakRule === "allow" ? "count as present, weak divergences do not warn" : "warn"}${cls ? "" : "; --class convergence lists the convergences"}`);
   for (const l of levels) {
     const c = r.counts[l];
     L.push(`  ${`${l}:`.padEnd(10)} ${plural(c.convergence, "convergence")}, ${plural(c.divergence, "divergence")} (${c.weakDivergence} weak), ${plural(c.absence, "absence")}`);
