@@ -16,7 +16,7 @@ export function reflexionPage(r: Reflexion, cite: CiteChip) {
     const decl = `${row.why ? `<div><b>drift</b>: ${esc(row.why)}</div>` : ""}${row.declared.length
       ? row.declared.map((d) => `<div>'${esc(d.title)}' <span class="ui-muted">${esc(d.evidence.replace(CITE_RE, "").replace(/\s+/g, " ").trim())}</span> ${[...d.evidence.matchAll(CITE_RE)].flatMap((m) => (m[1] ? [cite(ev, citedRange(m), d.title)] : [])).join(" ")}</div>`).join("")
       : row.via.length ? `<div class="ui-muted">allowed by ${row.via.map((d) => `<code>${esc(d.declaredAs)}</code>`).join(", ")}</div>`
-      : row.class === "undocumented" ? `<span class="ui-muted">undocumented: no guidance states it</span>` : row.why ? "" : `<span class="ui-muted">not judged</span>`}`;
+      : row.class === "undocumented" ? `<span class="ui-muted">undocumented: no guidance states it</span>` : row.why ? "" : `<span class="ui-muted">not judged</span>`}${row.judgedBy.map((d) => `<div class="ui-muted">listed as <code>${esc(d.from)} -> ${esc(d.to)}</code></div>`).join("")}`;
     const evid = row.total
       ? `<details><summary>${row.total} ${row.total === 1 ? "dependency" : "dependencies"} from ${row.files} ${row.files === 1 ? "file" : "files"}${row.weak ? ' <span class="rx-weak">weak</span>' : row.typeOnly ? ' <span class="rx-weak">types only</span>' : ""}<div class="ui-caption">${esc(kinds)}</div></summary><ul class="rx-ev">${row.items.slice(0, EVIDENCE_SHOWN).map(evidenceItem).join("")}</ul>${row.total > EVIDENCE_SHOWN ? `<p class="ui-caption">${row.total - EVIDENCE_SHOWN} more: <code>atlas reflexion --level ${row.level} --evidence ${row.total}</code></p>` : ""}</details>`
       : `<span class="ui-muted">no dependency in the code</span>`;

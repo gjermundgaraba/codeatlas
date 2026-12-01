@@ -13,7 +13,7 @@ interface Item { kind: EdgeKind; file: string; line: number; target?: string; ta
 interface Declared { id: string; from: string; to: string; title: string; evidence: string; declaredAs: string }
 export interface ReflexionRow {
   level: ReflexionLevelId; from: string; to: string; declared: Declared[]; via: Declared[]; total: number; byKind: Partial<Record<EdgeKind, number>>; files: number; filePairs: number;
-  typeOnly: boolean; weak: boolean; items: Item[]; class: ReflexionClass; fromTitle: string; toTitle: string; why?: string;
+  typeOnly: boolean; weak: boolean; items: Item[]; class: ReflexionClass; fromTitle: string; toTitle: string; why?: string; judgedBy: Ends[];
 }
 export type Reflexion = ReturnType<typeof reflexion>;
 
@@ -115,6 +115,7 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   const serviceElement = new Map(Object.entries(config.model?.externals ?? {}).flatMap(([name, x]) => (x && x.element ? [[name, x.element]] : [])));
   const bound = new Set([...binds.map((b) => b.element), ...serviceElement.values()]);
   const covers = (anc: string, k: string) => k === anc || k.startsWith(anc + ".");
+  const under = (end: string, k: string) => end === "*" || covers(end, k);
   const mapped = (e: string) => [...code].some((k) => covers(e, k));
   const checkable = (e: string) => bound.has(e) || mapped(e);
   const liftTo: Record<ReflexionLevelId, (k: string) => string> = {
@@ -202,11 +203,12 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     const rows = [...found.values()].map(({ from, to, items, declared: decl }): ReflexionRow => {
       const via = decl.length ? [] : declared.filter((d) => covers(d.from, from) && covers(d.to, to));
       const relation: ReflexionClass = decl.length ? (items.length ? "convergence" : "absence") : via.length ? "convergence" : "divergence";
-      const judging = verdicts.filter((v) => v.judges.includes(relation)).map(({ verdict, list }) => [verdict, list.filter((d) => (covers(d.from, from) && covers(d.to, to)) || (lift(d.from) === from && lift(d.to) === to))] as const);
+      const judging = verdicts.filter((v) => v.judges.includes(relation)).map(({ verdict, list }) => [verdict, list.filter((d) => (under(d.from, from) && under(d.to, to)) || (lift(d.from) === from && lift(d.to) === to))] as const);
       for (const [, by] of judging) for (const d of by) used.add(d);
       const [cls, judged] = judging.find(([, by]) => by.length) ?? [relation, []];
       const why = judged.flatMap((d) => d.why ?? []).join("; ");
-      return { level, from, to, declared: decl, via, ...summarize(items), class: cls, fromTitle: title(from), toTitle: title(to), ...(why && { why }) };
+      const judgedBy = judged.filter((d) => d.from !== from || d.to !== to).map((d) => ({ from: d.from, to: d.to }));
+      return { level, from, to, declared: decl, via, ...summarize(items), class: cls, fromTitle: title(from), toTitle: title(to), ...(why && { why }), judgedBy };
     });
     levels[level] = rows.sort((a, b) => REFLEXION_CLASSES.indexOf(a.class) - REFLEXION_CLASSES.indexOf(b.class) || b.total - a.total || a.from.localeCompare(b.from));
   }
@@ -254,7 +256,8 @@ export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { leve
     if (rows.length) L.push(`\n${l} level:`);
     for (const row of rows) {
       const kinds = Object.entries(row.byKind).map(([k, n]) => `${EDGES[k as EdgeKind]} ×${n}`).join(", ");
-      const why = row.why ? `drift: ${row.why}${row.declared.length ? `; declared '${row.declared[0].title}'` : ""}` : row.declared.length ? `declared '${row.declared[0].title}'` : row.via.length ? `allowed by ${row.via[0].declaredAs}` : row.class === "undocumented" ? "no guidance states it" : "not declared";
+      const verdict = row.why ? `drift: ${row.why}${row.declared.length ? `; declared '${row.declared[0].title}'` : ""}` : row.declared.length ? `declared '${row.declared[0].title}'` : row.via.length ? `allowed by ${row.via[0].declaredAs}` : row.class === "undocumented" ? "no guidance states it" : "not declared";
+      const why = [verdict, ...row.judgedBy.map((d) => `listed as ${d.from} -> ${d.to}`)].join("; ");
       L.push(`  ${row.class.padEnd(11)} ${row.from} -> ${row.to}  [${why}]${row.total ? `  ${kinds}${row.weak ? "  WEAK" : ""}` : ""}`);
       for (const i of row.items.slice(0, evidence)) L.push(`      ${i.file}:${i.line}  ${i.detail}`);
       if (row.total > evidence && evidence) L.push(`      … ${row.total - evidence} more`);
