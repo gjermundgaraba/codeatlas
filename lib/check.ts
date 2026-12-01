@@ -237,6 +237,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const stats = yield* checkModel(loaded.model, loaded.at, loaded.parsedViews, new Set(reflexion.unchecked.filter((u) => u.why.includes("runtime")).map((u) => u.id)));
       files.push({ at: "model", claims: claims.length - before }, ...stats.views);
       for (const p of reflexion.problems) problem("reflexion", p);
+      for (const p of reflexion.unjudged) problem("reflexion", p, true);
       return { ...stats, reflexion };
     })),
     Effect.catchTag("ModelInvalid", (e) => Effect.sync(() => { for (const p of e.errors) problem("model", p); return null; })),

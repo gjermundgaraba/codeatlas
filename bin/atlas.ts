@@ -176,7 +176,7 @@ const rules = Command.make("rules", { try: opt(Flag.String("try").pipe(Flag.with
 
 const reflexion = Command.make("reflexion", {
   level: opt(Flag.Literals("level", REFLEXION_LEVELS).pipe(Flag.withDescription("list the rows of this level only (default every level that has rows)"))),
-  class: opt(Flag.Literals("class", REFLEXION_CLASSES).pipe(Flag.withDescription("list the rows of this class only (default drift, unjudged divergences and absences)"))),
+  class: opt(Flag.Literals("class", REFLEXION_CLASSES).pipe(Flag.withDescription("list the rows of this class only (default drift, absences and unjudged divergences)"))),
   evidence: Flag.Int("evidence").pipe(Flag.withDefault(5), Flag.withDescription("file:line examples to print under each row (default 5)")),
   packages: bool("packages", "instead of the rows, list each external package the code imports with the components that import it (with --json too)"),
   json,
