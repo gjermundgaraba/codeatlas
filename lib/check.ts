@@ -225,25 +225,25 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   } else yield* remove(atlas.build("rules.json"));
 
   const byKey = new Map(claims.map((c) => [c.key, c]));
-  const norm = (t: string) => t.replace(/[`*_]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
-  const byText = new Map(claims.map((c) => [`${c.page}\n${norm(c.claim)}`, c]));
   const audits: Audit[] = [];
   const rows = yield* loadAudits(atlas);
   for (const { file, line, problems: ps } of [...rows.verdicts, ...rows.fixes]) for (const p of ps) problem(`audits/${file}`, `${file}:${line}: ${p}`);
   const verdicts = rows.verdicts.flatMap(({ file, value: row }) => (row ? [{ file, row }] : []));
-  const fixes = rows.fixes.flatMap(({ file, value: row }) => (row ? [{ file, row }] : []));
-  const superseded = new Set(verdicts.flatMap(({ row }) => row.supersedes ?? []));
-  const fixedKeys = new Set(fixes.map(({ row }) => row.key));
+  const current = new Map<string, (typeof verdicts)[number]>();
+  for (const v of verdicts) {
+    if (v.row.supersedes) current.delete(v.row.supersedes);
+    current.set(v.row.key, v);
+  }
+  const fixedKeys = new Set(rows.fixes.flatMap(({ value }) => (value ? [value.key] : [])));
   const audited = new Set(verdicts.map(({ row }) => row.key));
-  for (const { file, row } of fixes) if (!audited.has(row.key)) problem(`audits/${file}`, `${file}: fix row ${row.key} matches no audit row; give it the key of the row it fixes`);
-  for (const { file, row } of verdicts) {
-    if (superseded.has(row.key)) continue;
+  for (const { file, line, value } of rows.fixes) if (value && !audited.has(value.key)) problem(`audits/${file}`, `${file}:${line}: fix row ${value.key} matches no audit row; give it the key of the row it fixes`);
+  for (const { file, row } of current.values()) {
     const fixed = fixedKeys.has(row.key);
-    const page = row.id.split("#")[0]!;
-    const c = byKey.get(row.key) ?? byText.get(`${page}\n${norm(row.text)}`);
+    const c = byKey.get(row.key);
     if (!c && !fixed) { problem(`audits/${file}`, `${file}: audit row ${row.id} matches no current claim; re-audit the claim with a row for its current text and "supersedes": "${row.key}", or append a fix row for it`); continue; }
-    audits.push({ page: c?.page ?? page, claim: c?.id, verdict: row.verdict, note: row.note, by: row.by, ...(fixed && { fixed }) });
-    if (row.verdict === "wrong" && !fixed) problem(c?.page ?? page, `${c?.id ?? row.id}: audited wrong: ${row.note}; fix the claim, then append {"key": "${row.key}", "fixed": true} to content/audits/fixes.jsonl`);
+    const page = c?.page ?? row.id.split("#")[0]!;
+    audits.push({ page, claim: c?.id, verdict: row.verdict, note: row.note, by: row.by, ...(fixed && { fixed }) });
+    if (row.verdict === "wrong" && !fixed) problem(page, `${c?.id ?? row.id}: audited wrong: ${row.note}; fix the claim, then append {"key": "${row.key}", "fixed": true} to content/audits/fixes.jsonl`);
   }
 
   yield* writeJSONL(atlas.build("claims.jsonl"), claims.map((c) => ({ head, ...c })));

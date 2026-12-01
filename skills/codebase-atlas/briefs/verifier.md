@@ -27,6 +27,6 @@ Append one JSON object per line to `{{ATLAS}}/content/audits/<your-name>.jsonl`,
 {"id": "wiki/billing#12", "key": "<key from claims.jsonl>", "text": "<the claim text>", "verdict": "partial", "note": "Five handlers are registered (refund is the fifth); the doc comment says four.", "by": "<your-name>"}
 ```
 
-Leave `note` empty only for `confirmed`. Do not fix pages yourself; the orchestrator fixes each `wrong` and `partial` claim and then marks your row fixed with a row in `content/audits/fixes.jsonl`, and `atlas check` fails while a `wrong` row is not fixed. To re-audit a claim whose text changed, append a new row with every field above for its current text, and `"supersedes"` set to the old row's `key`; `atlas check` then drops the old row.
+Leave `note` empty only for `confirmed`. Do not fix pages yourself; the orchestrator fixes each `wrong` and `partial` claim and then marks your row fixed with a row in `content/audits/fixes.jsonl`, and `atlas check` fails while a `wrong` row is not fixed. To re-audit a claim, append a new row with every field above for its current text; when its text changed, also set `"supersedes"` to the old row's `key`. `atlas check` counts the latest row for each key and drops a superseded row. If `atlas check` rejects one of your rows as malformed, correct that line in place.
 
 Your final message gives the counts per verdict and quotes each wrong claim with its correction.

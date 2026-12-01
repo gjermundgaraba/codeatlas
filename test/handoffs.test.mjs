@@ -188,6 +188,10 @@ test("a claim audited wrong or partial, then rewritten and marked fixed, passes 
   assert.match(malformed.out, /v1\.jsonl:2: Expected no excess property \(fixed\)/, "a verdict row carrying fixed is neither row shape");
   f.write("content/audits/v1.jsonl", JSON.stringify(row) + "\n");
   assert.match(f.atlas("check").out, /audited wrong: it is an in-memory array; fix the claim, then append/);
+  f.write("content/audits/v1.jsonl", [row, { ...row, verdict: "confirmed", note: "" }].map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const again = f.atlas("check");
+  assert.equal(again.code, 0, again.out);
+  assert.match(again.out, /audits: 1 audited \(1 confirmed\)/, "the latest row for a key replaces earlier ones");
 
   f.write("content/pages/overview.md", "# Overview\n\nThe API passes each order to `saveOrder`, which keeps it in an in-memory array. ⟦packages/api/src/server.ts#L3-L6⟧\n");
   assert.match(f.atlas("check").out, /matches no current claim/, "an unfixed row for a changed claim still needs a re-audit");

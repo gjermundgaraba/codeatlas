@@ -49,4 +49,4 @@ Preconditions:
 - `check` reads the target at the commit in `facts/head.txt`, the one `analyze` last saw, not the target's current `HEAD`.
 - `--no-model` also skips model evidence, `model:` embeds and reflexion, so run without it for a change to those.
 - `check` loads the model through LikeC4's JS API; a `.c4` that does not validate fails with one `file.c4:line: message` problem per error.
-- An audit row matches its claim by `key`, else by its text on the page its `id` names.
+- An audit row matches its claim by `key` only, and the latest row for a key replaces earlier ones.
