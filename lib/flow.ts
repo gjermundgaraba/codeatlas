@@ -581,11 +581,8 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
       if (x && !expect.some((e) => e.includes(x) || x.includes(e))) expect.push(x);
       if (expect.length >= 3) break;
     }
-    if (!expect.length) {
-      const shown = lines.flatMap(([a, b]) => L.slice(a - 1, b)).map((l) => l.trim().slice(0, 60)).filter((l) => l.length > 3);
-      const t = shown.find((l) => pinsLines(L.join("\n"), l));
-      if (t) expect.push(t);
-    }
+    const anyShown = !expect.length && expectFor({ line: lines[0][0], end: lines.at(-1)![1], text: "" }, L, lines);
+    if (anyShown) expect.push(anyShown);
     const rootBound = (v: Via) => v.kind === "then"
       ? { kind: "handoff", note: `nothing traced reaches ${v.named} from the step before; it was named with --then, so explain what hands control over here (another process, a scheduler, a person, an outside system)` }
       : v.kind === "library"
@@ -711,7 +708,9 @@ const resolveEnd = (calls: Calls, units: Units, q: string) => Effect.gen(functio
 });
 
 const writtenTo = (s: Site): readonly string[] => s.via === "sql" ? s.writes : s.via === "external" && !s.lookup ? s.routes ?? [s.system] : [];
-const siteActs = (s: Site) => s.via === "sql" ? s.writes[0] : s.via === "external" ? s.routes?.join(" or ") ?? s.system : undefined;
+const apiOf = (s: SiteVia<"external">) => !s.api ? s.system : "host" in s.api ? s.api.host : `HTTP API in ${path.posix.basename(s.api.file)}`;
+const routeText = (s: SiteVia<"external">) => s.routes?.join(" or ");
+const siteActs = (s: Site) => s.via === "sql" ? s.writes[0] : s.via === "external" ? apiOf(s) : undefined;
 const actsOn = (s: Stop): string | undefined => {
   switch (s.kind) {
     case "store": case "external": return siteActs(s.site);
@@ -757,16 +756,13 @@ function merge(spans: Span[], gap: number) {
   for (const [a, b] of s) { const last = out.at(-1); if (last && a <= last[1] + gap) last[1] = Math.max(last[1], b); else out.push([a, b]); }
   return out;
 }
-function expectFor(s: Site | { line: number; text: string }, L: string[], ranges: Span[]) {
+function expectFor(s: { line: number; end?: number; text: string }, L: string[], ranges: Span[]) {
   const shown = (l: number) => ranges.some(([a, b]) => l >= a && l <= b);
-  if (!shown(s.line)) return null;
-  const lines = Array.from({ length: ("end" in s ? s.end : s.line) - s.line + 1 }, (_, i) => s.line + i).filter(shown).map((l) => L[l - 1] ?? "");
-  const file = L.join("\n");
-  const name = s.text.split(/[(\s]/)[0];
-  const last = name.split(".").pop();
-  const keyword = "via" in s && s.via === "sql" ? s.keyword : undefined;
-  const statement = lines.map((line) => line.trim().slice(0, 60));
-  return [name + "(", name, "." + last + "(", "." + last, last + "(", keyword, last, ...statement].find((c) => !!c && c.length > 3 && lines.some((line) => line.includes(c)) && pinsLines(file, c)) ?? null;
+  const file = L.join("\n"), name = s.text.split(/[(\s]/)[0].split(".").pop()!;
+  return Array.from({ length: (s.end ?? s.line) - s.line + 1 }, (_, i) => s.line + i).filter(shown)
+    .map((l) => (L[l - 1] ?? "").trim().slice(0, 60)).filter((c) => c.length > 3 && !/^(\/\/|\/\*|\*|#)/.test(c))
+    .sort((a, b) => +!a.includes(name) - +!b.includes(name) || b.length - a.length)
+    .find((c) => pinsLines(file, c)) ?? null;
 }
 function condText(c: Cond) {
   switch (c.kind) {
@@ -801,13 +797,13 @@ function describeVia(v: Via, through: string[] | undefined, nameOf: (id: string)
 function stopText(s: Stop): string {
   const at = `${s.site.file}:${s.site.line}`;
   switch (s.kind) {
-    case "target": return `--to: ${siteActs(s.site) ?? s.site.text} \`${s.site.text}\` (${at})`;
+    case "target": return `--to: ${(s.site.via === "external" ? routeText(s.site) : undefined) ?? siteActs(s.site) ?? s.site.text} \`${s.site.text}\` (${at})`;
     case "store": {
       if (s.site.via === "external") return `store: ${s.site.system} \`${s.site.text}\` (${at})`;
       const { writes, reads } = s.site;
       return `store: ${writes.length ? `writes ${writes.join(", ")}` : ""}${writes.length && reads.length ? ", " : ""}${reads.length ? `reads ${reads.join(", ")}` : ""} (${at})`;
     }
-    case "external": return `external: ${s.site.system}${s.site.routes ? ` ${s.site.routes.join(" or ")}` : ""} \`${s.site.text}\` (${at})`;
+    case "external": return `external: ${s.site.system}${s.site.routes ? ` ${routeText(s.site)}` : ""} \`${s.site.text}\` (${at})`;
     case "unresolved": case "dynamic": case "register": case "callback": case "queue": return `${s.kind}: ${s.note} (${at})`;
     default: return s satisfies never;
   }

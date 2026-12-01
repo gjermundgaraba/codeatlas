@@ -338,7 +338,8 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     }
   }
 
-  const keyAt = (n: ts.Node) => `${rel(n.getSourceFile().fileName)}:${lineOf(n.getSourceFile(), n.getStart())}`;
+  const boundIn = new Map<string, string>();
+  const keyAt = (n: ts.Node) => { const file = rel(n.getSourceFile().fileName), key = `${file}:${lineOf(n.getSourceFile(), n.getStart())}`; boundIn.set(key, file); return key; };
   const yieldedBinding = (y: ts.Node | undefined, at: ts.Node): Binding | null => {
     const r = y && ts.isYieldExpression(y) && y.asteriskToken && y.expression ? fw.serviceOf(unwrap(y.expression)) : null;
     if (!r) return null;
@@ -691,6 +692,11 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
       entries.push({ kind: "handler", label: m === FUNCTION_PARAMETER_MEMBER ? contractName(key) : `${contractName(key)}.${m}`, file: scopes[h].file, line: scopes[h].start, end: scopes[h].end, unit: h });
   for (const s of sites) if (s.via === "define" && s.name) entries.push({ kind: "handler", label: s.name, file: s.file, line: s.line, end: s.line, unit: s.scope });
   for (const [site, { call }] of requests) { const routes = sentRoutes(call); if (routes.length && site.via === "external") site.routes = routes; }
+  const httpClients = new Set(sites.flatMap((s) => s.via === "external" && s.routes && s.bind ? [s.bind] : []));
+  for (const s of sites) if (s.via === "external") {
+    const host = s.routes?.map((r) => r.match(/^\S+ \w+:\/\/([^/]+)/)?.[1]).find(Boolean), file = s.bind && httpClients.has(s.bind) ? boundIn.get(s.bind) : undefined;
+    if (host || file) s.api = host ? { host } : { file: file! };
+  }
   for (const s of sites) if (s.via === "external" && (s.routes ? s.routes.every((r) => /^(GET|HEAD) /.test(r)) : LOOKUP_METHOD.test(s.text.split(".").pop()!))) s.lookup = true;
   for (let i = sites.length - 1; i >= 0; i--) {
     const s = sites[i];
