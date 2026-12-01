@@ -117,9 +117,10 @@ test("atlas model lists what a view draws, a node it draws with no edge, and an 
   const r = f.atlas("model", "nest");
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /^nest: nest \(element view\): 3 nodes, 0 edges, inside 1 box$/m, r.out);
+  const [, width, height] = r.out.match(/^  laid out (\d+)×(\d+): the viewer opens it whole at zoom [01]\.\d\d in a 1280×800 window$/m) ?? assert.fail(r.out);
   assert.equal(f.atlas("build", "--force").code, 0);
-  const { width, height } = JSON.parse(f.read("build/model-src/.likec4/nest.likec4.snap")).bounds;
-  assert.match(r.out, new RegExp(`^  laid out ${width}×${height}: the viewer opens it whole at zoom [01]\\.\\d\\d in a 1280×800 window$`, "m"), r.out);
+  const bundle = fs.readdirSync(path.join(f.dir, "build/site/model/assets")).filter((n) => n.startsWith("model-")).map((n) => f.read(`build/site/model/assets/${n}`)).join("");
+  assert.match(bundle, new RegExp(`id:\`nest\`,autoLayout:\\{[^}]*\\},hash:\`[^\`]*\`,bounds:\\{x:0,y:0,width:${width},height:${height}\\}`), "the viewer opens the layout atlas model reports");
   assert.match(r.out, /drawn with no edge: box\.inner, lonely, system$/m, "an excluded relation leaves its ends standing");
   assert.match(r.out, /left out: box -> box\.inner: LikeC4 draws no edge between an element and one nested in it$/m);
   fs.rmSync(path.join(f.dir, "content/model/nest.c4"));

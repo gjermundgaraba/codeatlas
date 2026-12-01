@@ -69,13 +69,13 @@ const DIRECTION = { TB: "DOWN", BT: "UP", LR: "RIGHT", RL: "LEFT" } as const;
 const VIEWER_GROUP = { top: 40, pad: 32, inset: 13, char: 10, titleSlides: false };
 
 // likec4 1.61 draws a view from `.likec4/<id>.likec4.snap` in place of its Graphviz layout and expects edge points encoded as cubic Bézier segments (1 + 3k points).
+// VIEWER_GROUP, the 60 px default separations and the 12 px label gap are measured from likec4 1.61's compound title and Graphviz output.
 export const viewerLayout = (view: LayoutedView, styles: LikeC4Styles) => Effect.gen(function* () {
   const graph = { ...modelGraph(view, styles), direction: DIRECTION[view.autoLayout.direction] };
   const nodes = new Map<string, LayoutedView["nodes"][number]>(view.nodes.map((n) => [n.id, n]));
-  const labelOf = new Map<Arrow<unknown>, LayoutedView["edges"][number]["labelBBox"]>(graph.arrows.map((a, i) => [a, view.edges[i]!.labelBBox]));
   const metrics: Metrics = {
     box: (b) => ({ w: nodes.get(b.id)!.width, h: nodes.get(b.id)!.height }),
-    label: (a) => ({ lines: [a.label!], w: labelOf.get(a)?.width ?? 0, h: labelOf.get(a)?.height ?? 0 }),
+    label: (a, i) => ({ lines: [a.label!], w: view.edges[i]!.labelBBox!.width, h: view.edges[i]!.labelBBox!.height }),
     group: VIEWER_GROUP,
     spacing: { node: view.autoLayout.nodeSep ?? 60, layer: view.autoLayout.rankSep ?? 60, label: 12 },
   };

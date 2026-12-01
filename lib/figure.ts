@@ -27,7 +27,7 @@ export interface Graph<R> { readonly boxes: ReadonlyArray<Box<R>>; readonly arro
 interface Size { w: number; h: number }
 export interface Metrics {
   readonly box: (b: Box<unknown>) => Size;
-  readonly label: (a: Arrow<unknown>) => Size & { lines: string[] };
+  readonly label: (a: Arrow<unknown>, i: number) => Size & { lines: string[] };
   readonly group: { readonly top: number; readonly pad: number; readonly inset: number; readonly char: number; readonly titleSlides: boolean };
   readonly spacing: { readonly node: number; readonly layer: number; readonly label: number };
 }
@@ -92,7 +92,7 @@ const layoutPass = <R>(graph: Graph<R>, m: Metrics, widen: ReadonlyMap<string, n
     const { w, h } = m.box(b);
     return { id: b.id, width: w, height: h };
   };
-  const labels = graph.arrows.map((a) => (a.label ? m.label(a) : null));
+  const labels = graph.arrows.map((a, i) => (a.label ? m.label(a, i) : null));
   const root: ElkNode = {
     id: "root",
     layoutOptions: {
