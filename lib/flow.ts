@@ -471,7 +471,7 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     if (!("site" in via)) return false;
     return kids.some((k, i) => spine.has(k) && (order.get(k.via.site)! > order.get(via.site)! || (k.via.site === via.site && via.kind === "define" && i > at)));
   };
-  const wrapsPath = ({ via, parent }: TraceNode) => "site" in via && !!parent?.kids.some((k) => spine.has(k) && k.via.site.scope === via.site.scope && k.via.site.passedTo === via.site.line);
+  const wrapsPath = ({ via, parent }: TraceNode) => "site" in via && !!parent?.kids.some((k) => spine.has(k) && "passedTo" in k.via.site && k.via.site.scope === via.site.scope && k.via.site.passedTo?.line === via.site.line && k.via.site.passedTo.text === via.site.text);
   const sideStep = (n: TraceNode) => {
     if (target) { const off = branchOff(n); return !off.cond && pathGoesOn(off) && (writesOut(n) || runtimeBound(n)); }
     const off = branchOff(n);
@@ -560,8 +560,7 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     const passed = ahead(n).flatMap((s) => s.unless ?? []).map((g): Span => [g.line, Math.min(g.end, g.line + 3)]);
     const marks = [...handedOver, ...keyed, ...passed], reach = Math.max(first, ...marks.map(([, b]) => b));
     const firstMark = Math.min(reach, ...marks.map(([a]) => a));
-    const naming = n.stops.flatMap(({ site }) => site.via === "next" ? ownSites(n.scope).flatMap((c) => c.via === "call" && c.ref && c.line === site.line && c.text === site.text ? [scopeOf(c.to)] : []) : [])
-      .flatMap((sc): Span[] => sc?.file === n.file && (sc.end < first || sc.start > last) ? [[sc.start, sc.end]] : []);
+    const naming = n.stops.flatMap(({ site }): Span[] => site.via === "next" && site.constant ? [[site.constant.line, Math.min(site.constant.end, site.constant.line + 6)]] : []);
     const body: Span[] = last - first < BODY_LINES ? [[first, last]] : merge([[first, first + 2], ...(reach - firstMark < BODY_LINES ? [[firstMark, reach]] satisfies Span[] : marks)], 12);
     const lines = merge([...body, ...naming], 0);
     const expect: string[] = [];
