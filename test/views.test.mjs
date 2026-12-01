@@ -135,7 +135,7 @@ test("a scoped model view that resolves a top-level element's name to a nested e
   fs.rmSync(path.join(f.dir, "content/model/scoped.c4"));
 });
 
-test("model evidence that cites no lines, or lines that do not reach its target, fails check", () => {
+test("model evidence that cites no lines, or lines that do not reach its target, fails check, a deployment relation's too", () => {
   const item = (head, evidence, tag = "") => `  ${head} {${tag && `\n    #${tag}`}\n    metadata {\n      evidence '${evidence}'\n    }\n  }`;
   f.write("content/model/made-up.c4", `model {
   extend system.store.src {
@@ -150,6 +150,18 @@ ${item("system.store.src -> system.api.src 'reports saved orders'", "⟦packages
 ${item("system.api.src -> system.store.src.orders 'queues orders'", "⟦packages/api/src/server.ts#L5⟧", "runtime")}
 ${item("ledger -> system.store.src.orders 'reads orders over HTTP'", "⟦packages/api/src/server.ts#L5⟧", "runtime")}
 }
+deployment {
+  environment prod {
+    node box
+    node sandbox
+  }
+${item("prod.box -> prod.sandbox 'starts'", "the box starts it")}
+}
+views {
+  deployment view prod {
+    include prod.**
+  }
+}
 `);
   const out = f.atlas("check").out;
   assert.match(out, /model element payments: cites no lines/);
@@ -158,6 +170,7 @@ ${item("ledger -> system.store.src.orders 'reads orders over HTTP'", "⟦package
   assert.doesNotMatch(out, /system\.api\.src -> ledger:/, "an external's citation is where the code reaches it, not its own code");
   assert.doesNotMatch(out, /system\.store\.src -> system\.api\.src:/, "a #runtime relation where no code connects its ends cites what makes the call");
   assert.doesNotMatch(out, /ledger -> system\.store\.src\.orders:/, "a #runtime relation from outside the code cites what makes the call");
+  assert.match(out, /made-up\.c4:58: model relation prod\.box -> prod\.sandbox: cites no lines/, "a deployment view draws a deployment relation, whose evidence is checked like any relation's");
   assert.match(out, /made-up\.c4:40: model relation system\.api\.src -> system\.store\.src\.orders: its evidence calls or names saveOrder/, "#runtime does not excuse evidence where code connects the ends");
   fs.rmSync(path.join(f.dir, "content/model/made-up.c4"));
 });
