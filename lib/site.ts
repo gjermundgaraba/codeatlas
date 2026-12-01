@@ -17,6 +17,7 @@ import { reflexionPage } from "./reflexion-site.ts";
 import { changePage } from "./diff-site.ts";
 import { siteScript } from "./site-script.ts";
 import { LikeC4Styles } from "likec4/core/styles";
+import { flattenMarkdownOrString, type LayoutedView } from "likec4/core/types";
 import { drawModelView } from "./model-figure.ts";
 import { bars, chip, commitChip, figure, island, type CiteChip } from "./html.ts";
 
@@ -66,7 +67,7 @@ const loadSite = (atlas: Atlas, out: string, { model, audits, rules, reflexion }
       yield* writeText(path.join(src, "links.generated.c4"), modelLinks(likec4Model, linker(atlas.config.repoUrl, graphFacts.head)));
     }
     const styles = likec4Model && LikeC4Styles.from(likec4Model.project?.styles, likec4Model.specification?.customColors);
-    const modelViews: ModelView[] = styles ? yield* Effect.forEach(Object.values<any>(likec4Model.views), (v) => Effect.map(drawModelView(v, styles), (svg) => ({ id: v.id, title: v.title ?? v.id, description: v.description?.txt ?? v.description ?? "", svg }))) : [];
+    const modelViews: ModelView[] = styles ? yield* Effect.forEach(Object.values<LayoutedView>(likec4Model.views), (v) => Effect.map(drawModelView(v, styles), (svg) => ({ id: v.id, title: v.title ?? v.id, description: flattenMarkdownOrString(v.description) ?? "", svg }))) : [];
     return {
       head: graphFacts.head,
       graphFacts,

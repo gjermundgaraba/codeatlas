@@ -99,7 +99,7 @@ test("pages draw diagrams and model views inline instead of linking them", () =>
   const html = f.read("build/site/orders.html");
   assert.match(html, /<figure class="diagram">/);
   assert.match(html, /<script src="assets\/site\.js"><\/script>/);
-  assert.match(html, /<figure class="model-view"><div class="mv-scroll"><svg class="mv"[^>]*>.*<\/svg><\/div><figcaption/s);
+  assert.match(html, /<figure class="model-view">.*<svg class="mv".*>packages\/api<\/tspan>.*<\/svg>.*<\/figure>/s);
 });
 
 test("a model view with more relations than twice its elements fails check", () => {
