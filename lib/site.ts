@@ -99,7 +99,7 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, audits, r
   const allAudits = auditTally(audits);
 
   let modelViews: ModelView[] = [];
-  if (lm?.views) modelViews = Object.values(lm.views as Record<string, any>).map((v) => ({ id: v.id, title: v.title ?? v.id, description: v.description?.txt ?? v.description ?? "", frame: { bounds: v.bounds, nodes: v.nodes.map(({ id, x, y, width, height }: ViewFrame["nodes"][number]) => ({ id, x, y, width, height })), edges: v.edges.map(({ source, target }: ViewFrame["edges"][number]) => ({ source, target })) } }));
+  if (lm?.views) modelViews = Object.values(lm.views as Record<string, any>).map((v) => ({ id: v.id, title: v.title ?? v.id, description: v.description?.txt ?? v.description ?? "", frame: { bounds: v.bounds, nodes: v.nodes.map(({ id, x, y, width, height, children }: ViewFrame["nodes"][number]) => ({ id, x, y, width, height, children })), edges: v.edges.map(({ source, target, labelBBox }: ViewFrame["edges"][number]) => ({ source, target, labelBBox })) } }));
   const viewerHref = (id: string) => (viewerOk ? `model/index.html#/view/${encodeURIComponent(id)}/` : "#");
   const modelFigure = (id: string, caption: string, up: string) => {
     const v = modelViews.find((v) => v.id === id);

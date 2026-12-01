@@ -4,24 +4,28 @@ export const READABLE_VIEW_SCALE = SITE_EDGE_LABEL_PX / LIKEC4_EDGE_LABEL_PX;
 export interface Box { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 export interface ViewFrame {
   readonly bounds: Box;
-  readonly nodes: ReadonlyArray<Box & { readonly id: string }>;
-  readonly edges: ReadonlyArray<{ readonly source: string; readonly target: string }>;
+  readonly nodes: ReadonlyArray<Box & { readonly id: string; readonly children: ReadonlyArray<string> }>;
+  readonly edges: ReadonlyArray<{ readonly source: string; readonly target: string; readonly labelBBox?: Box | null }>;
 }
 
 export const frame = ({ bounds, nodes, edges }: ViewFrame, width: number, height: number) => {
+  const drawn: ReadonlyArray<Box> = [...nodes.filter((n) => !n.children.length), ...edges.flatMap((e) => (e.labelBBox ? [e.labelBBox] : []))];
   const candidateStarts = (lo: number, size: number, span: number, sides: ReadonlyArray<readonly [number, number]>) => {
     const center = lo + (size - span) / 2;
-    return span >= size ? [center] : [center, ...sides.flatMap(([a, b]) => [Math.min(Math.max(a, lo), lo + size - span), Math.min(Math.max(b - span, lo), lo + size - span)])];
+    return span >= size ? [center] : [center, ...sides.flatMap((side) => side.flatMap((s) => [s, s - span])).map((s) => Math.min(Math.max(s, lo), lo + size - span))];
   };
-  const xs = candidateStarts(bounds.x, bounds.width, width, nodes.map((n) => [n.x, n.x + n.width]));
-  const ys = candidateStarts(bounds.y, bounds.height, height, nodes.map((n) => [n.y, n.y + n.height]));
+  const xs = candidateStarts(bounds.x, bounds.width, width, drawn.map((b) => [b.x, b.x + b.width]));
+  const ys = candidateStarts(bounds.y, bounds.height, height, drawn.map((b) => [b.y, b.y + b.height]));
   const cx = bounds.x + (bounds.width - width) / 2, cy = bounds.y + (bounds.height - height) / 2;
-  let best = { x: cx, y: cy, shown: -1, distance: Infinity };
+  let best = { x: cx, y: cy, shown: -1, cut: Infinity, distance: Infinity };
   for (const x of xs) for (const y of ys) {
-    const whole = new Set(nodes.filter((n) => n.x >= x && n.x + n.width <= x + width && n.y >= y && n.y + n.height <= y + height).map((n) => n.id));
+    const inside = (b: Box) => b.x >= x && b.x + b.width <= x + width && b.y >= y && b.y + b.height <= y + height;
+    const overlaps = (b: Box) => b.x < x + width && b.x + b.width > x && b.y < y + height && b.y + b.height > y;
+    const whole = new Set(nodes.filter(inside).map((n) => n.id));
     const shown = whole.size + edges.filter((e) => whole.has(e.source) && whole.has(e.target)).length;
+    const cut = drawn.filter((b) => overlaps(b) && !inside(b)).length;
     const distance = Math.hypot(x - cx, y - cy);
-    if (shown > best.shown || (shown === best.shown && distance < best.distance)) best = { x, y, shown, distance };
+    if (shown > best.shown || (shown === best.shown && (cut < best.cut || (cut === best.cut && distance < best.distance)))) best = { x, y, shown, cut, distance };
   }
   return { x: best.x, y: best.y };
 };
