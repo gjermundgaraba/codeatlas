@@ -22,7 +22,7 @@ import { query } from "../lib/query.ts";
 import { LEVEL_NAMES, QUESTIONS } from "../lib/query-core.ts";
 import { describeRules, draftRule, parseRules, ruleFacts, runRules, violationLabel, type Violation } from "../lib/rules.ts";
 import { describeAudits } from "../lib/content.ts";
-import { describeReflexion, loadModel, packagesText, reflexionText, writeReflexion } from "../lib/reflexion.ts";
+import { describeReflexion, loadModel, packagesText, reflexionPackages, reflexionText, writeReflexion } from "../lib/reflexion.ts";
 import { flow, writeFlow } from "../lib/flow.ts";
 import { diff, diffText } from "../lib/diff.ts";
 import { standalonePage } from "../lib/diff-site.ts";
@@ -177,12 +177,17 @@ const reflexion = Command.make("reflexion", {
   level: opt(Flag.Literals("level", REFLEXION_LEVELS).pipe(Flag.withDescription("list the rows of this level only (default every level that has rows)"))),
   class: opt(Flag.Literals("class", REFLEXION_CLASSES).pipe(Flag.withDescription("list the rows of this class only (default divergences and absences)"))),
   evidence: Flag.Int("evidence").pipe(Flag.withDefault(5), Flag.withDescription("file:line examples to print under each row (default 5)")),
-  packages: bool("packages", "list each external package the code imports with the components that import it, instead of the rows"),
+  packages: bool("packages", "instead of the rows, list each external package the code imports with the components that import it (with --json too)"),
   json,
 }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+    if (c.packages) {
+      const packages = reflexionPackages(atlas.config, yield* loadFacts(atlas));
+      process.stdout.write((c.json ? JSON.stringify(packages, null, 2) : packagesText(packages)) + "\n");
+      return;
+    }
     const m = yield* loadModel(atlas).pipe(Effect.catchTag("ModelInvalid", (e) => new AtlasError({ message: `content/model does not validate:\n${e.errors.join("\n")}` })));
     const r = yield* writeReflexion(atlas, m?.model ?? null, yield* loadFacts(atlas));
-    process.stdout.write((c.json ? JSON.stringify(r, null, 2) : c.packages ? packagesText(r) : reflexionText(r, { level: c.level, cls: c.class, evidence: c.evidence })) + "\n");
+    process.stdout.write((c.json ? JSON.stringify(r, null, 2) : reflexionText(r, { level: c.level, cls: c.class, evidence: c.evidence })) + "\n");
 }))).pipe(described("declared model vs actual dependencies: convergences, divergences, absences (--level container|component|unit, --class divergence). Each regex in atlas.json reflexion.bind[].imports is tested against an import's full path, so ^@scope/pkg/sub matches a subpath import"));
 
 const flowCmd = Command.make("flow", {

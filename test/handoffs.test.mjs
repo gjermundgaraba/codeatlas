@@ -188,7 +188,7 @@ test("a relation tagged #fromParent or #toParent is declared between an element 
   const allowedBy = (level) => r.levels[level].find((x) => x.from.endsWith("api") || x.from.endsWith("api.src"))?.via.map((d) => `${d.from} -> ${d.to}`).sort();
   for (const level of ["container", "component"]) assert.deepEqual(allowedBy(level), ["system -> system.store", "system.api -> system"]);
   assert.match(f.atlas("reflexion", "--class", "convergence").out, /allowed by system\.api -> system\.store #(from|to)Parent/, "a row names the relation as intent.c4 declares it");
-  assert.match(f.atlas("reflexion").out, /^reflexion @ \w+: 0 declared relations checked against the code, 2 #fromParent\/#toParent that only allow the pairs below them,/, "a relation that can never be an absence is not counted as checked");
+  assert.deepEqual([r.declared, r.allowing], [0, 2], "a relation that can never be an absence is not counted as checked");
   fs.rmSync(path.join(f.dir, "content/model/intent.c4"));
 });
 
@@ -877,7 +877,7 @@ export class Greeter extends Context.Service<Greeter, { readonly hi: () => strin
   assert.doesNotMatch(f.atlas("reflexion", "--level", "container").out, /system\.store -> system\.api/, "code that names a service declared beside it does not depend on the provider's container");
   const rx = f.atlas("reflexion", "--level", "unit"), held = f.atlas("reflexion", "--level", "unit", "--class", "convergence");
   assert.match(held.out, /convergence system\.api\.src\.greeter -> greetings  \[declared 'waves'\]/);
-  assert.match(f.atlas("reflexion", "--packages").out, /^  greetings  api\.src  \[bound to greetings\]$/m, "a unit's package import is listed under its component");
+  assert.deepEqual(JSON.parse(f.atlas("reflexion", "--packages", "--json").out).find((p) => p.name === "greetings"), { name: "greetings", boundTo: ["greetings"], components: [{ id: "system.api.src", typesOnly: false }] }, "a unit's package import is listed under its component");
   assert.match(held.out, /convergence system\.api\.src\.ledger -> system\.store\.src\.clock  \[declared 'stamps entries'\]/);
   assert.match(rx.out, /absence     system\.api\.src\.greeter -> system\.store\.src\.clock  \[declared 'greets on time'\]/, "a unit's declaration is not met by its folder siblings' code");
   fs.rmSync(path.join(f.dir, "content/model/clock.c4"));

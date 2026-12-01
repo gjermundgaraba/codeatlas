@@ -65,6 +65,36 @@ export const loadModel = (atlas: Atlas) => Effect.gen(function* () {
 export class ModelInvalid extends Schema.TaggedError<ModelInvalid>()("ModelInvalid", { errors: Schema.Array(Schema.String) }) {}
 
 type ReflexionFacts = Pick<Facts, "head" | "files" | "owner" | "unitMap" | "graph" | "units" | "fileEdges">;
+type CodeFacts = Pick<Facts, "files" | "owner" | "unitMap" | "graph">;
+
+const short = (id: string) => id.replace(/^system\./, "");
+const bindsOf = (config: AtlasConfig) => (config.reflexion?.bind ?? []).map((b) => ({ element: b.element, imports: b.imports.map((r) => new RegExp(r)) }));
+
+function codeKeys({ files, owner, unitMap, graph }: CodeFacts) {
+  const unitsIn = new Map<string, Set<string | undefined>>();
+  for (const [id, d] of Object.entries(graph.decls)) (unitsIn.get(d.file) ?? unitsIn.set(d.file, new Set()).get(d.file)!).add(unitMap[id]);
+  const fileUnit = (f: string) => { const us = unitsIn.get(f); return us?.size === 1 ? [...us][0] : undefined; };
+  const keyOf = (f: string, decl?: string) => (owner[f] && !files[f]?.test ? `system.${(decl && unitMap[declOf(decl)]) || fileUnit(f) || owner[f]}` : null);
+  const unitKeys = new Set(Object.values(unitMap).map((k) => `system.${k}`));
+  const componentOf = (k: string) => (unitKeys.has(k) ? k.slice(0, k.lastIndexOf(".")) : k);
+  return { keyOf, unitKeys, componentOf };
+}
+
+export function reflexionPackages(config: AtlasConfig, facts: CodeFacts) {
+  const { keyOf, componentOf } = codeKeys(facts);
+  const binds = bindsOf(config);
+  const importers = new Map<string, Map<string, boolean>>();
+  for (const e of packageEdges(facts.files, facts.graph)) {
+    const from = keyOf(e.file, e.from.node);
+    if (!from) continue;
+    const byComponent = importers.get(e.to.package!) ?? importers.set(e.to.package!, new Map()).get(e.to.package!)!, component = componentOf(from);
+    byComponent.set(component, (byComponent.get(component) ?? true) && typeOnly(e.kind));
+  }
+  return [...importers].map(([name, byComponent]) => ({
+    name, boundTo: binds.filter((b) => b.imports.some((re) => re.test(name))).map((b) => b.element),
+    components: [...byComponent].map(([id, typesOnly]) => ({ id, typesOnly })).sort((a, b) => a.id.localeCompare(b.id)),
+  })).sort((a, b) => a.components.length - b.components.length || a.name.localeCompare(b.name));
+}
 
 export const writeReflexion = (atlas: Atlas, model: unknown, facts: Facts) => Effect.gen(function* () {
   const r = reflexion(atlas.config, model, facts);
@@ -77,14 +107,10 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   const elements = model?.elements ?? {};
   const title = (id: string): string => elements[id]?.title ?? id;
 
-  const unitsIn = new Map<string, Set<string | undefined>>();
-  for (const [id, d] of Object.entries(graph.decls)) (unitsIn.get(d.file) ?? unitsIn.set(d.file, new Set()).get(d.file)!).add(unitMap[id]);
-  const fileUnit = (f: string) => { const us = unitsIn.get(f); return us?.size === 1 ? [...us][0] : undefined; };
-  const keyOf = (f: string, decl?: string) => (owner[f] && !files[f]?.test ? `system.${(decl && unitMap[declOf(decl)]) || fileUnit(f) || owner[f]}` : null);
-  const unitKeys = new Set(Object.values(unitMap).map((k) => `system.${k}`));
+  const { keyOf, unitKeys, componentOf } = codeKeys({ files, owner, unitMap, graph });
   const components = new Set([...Object.values(owner).map((k) => `system.${k}`), ...unitKeys]);
   const code = new Set([...components].flatMap((k) => [k, k.split(".").slice(0, 2).join(".")]));
-  const binds = (cfg.bind ?? []).map((b) => ({ element: b.element, imports: b.imports.map((r) => new RegExp(r)) }));
+  const binds = bindsOf(config);
   const serviceElement = new Map(Object.entries(config.model?.externals ?? {}).flatMap(([name, x]) => (x && x.element ? [[name, x.element]] : [])));
   const bound = new Set([...binds.map((b) => b.element), ...serviceElement.values()]);
   const covers = (anc: string, k: string) => k === anc || k.startsWith(anc + ".");
@@ -92,7 +118,7 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   const checkable = (e: string) => bound.has(e) || mapped(e);
   const liftTo: Record<ReflexionLevelId, (k: string) => string> = {
     unit: (k) => k,
-    component: (k) => (unitKeys.has(k) ? k.slice(0, k.lastIndexOf(".")) : k),
+    component: componentOf,
     container: (k) => (code.has(k) ? k.split(".").slice(0, 2).join(".") : k),
   };
 
@@ -113,22 +139,12 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     else if (e.kind === "needs") for (const p of providers.get(e.to.id) ?? []) add(a, keyOf(p.to.file!, p.to.node), { kind: e.kind, file: e.file, line: e.line, target: p.to.file, targetLine: p.line, detail: `${EDGES.needs} ${declName(e.to.id)}, ${EDGES["provided-by"]} ${declName(p.to.id)}` });
   }
   const imported = new Set<string>();
-  const importers = new Map<string, Map<string, boolean>>();
   for (const e of packageEdges(files, graph)) {
     const k = `${e.from.id}\t${e.line}\t${e.to.package}`;
     if (imported.has(k)) continue;
     imported.add(k);
-    const from = keyOf(e.file, e.from.node), pkg = e.to.package!;
-    if (from) {
-      const byComponent = importers.get(pkg) ?? importers.set(pkg, new Map()).get(pkg)!, component = liftTo.component(from);
-      byComponent.set(component, (byComponent.get(component) ?? true) && typeOnly(e.kind));
-    }
-    for (const b of binds) if (b.imports.some((re) => re.test(pkg))) add(from, b.element, { kind: e.kind, file: e.file, line: e.line, detail: `${e.from.node ? `${declName(e.from.node)} ` : ""}${EDGES[e.kind]} ${pkg}` });
+    for (const b of binds) if (b.imports.some((re) => re.test(e.to.package!))) add(keyOf(e.file, e.from.node), b.element, { kind: e.kind, file: e.file, line: e.line, detail: `${e.from.node ? `${declName(e.from.node)} ` : ""}${EDGES[e.kind]} ${e.to.package}` });
   }
-  const packages = [...importers].map(([name, byComponent]) => ({
-    name, boundTo: binds.find((b) => b.imports.some((re) => re.test(name)))?.element ?? null,
-    components: [...byComponent].map(([id, typesOnly]) => ({ id, typesOnly })).sort((a, b) => a.id.localeCompare(b.id)),
-  })).sort((a, b) => a.components.length - b.components.length || a.name.localeCompare(b.name));
 
   const declared: Declared[] = [], unchecked: (Declared & { why: UncheckedWhy[] })[] = [];
   const parentOf = (e: string) => (e.includes(".") ? e.slice(0, e.lastIndexOf(".")) : e);
@@ -198,12 +214,11 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   const counts = Object.fromEntries(REFLEXION_LEVELS.map((l) => [l, { ...Object.fromEntries(REFLEXION_CLASSES.map((c) => [c, levels[l].filter((r) => r.class === c).length])), weakDivergence: levels[l].filter((r) => r.class === "divergence" && r.weak).length }])) as Record<ReflexionLevelId, Record<ReflexionClass | "weakDivergence", number>>;
   unchecked.sort((a, b) => UNCHECKED_ORDER.indexOf(a.why[0]!) - UNCHECKED_ORDER.indexOf(b.why[0]!));
   const allowsOnly = (d: Declared) => covers(d.from, d.to) || covers(d.to, d.from);
-  return { head, weakRule, strict, counts, declared: declared.filter((d) => !allowsOnly(d)).length, allowing: declared.filter(allowsOnly).length, unchecked, levels, warnings, problems, bound: [...bound], packages };
+  return { head, weakRule, strict, counts, declared: declared.filter((d) => !allowsOnly(d)).length, allowing: declared.filter(allowsOnly).length, unchecked, levels, warnings, problems, bound: [...bound] };
 }
 
 export const describeReflexion = (r: Reflexion) => REFLEXION_LEVELS.flatMap((l) => {
   const c = r.counts[l];
-  const short = (id: string) => id.replace(/^system\./, "");
   const warned = (cls: ReflexionClass) => {
     const rows = r.warnings.filter((w) => w.level === l && w.class === cls);
     return rows.length ? `${rows.length} warned: ${rows.slice(0, 4).map((w) => `${short(w.from)} -> ${short(w.to)}`).join(", ")}${rows.length > 4 ? ", …" : ""}` : "";
@@ -214,9 +229,9 @@ export const describeReflexion = (r: Reflexion) => REFLEXION_LEVELS.flatMap((l) 
   return found.length ? [`${l}: ${found.join(", ")}`] : [];
 }).join("; ");
 
-export const packagesText = (r: Reflexion) => [
+export const packagesText = (packages: ReturnType<typeof reflexionPackages>) => [
   `external packages the code imports, by import path, those imported by the fewest components first:`,
-  ...r.packages.map((p) => `  ${p.name}  ${p.components.map((c) => `${c.id.replace(/^system\./, "")}${c.typesOnly ? " (types only)" : ""}`).join(", ")}${p.boundTo ? `  [bound to ${p.boundTo}]` : ""}`),
+  ...packages.map((p) => `  ${p.name}  ${p.components.map((c) => `${short(c.id)}${c.typesOnly ? " (types only)" : ""}`).join(", ")}${p.boundTo.length ? `  [bound to ${p.boundTo.join(", ")}]` : ""}`),
 ].join("\n");
 
 export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { level?: ReflexionLevelId; cls?: ReflexionClass; evidence?: number } = {}) {
