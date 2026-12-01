@@ -54,18 +54,22 @@ test("a fresh atlas with its one dependency declared builds before any other age
   f.write(model, starter);
 });
 
-test("a divergence that is not weak fails check until it is declared or listed as drift, and a drift entry that matches nothing fails", () => {
+test("a divergence that is not weak fails check until it is declared or judged drift or undocumented, drift wins, and an entry that matches nothing fails", () => {
   const intended = f.read("content/model/intended.c4");
   fs.rmSync(path.join(f.dir, "content/model/intended.c4"));
   const c = f.atlas("check");
   assert.equal(c.code, 1, c.out);
-  assert.match(c.out, /reflexion divergence \(container\): system\.api -> system\.store is not declared.*reflexion\.drift/);
+  assert.match(c.out, /reflexion divergence \(container\): system\.api -> system\.store is not declared.*reflexion\.drift.*reflexion\.undocumented/);
+  setConfig((x) => { x.reflexion = { undocumented: [{ from: "system.api", to: "system.store" }] }; });
+  assert.match(f.atlas("check").out, /^reflexion: container: 1 undocumented; component: 1 undocumented/m);
   const why = "the API should reach the store through a queue";
-  setConfig((x) => { x.reflexion = { drift: [{ from: "system.api", to: "system.store", why }, { from: "system.api.src", to: "system.store.src", why }, { from: "system.store", to: "system.api", why: "gone" }, { from: "system", to: "system", why: "everything" }] }; });
+  setConfig((x) => { x.reflexion = { undocumented: [{ from: "system.api", to: "system.store" }], drift: [{ from: "system.api.src", to: "system.store.src", why }, { from: "system.store", to: "system.api", why: "gone" }, { from: "system", to: "system", why: "everything" }] }; });
   const listed = f.atlas("check");
-  assert.match(listed.out, /^reflexion: container: 1 divergence \(1 judged drift\); component: 1 divergence \(1 judged drift\)/m);
-  assert.deepEqual(listed.out.match(/reflexion\.drift: .*/g), ["reflexion.drift: system.store -> system.api matches no divergence; remove it, or name the elements by their full ids", "reflexion.drift: system -> system joins an element to itself or its own parent or child; name the two elements the dependency joins"]);
+  assert.match(listed.out, /^reflexion: container: 1 drift; component: 1 drift/m, "drift under an undocumented entry stays drift, and marks its container pair");
+  assert.deepEqual(listed.out.match(/reflexion\.(drift|undocumented): .*/g), ["reflexion.drift: system.store -> system.api matches no divergence; remove it, or name the elements by their full ids", "reflexion.drift: system -> system joins an element to itself or its own parent or child; name the two elements the dependency joins"]);
   assert.doesNotMatch(listed.out, /reflexion divergence/);
+  setConfig((x) => { x.reflexion.drift = [{ from: "system.api.src", to: "system.store.src", why }]; });
+  assert.match(f.atlas("reflexion").out, /^  drift +system\.api\.src -> system\.store\.src  \[drift: the API should reach the store through a queue\]/m);
   setConfig((x) => { delete x.reflexion; });
   f.write("content/model/intended.c4", intended);
 });
@@ -753,7 +757,7 @@ test("the component views analyze writes stay within the view budget for a dense
   setConfig((c) => {
     c.model.containers = ["store", "api", "hub"].map((id) => ({ id, title: `packages/${id}`, paths: [`packages/${id}/`] }));
     c.model.components = mods.map((i) => ({ container: "hub", id: `m${i}`, title: `m${i}`, paths: [`^packages/hub/src/m${i}/`] }));
-    c.reflexion = { drift: mods.flatMap((i) => mods.filter((j) => j !== i).map((j) => ({ from: `system.hub.m${i}`, to: `system.hub.m${j}`, why: "every module imports every other" }))) };
+    c.reflexion = { undocumented: mods.flatMap((i) => mods.filter((j) => j !== i).map((j) => ({ from: `system.hub.m${i}`, to: `system.hub.m${j}` }))) };
   });
   const a = f.atlas("analyze");
   assert.equal(a.code, 0, a.out);
@@ -842,7 +846,7 @@ export class ${name} extends Context.Service<${name}, { readonly run: () => numb
   f.git("commit", "-qm", "services");
   const original = f.read("atlas.json"), intended = f.read("content/model/intended.c4");
   fs.rmSync(path.join(f.dir, "content/model/intended.c4"));
-  setConfig((c) => { c.model.componentsFrom = "units"; c.reflexion = { drift: [...(c.reflexion?.drift ?? []), { from: "system.store.jobs", to: "system.store.src", why: "the restock job reaches the services beside it" }] }; });
+  setConfig((c) => { c.model.componentsFrom = "units"; c.reflexion = { ...c.reflexion, undocumented: [...(c.reflexion?.undocumented ?? []), { from: "system.store.jobs", to: "system.store.src" }] }; });
   assert.equal(f.atlas("analyze").code, 0);
   f.write("content/model/views.c4", "views {\n  view containers {\n    include system, system.*\n  }\n  view apiStore {\n    include system.api, system.store\n  }\n}\n");
   const r = f.atlas("check");

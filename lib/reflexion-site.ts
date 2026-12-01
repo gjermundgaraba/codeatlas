@@ -1,7 +1,7 @@
 import { CITE_RE, citedRange, esc, type CitedMap } from "./util.ts";
 import { island, type CiteChip } from "./html.ts";
 import { describeUnchecked, uncheckedReason, type Reflexion, type ReflexionRow } from "./reflexion.ts";
-import { REFLEXION_CLASSES, REFLEXION_LEVELS, type ReflexionLevel, type ReflexionLevelId } from "./facts.ts";
+import { REFLEXION_CLASSES, REFLEXION_CLASS_LABELS, REFLEXION_LEVELS, type ReflexionLevel, type ReflexionLevelId } from "./facts.ts";
 import { EDGES, type EdgeKind } from "./edges.ts";
 
 const EVIDENCE_SHOWN = 40;
@@ -15,30 +15,38 @@ export function reflexionPage(r: Reflexion, cite: CiteChip) {
     const kinds = Object.entries(row.byKind).map(([k, v]) => `${EDGES[k as EdgeKind]} ×${v}`).join(", ");
     const decl = row.declared.length
       ? row.declared.map((d) => `<div>'${esc(d.title)}' <span class="ui-muted">${esc(d.evidence.replace(CITE_RE, "").replace(/\s+/g, " ").trim())}</span> ${[...d.evidence.matchAll(CITE_RE)].flatMap((m) => (m[1] ? [cite(ev, citedRange(m), d.title)] : [])).join(" ")}</div>`).join("")
-      : row.via.length ? `<div class="ui-muted">allowed by ${row.via.map((d) => `<code>${esc(d.declaredAs)}</code>`).join(", ")}</div>` : row.drift !== undefined ? `<div><b>drift</b>: ${esc(row.drift)}</div>` : `<span class="ui-muted">not declared</span>`;
+      : row.via.length ? `<div class="ui-muted">allowed by ${row.via.map((d) => `<code>${esc(d.declaredAs)}</code>`).join(", ")}</div>`
+      : row.why ? `<div><b>drift</b>: ${esc(row.why)}</div>`
+      : row.class === "undocumented" ? `<span class="ui-muted">undocumented: no guidance states it</span>` : `<span class="ui-muted">not judged</span>`;
     const evid = row.total
       ? `<details><summary>${row.total} ${row.total === 1 ? "dependency" : "dependencies"} from ${row.files} ${row.files === 1 ? "file" : "files"}${row.weak ? ' <span class="rx-weak">weak</span>' : row.typeOnly ? ' <span class="rx-weak">types only</span>' : ""}<div class="ui-caption">${esc(kinds)}</div></summary><ul class="rx-ev">${row.items.slice(0, EVIDENCE_SHOWN).map(evidenceItem).join("")}</ul>${row.total > EVIDENCE_SHOWN ? `<p class="ui-caption">${row.total - EVIDENCE_SHOWN} more: <code>atlas reflexion --level ${row.level} --evidence ${row.total}</code></p>` : ""}</details>`
       : `<span class="ui-muted">no dependency in the code</span>`;
     return `<tr id="rx-${row.level}-${n}" data-level="${row.level}" data-class="${row.class}" data-weak="${row.weak ? 1 : 0}"><td><span class="rx-class ${row.class}">${row.class}</span></td><td><code>${esc(short(row.from))}</code> → <code>${esc(short(row.to))}</code><div class="ui-caption">${esc(row.fromTitle)} → ${esc(row.toTitle)}</div></td><td>${decl}</td><td>${evid}</td></tr>`;
   };
+  const byRule = new Map<string, string[]>();
+  for (const level of REFLEXION_LEVELS) r.levels[level].forEach((x, n) => {
+    if (x.class === "drift") (byRule.get(x.why ?? "") ?? byRule.set(x.why ?? "", []).get(x.why ?? "")!).push(`<a href="#rx-${level}-${n}">${level} <code>${esc(short(x.from))}</code> → <code>${esc(short(x.to))}</code></a>`);
+  });
+  const drift = byRule.size ? `<section class="rx-drift"><h2 id="rx-drift">Drift: the code breaks a stated design</h2><ul>${[...byRule].map(([why, rows]) => `<li>${esc(why)}<div class="ui-caption">${rows.join(", ")}</div></li>`).join("")}</ul></section>` : "";
   const data: Record<string, ReflexionLevel> = {};
   const sections = REFLEXION_LEVELS.filter((level) => r.levels[level].length).map((level) => {
     const rows = r.levels[level];
     const nodes = [...new Set(rows.flatMap((x) => [x.from, x.to]))].map((id) => ({ id, label: short(id), title: rows.find((x) => x.from === id)?.fromTitle ?? rows.find((x) => x.to === id)?.toTitle ?? id }));
     data[level] = { nodes, arrows: rows.map((x, n) => ({ from: x.from, to: x.to, cls: x.class, total: x.total, weak: x.weak, row: `rx-${level}-${n}` })) };
     const c = r.counts[level];
-    return `<h2>${HEADINGS[level]}</h2><p class="ui-muted">${c.convergence} convergences, ${c.divergence} divergences, ${c.absence} absences${c.weakDivergence ? `; ${c.weakDivergence} of the divergences are weak (only type-only evidence from one file pair)` : ""}.</p>
+    return `<h2>${HEADINGS[level]}</h2><p class="ui-muted">${REFLEXION_CLASSES.map((k) => `${c[k]} ${REFLEXION_CLASS_LABELS[k]}`).join(", ")}${c.weakDivergence ? `; ${c.weakDivergence} of the unjudged divergences are weak (only type-only evidence from one file pair)` : ""}.</p>
 <div class="rx-view" data-level="${level}"></div>
 <table class="rx-table" id="rx-table-${level}"><thead><tr><th>Class</th><th>Arrow</th><th>Declared</th><th>Evidence</th></tr></thead><tbody>${rows.map(rowHtml).join("")}</tbody></table>`;
   });
   const body = `<link rel="stylesheet" href="assets/reflexion.css"><article class="prose" style="max-width:none"><h1>Reflexion: declared vs actual dependencies</h1>
-<p style="max-width:76ch">The declared architecture is the hand-owned relations in <code>content/model/*.c4</code>; the generated relations are what the code has, so they are not declarations. Files map to containers and components by the <code>model</code> rules in <code>atlas.json</code>. Each arrow is a <b class="rx-c convergence">convergence</b> (declared and in the code), a <b class="rx-c divergence">divergence</b> (in the code, not declared) or an <b class="rx-c absence">absence</b> (declared, not in the code). Evidence is file imports, declaration references and, for Effect code, services: code that needs a service depends on the layer that provides it. A relation declared between parents allows the arrows below it. Open any row for the lines behind it; <code>atlas reflexion</code> prints the same.</p>
-<div class="stats"><div class="stat"><div class="v">${r.declared}</div><div class="l">declared relations checked</div></div><div class="stat"><div class="v">${r.allowing}</div><div class="l">declared, allowing the pairs below</div></div><div class="stat"><div class="v">${r.unchecked.length}</div><div class="l">declared, not checkable</div></div>${REFLEXION_CLASSES.map((k) => `<div class="stat"><div class="v rx-c ${k}">${r.counts.component[k]}</div><div class="l">component ${k}s</div></div>`).join("")}</div>
+<p style="max-width:76ch">The declared architecture is the hand-owned relations in <code>content/model/*.c4</code>; the generated relations are what the code has, so they are not declarations. Files map to containers and components by the <code>model</code> rules in <code>atlas.json</code>. Each arrow is a <b class="rx-c convergence">convergence</b> (declared and in the code) or an <b class="rx-c absence">absence</b> (declared, not in the code), or is in the code and not declared: <b class="rx-c drift">drift</b> when it breaks a rule the repository's guidance states, <b class="rx-c undocumented">undocumented</b> when no guidance states or forbids it, and an <b class="rx-c divergence">unjudged divergence</b> until someone sorts it into one of the two. Evidence is file imports, declaration references and, for Effect code, services: code that needs a service depends on the layer that provides it. A relation declared between parents allows the arrows below it. Open any row for the lines behind it; <code>atlas reflexion</code> prints the same.</p>
+<div class="stats"><div class="stat"><div class="v">${r.declared}</div><div class="l">declared relations checked</div></div><div class="stat"><div class="v">${r.allowing}</div><div class="l">declared, allowing the pairs below</div></div><div class="stat"><div class="v">${r.unchecked.length}</div><div class="l">declared, not checkable</div></div>${REFLEXION_CLASSES.map((k) => `<div class="stat"><div class="v rx-c ${k}">${r.counts.component[k]}</div><div class="l">component ${REFLEXION_CLASS_LABELS[k]}</div></div>`).join("")}</div>
+${drift}
 ${r.unchecked.length ? `<p class="ui-muted"><a href="#rx-unchecked">Not checkable</a>: ${esc(describeUnchecked(r))}.</p>` : ""}
 <div data-mount="rx-filter"></div>
 ${sections.join("")}
 ${r.unchecked.length ? `<h2 id="rx-unchecked">Declared but not checkable</h2><p class="ui-muted" style="max-width:76ch">The code's dependencies can't show these relations. Where the target is neither mapped to code nor bound, bind it in <code>atlas.json</code> under <code>reflexion.bind</code> to check it.</p><ul>${r.unchecked.map((u) => `<li><code>${esc(u.declaredAs)}</code> '${esc(u.title)}'<div class="ui-caption">${esc(uncheckedReason(u))}</div></li>`).join("")}</ul>` : ""}
-<p class="ui-caption">Weak edges ${r.weakRule === "allow" ? "count as present, and weak divergences do not warn" : "warn"}. atlas check fails on every divergence that is neither weak nor judged drift in <code>atlas.json</code> <code>reflexion.drift</code>, and ${r.strict ? "on every absence" : "reports absences as warnings"}.</p></article>
+<p class="ui-caption">Weak edges ${r.weakRule === "allow" ? "count as present, and weak divergences do not warn" : "warn"}. atlas check fails on every unjudged divergence that is not weak; <code>atlas.json</code> judges them in <code>reflexion.drift</code> and <code>reflexion.undocumented</code>. It ${r.strict ? "fails on every absence too" : "reports absences as warnings"}.</p></article>
 ${island(data, "rx-data")}`;
   return { body, ev };
 }

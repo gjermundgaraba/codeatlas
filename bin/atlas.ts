@@ -176,7 +176,7 @@ const rules = Command.make("rules", { try: opt(Flag.String("try").pipe(Flag.with
 
 const reflexion = Command.make("reflexion", {
   level: opt(Flag.Literals("level", REFLEXION_LEVELS).pipe(Flag.withDescription("list the rows of this level only (default every level that has rows)"))),
-  class: opt(Flag.Literals("class", REFLEXION_CLASSES).pipe(Flag.withDescription("list the rows of this class only (default divergences and absences)"))),
+  class: opt(Flag.Literals("class", REFLEXION_CLASSES).pipe(Flag.withDescription("list the rows of this class only (default drift, unjudged divergences and absences)"))),
   evidence: Flag.Int("evidence").pipe(Flag.withDefault(5), Flag.withDescription("file:line examples to print under each row (default 5)")),
   packages: bool("packages", "instead of the rows, list each external package the code imports with the components that import it (with --json too)"),
   json,
@@ -243,7 +243,7 @@ function report(r: CheckResult, warnings: boolean) {
   if (r.rules) console.log(`rules: ${r.rules.summary.rules} (${describeRules(r.rules.summary)}); details in build/rules.json and \`atlas rules\``);
   const rx = r.model?.reflexion;
   const found = rx && describeReflexion(rx);
-  if (found) console.log(`reflexion: ${found}; \`atlas reflexion\` lists them`);
+  if (found) console.log(`reflexion: ${found}; \`atlas reflexion --class <class>\` lists them`);
   if (warnings) for (const x of rx?.warnings ?? []) console.log("warning: " + x.text);
   console.log(problems.length ? `${problems.length} problems:` : "no problems");
   for (const p of problems.slice(0, 60)) console.log("  " + p.text);
