@@ -97,7 +97,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const edgesAdded = [...eH].filter(([k]) => !eB.has(k)).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(e.edges) }));
   const edgesRemoved = [...eB].filter(([k]) => !eH.has(k)).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(e.edges) }));
   const compOfFile = new Map<ChangedFile, string>();
-  for (const f of files) { const c = H.files[f.path] ? H.owner[f.path] : B.owner[oldPath(f)]; if (c) compOfFile.set(f, c); }
+  for (const f of files) { const c = H.owner[f.path] ?? B.owner[oldPath(f)]; if (c) compOfFile.set(f, c); }
   const comps = new Map<string, CompChange>();
   for (const [f, c] of compOfFile) {
     const x = comps.get(c) ?? { id: c, files: 0, added: 0, removed: 0, change: "edited" };

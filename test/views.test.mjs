@@ -146,6 +146,7 @@ ${item("system.api.src -> system.store.src.orders 'keeps orders'", "⟦packages/
 ${item("system.api.src -> system.store.src 'saves orders'", "⟦packages/api/src/server.ts#L5⟧")}
 ${item("system.store.src -> system.api.src 'reports saved orders'", "⟦packages/api/src/server.ts#L5⟧", "runtime")}
 ${item("system.api.src -> system.store.src.orders 'queues orders'", "⟦packages/api/src/server.ts#L5⟧", "runtime")}
+${item("ledger -> system.store.src.orders 'reads orders over HTTP'", "⟦packages/api/src/server.ts#L5⟧", "runtime")}
 }
 `);
   const out = f.atlas("check").out;
@@ -154,6 +155,7 @@ ${item("system.api.src -> system.store.src.orders 'queues orders'", "⟦packages
   assert.doesNotMatch(out, /system\.api\.src -> system\.store\.src:/);
   assert.doesNotMatch(out, /system\.api\.src -> ledger:/, "an external's citation is where the code reaches it, not its own code");
   assert.doesNotMatch(out, /system\.store\.src -> system\.api\.src:/, "a #runtime relation where no code connects its ends cites what makes the call");
+  assert.doesNotMatch(out, /ledger -> system\.store\.src\.orders:/, "a #runtime relation from outside the code cites what makes the call");
   assert.match(out, /made-up\.c4:40: model relation system\.api\.src -> system\.store\.src\.orders: its evidence calls or names saveOrder/, "#runtime does not excuse evidence where code connects the ends");
   fs.rmSync(path.join(f.dir, "content/model/made-up.c4"));
 });

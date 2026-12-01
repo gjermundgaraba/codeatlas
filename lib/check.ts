@@ -145,7 +145,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     for (const { where, text } of texts) for (const g of citationGroups(text)) yield* citations(slug, g.items, `${slug} ${where} at ${facts.head.slice(0, 8)}`, atHead);
   }
 
-  const checkModel = (model: any, at: Record<string, string>, parsedViews: any[], crossesNoCode: Set<string>) => Effect.gen(function* () {
+  const checkModel = (model: any, at: Record<string, string>, parsedViews: any[], unchecked: Set<string>) => Effect.gen(function* () {
     const items: [string, string, any][] = [
       ...Object.entries<any>(model.elements ?? {}).map(([k, v]): [string, string, any] => ["element", k, v]),
       ...Object.entries<any>(model.relations ?? {}).map(([k, v]): [string, string, any] => ["relation", k, v]),
@@ -167,13 +167,13 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const ranges = evidence.flatMap((e) => ("path" in e && e.ok ? [e] : []));
       if (kind === "element") code.set(key, ranges);
       if (kind === "relation") relationEvidence.set(key, evidence);
-      if (kind === "relation" && !generated(item) && !crossesNoCode.has(key)) relations.push({ where, target: item.target.model, ranges });
+      if (kind === "relation" && !generated(item) && !(item.tags?.includes("runtime") && unchecked.has(key))) relations.push({ where, target: item.target.model, ranges });
       if (!generated(item)) claims.push({ id: `model/${kind}/${label}`, key: hash16(`model\n${kind}\n${label}`), kind: "model", page: "model", claim: `${item.title ?? label}${description ? ": " + description : ""}`, evidence });
     }
     const { owner, files } = yield* facts;
     const ownsCode = (id: string, f: string) => !!owner[f] && within(id, `system.${owner[f]}`);
     if (calls) for (const r of relations) {
-      const owned = new Set(Object.keys(owner).filter((f) => !files[f].test && within(`system.${owner[f]}`, r.target)));
+      const owned = new Set(Object.keys(owner).filter((f) => files[f]?.test === false && within(`system.${owner[f]}`, r.target)));
       const cited = [...code].filter(([id]) => within(id, r.target)).flatMap(([id, rs]) => rs.filter((t) => ownsCode(id, t.path)));
       const hits = Object.values(calls.scopes).filter((s) => owned.has(s.file) || cited.some((t) => s.file === t.path && s.start >= t.start && s.end <= t.end)).map((s) => s.id);
       const names = callsElsewhere(calls, uses, r.ranges, new Set(hits));
@@ -219,7 +219,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       if (!loaded) return null;
       const before = claims.length;
       const reflexion = yield* writeReflexion(atlas, loaded.model, yield* facts);
-      const stats = yield* checkModel(loaded.model, loaded.at, loaded.parsedViews, new Set(reflexion.unchecked.filter((u) => u.why.includes("runtime")).map((u) => u.id)));
+      const stats = yield* checkModel(loaded.model, loaded.at, loaded.parsedViews, new Set(reflexion.unchecked.map((u) => u.id)));
       files.push({ at: "model", claims: claims.length - before }, ...stats.views);
       for (const p of reflexion.problems) problem("model", p);
       return { ...stats, reflexion };

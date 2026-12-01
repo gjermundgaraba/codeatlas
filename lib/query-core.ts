@@ -85,7 +85,7 @@ export function resolveThing(ix: Index, raw: unknown): Resolved {
       const ids = unitMembers(ix, v);
       return ids.length ? { ids, label: ix.nodes.get(v)?.label ?? v, group: "unit", key: v } : { ids: [] };
     }
-    const fs = Object.keys(ix.files).filter((f) => (kind === "file" ? f === v : kind === "module" ? ix.files[f].module === v : ix.owner[f] === v));
+    const fs = Object.keys(ix.files).filter((f) => (kind === "file" ? f === v : kind === "module" ? ix.files[f].module === v : ix.owner[f] === v || !!ix.owner[f]?.startsWith(v + ".")));
     if (!fs.length) return { ids: [] };
     const set = new Set(fs);
     return { ids: inFiles(set), label: v, group: kind, key: v, filesIn: set, ...(kind === "file" ? { file: v } : {}), ...(kind === "module" ? { module: v } : {}) };
@@ -111,6 +111,7 @@ export function resolveThing(ix: Index, raw: unknown): Resolved {
   const entries = ix.entries.filter((e) => entryNamed(e, q)).map(entryId);
   if (entries.length > 1) return { ambiguous: entries };
   if (entries.length) return { ids: entries, label: ix.nodes.get(entries[0])!.label };
+  if (q.startsWith("system.")) return resolveThing(ix, `component:${q.slice("system.".length)}`);
   const comps = [...new Set(Object.values(ix.owner))].filter((c) => c === q || c.endsWith("." + q));
   if (comps.length > 1) return { ambiguous: comps.map((c) => `component:${c}`) };
   if (comps.length) return resolveThing(ix, `component:${comps[0]}`);

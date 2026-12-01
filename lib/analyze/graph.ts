@@ -23,6 +23,10 @@ const DEFAULT_EXCLUDE = [
   /(^|\/)(node_modules|vendor|third_party|dist|build|out|target|\.next|coverage|__pycache__)\//,
   /\.min\.(js|css)$/, /(^|\/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock|Cargo\.lock|go\.sum|poetry\.lock|uv\.lock)$/,
 ];
+export const isInScope = (config: Atlas["config"]) => {
+  const exclude = [...DEFAULT_EXCLUDE, ...(config.scope?.exclude ?? []).map((r) => new RegExp(r))];
+  return (f: string) => !exclude.some((r) => r.test(f));
+};
 const TEST_DIR = /(^|\/)(tests?|__tests__|spec|specs|testdata|fixtures?|e2e)\//;
 const TEST_NAME = /\.(test|spec|stories|story)(?=\.[a-z]+$)|_test(?=\.(go|py)$)/;
 const TEST_SUPPORT = /(^|\/)(conftest\.py|testing\.[a-z]+|tests?[-_][^/]*\.[a-z]+)$/;
@@ -51,9 +55,8 @@ export const changeSubjects = (files: Files) => {
 
 export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
   const { target, git, config } = atlas;
-  const exclude = [...DEFAULT_EXCLUDE, ...(config.scope?.exclude ?? []).map((r) => new RegExp(r))];
   const all = yield* trackedFiles(git);
-  const inScope = all.filter((f) => !exclude.some((r) => r.test(f)));
+  const inScope = all.filter(isInScope(config));
   const head = (yield* git("rev-parse", "HEAD")).trim();
   const sources = new Map<string, string>();
   const source = (f: string) => sources.has(f) ? Effect.succeed(sources.get(f)!) : Effect.tap(readText(path.join(target, f)), (t) => Effect.sync(() => sources.set(f, t)));
