@@ -69,7 +69,7 @@ export const WalkthroughNode = Schema.Struct({
   label: Schema.String,
   sub: orEmpty,
   path: Schema.String,
-  lines: Schema.Array(Schema.Tuple([Schema.Number, Schema.optionalKey(Schema.Number)])),
+  lines: Schema.Array(Schema.Tuple([Schema.Int, Schema.optionalKey(Schema.Int)])),
   expect: Schema.Array(Schema.String),
   text: Schema.String,
   boundary: Schema.optionalKey(Schema.Struct({ kind: Schema.String, note: Schema.String })),
