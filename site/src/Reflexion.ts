@@ -76,7 +76,7 @@ export const ReflexionView = Html.component({
       const at = (d: number) => `${q.x + d * Math.cos(spoke)},${q.y + d * Math.sin(spoke)}`;
       const on = model.focus !== null && (a.from === model.focus || a.to === model.focus);
       return h.path
-        .class(`rx-arrow ${a.cls}${a.weak ? " weak" : ""}${on ? " on" : ""}`)
+        .class(`rx-arrow ${a.cls}${a.weak ? " weak" : ""}${a.total ? "" : " empty"}${on ? " on" : ""}`)
         .attrs({ d: `M${sx},${sy} C${qx},${qy} ${at(40)} ${at(9)}`, "stroke-width": (1 + 3 * Math.sqrt(a.total / max)).toFixed(2), "marker-end": `url(#rx-head-${level}-${a.cls})` })
         .on("click", ViewMessage.ClickedArrow({ row: a.row }));
     });

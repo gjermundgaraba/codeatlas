@@ -48,7 +48,7 @@ Each feature file starts with an H1 and one paragraph on what the author gets, t
 ## Features
 
 - [Set up an atlas](./setup.md): `init`, `analyze`, `status`, `model` and `brief`.
-- [The content gate](./check.md): `check`, its problems, audits and warnings.
+- [The content gate](./check.md): `check`, its problems and audits.
 - [The built site](./site.md): `build`, Home, content pages with citation popovers and diagrams, the architecture model, Structure and history, and All claims.
 - [Structural questions](./query.md): `query`, the Explore and Dependency matrix pages, and `query:` embeds.
 - [Architecture rules](./rules.md): `rules` and the Invariants page.

@@ -224,7 +224,7 @@ export const WalkthroughSpec = Schema.Struct({
 export type WalkthroughSpec = typeof WalkthroughSpec.Type;
 
 export const REFLEXION_CLASSES = ["drift", "absence", "undocumented", "divergence", "convergence"] as const;
-export const REFLEXION_CLASS_LABELS: Record<(typeof REFLEXION_CLASSES)[number], string> = { drift: "drift", divergence: "unjudged divergences", absence: "absences", undocumented: "undocumented", convergence: "convergences" };
+export const REFLEXION_CLASS_LABELS: Record<(typeof REFLEXION_CLASSES)[number], string> = { drift: "drift", divergence: "unjudged divergences", absence: "unjudged absences", undocumented: "undocumented", convergence: "convergences" };
 export const REFLEXION_LEVELS = ["container", "component", "unit"] as const;
 export type ReflexionLevelId = (typeof REFLEXION_LEVELS)[number];
 export const ReflexionLevel = Schema.Struct({
