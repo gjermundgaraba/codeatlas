@@ -479,9 +479,9 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     bounds.push(...n.stops.filter(isBound).filter((s) => !hops(s).some(stepUnder) && (hops(s).length > 0 || s.kind !== "dynamic")));
     return bounds.length ? { kind: bounds.at(-1)!.kind, note: [...new Set(bounds.map((s) => s.note))].join("; then ") } : undefined;
   };
-  const handedTo = new Set<string>();
-  segments.forEach((seg) => walkNodes(seg, (n) => { for (const st of n.stops) if (st.site.via === "define") handedTo.add(st.site.system); }));
-  const later = target ? [] : [...handedTo].map((system) => ({ system, names: [...new Set(defineSites.filter((d) => d.system === system && !d.handlers.some((h) => traced.has(h))).map((d) => d.name ?? nameOf(d.scope)))] })).filter((x) => x.names.length);
+  const definedFor = new Set<string>();
+  segments.forEach((seg) => walkNodes(seg, (n) => { for (const st of n.stops) if (st.site.via === "define") definedFor.add(st.site.system); }));
+  const later = target ? [] : [...definedFor].map((system) => ({ system, names: [...new Set(defineSites.filter((d) => d.system === system && !d.handlers.some((h) => traced.has(h))).map((d) => d.name ?? nameOf(d.scope)))] })).filter((x) => x.names.length);
   const omitted = cands.filter((n) => !chosen.has(n) && !!n.parent && chosen.has(n.parent) && n.stops.some((s) => isBound(s) || s.kind === "store")).slice(0, 15)
     .map((n) => ({ scope: n.scope, at: `${n.file}:${n.start}`, why: `not in the skeleton (--max ${maxSteps}): ${n.stops.filter((s) => s.kind !== "target").map((s) => s.kind).filter((k, i, a) => a.indexOf(k) === i).join(", ")}` }));
 
@@ -516,15 +516,19 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
       if (x && !expect.some((e) => e.includes(x) || x.includes(e))) expect.push(x);
       if (expect.length >= 3) break;
     }
-    if (!expect.length) { const t = (L[lines[0][0] - 1] ?? "").trim().slice(0, 40); if (t) expect.push(t); }
-    const crossedInto = (v: Via) => v.kind === "then"
+    if (!expect.length) {
+      const shown = lines.flatMap(([a, b]) => L.slice(a - 1, b)).map((l) => l.trim().slice(0, 60)).filter((l) => l.length > 3);
+      const t = shown.find((l) => L.join("\n").split(l).length === 2) ?? shown[0];
+      if (t) expect.push(t);
+    }
+    const rootBound = (v: Via) => v.kind === "then"
       ? { kind: "handoff", note: `nothing traced reaches ${v.named} from the step before; it was named with --then, so explain what hands control over here (another process, a scheduler, a person, an outside system)` }
       : v.kind === "library"
       ? { kind: "callback", note: `nothing in the code calls this from the step before: ${v.site.system} runs it later, as a definition handed to it at ${v.site.file}:${v.site.line}${v.others.length ? `, one of ${v.others.length + 1} (also ${also(v.others)})` : ""}` }
       : v.kind === "queue"
       ? { kind: "queue", note: `picks up rows of table \`${v.table}\` written at ${v.site.file}:${v.site.line}, reading them at ${v.readAt}; nothing in the code calls this from the step before${v.others.length ? `, and other readers exist (${v.others.slice(0, 3).join(", ")})` : ""}` }
       : undefined;
-    const own = crossedInto(n.via), parts = own ? [own] : [r.lead && crossedInto(r.lead.via), boundsOf(r)].filter((b) => !!b);
+    const own = rootBound(n.via), parts = own ? [own] : [r.lead && rootBound(r.lead.via), boundsOf(r)].filter((b) => !!b);
     const bound = parts.length ? { kind: parts[0].kind, note: parts.map((b) => b.note).join("; then ") } : undefined;
     const caller = fromOf(r.lead ?? n);
     const from = r.parentStep?.into === n ? r.parentStep.json!.to : caller && lane(caller);
