@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import { loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
 import { AtlasError } from "./util.ts";
 import type { CallEntry, Calls, Cond, Files, Scope, Site, SiteVia, Units } from "./facts.ts";
-import { FUNCTION_PARAMETER_MEMBER, boundTargets, closeTo, entryNamed, callTargets, contradicts, findScopes, paramTargets, scopeChain, type Bind } from "./facts.ts";
+import { FUNCTION_PARAMETER_MEMBER, boundTargets, entryNamed, callTargets, contradicts, findScopes, nearNameHint, paramTargets, scopeChain, type Bind } from "./facts.ts";
 import type { WalkthroughNode, WalkthroughStep } from "./content.ts";
 
 interface Reader { e: CallEntry; at: string; hops: number }
@@ -73,7 +73,7 @@ export const flow = (atlas: Atlas, entryArg: string, opts: FlowOpts = {}) => Eff
     start: yield* resolveStart(calls, entryArg),
     then: yield* Effect.forEach(names(opts.then), (named) => Effect.map(resolveStart(calls, named), (s) => ({ ...s, named }))),
     target: opts.to ? yield* resolveTarget(calls, units, opts.to) : null,
-    via: yield* Effect.forEach(names(opts.via), (v) => { const xs = findScopes(calls, v); return xs.length ? Effect.succeed({ v, xs }) : Effect.fail(new AtlasError({ message: `--via "${v}" matches no declaration${closeTo(v, declared(calls))}` })); }),
+    via: yield* Effect.forEach(names(opts.via), (v) => { const xs = findScopes(calls, v); return xs.length ? Effect.succeed({ v, xs }) : Effect.fail(new AtlasError({ message: `--via "${v}" matches no declaration${nearNameHint(v, declared(calls))}` })); }),
   };
   const traced = trace(calls, units, yield* readJSON(atlas.facts("files.json")), owner, head, entryArg, opts, route);
   if (traced.error !== undefined) return yield* new AtlasError({ message: traced.error });
@@ -607,7 +607,7 @@ const resolveStart = (calls: Calls, q: string) => Effect.gen(function* () {
   const sc = findScopes(calls, q);
   if (sc.length === 1) return { scope: sc[0] };
   if (sc.length > 1) return yield* new AtlasError({ message: `"${q}" is ambiguous; use one of:\n  ${sc.slice(0, 20).join("\n  ")}` });
-  return yield* new AtlasError({ message: `no entry point or declaration matches "${q}"${closeTo(q, [...es.map((e) => e.label), ...declared(calls)])}; see \`atlas query entries\`` });
+  return yield* new AtlasError({ message: `no entry point or declaration matches "${q}"${nearNameHint(q, [...es.map((e) => e.label), ...declared(calls)])}; see \`atlas query entries\`` });
 });
 type Target = Effect.Success<ReturnType<typeof resolveTarget>>;
 const resolveTarget = (calls: Calls, units: Units, q: string) => Effect.gen(function* () {
@@ -621,7 +621,7 @@ const resolveTarget = (calls: Calls, units: Units, q: string) => Effect.gen(func
   const sitePred = (s: Site) => call(s) || (!!ext && (service(s) === `external:${ext.name}` || systemOf(s) === ext.name)) || (s.via === "sql" && (s.writes.includes(table) || s.reads.includes(table))) || (s.via === "external" && (s.system === q || !!s.routes?.includes(q))) || (!!svc && service(s) === svc.id);
   if (!scopesHit.size && !calls.sites.some(sitePred)) {
     const outside = calls.sites.flatMap((s) => s.via === "sql" ? [...s.writes, ...s.reads] : s.via === "external" ? [s.system, ...s.routes ?? []] : []);
-    return yield* new AtlasError({ message: `--to "${q}" matches no declaration, service, external system, outside route or table${closeTo(q, [...declared(calls), ...calls.entries.map((e) => e.label), ...units.services.map((s) => s.name), ...units.externals.map((x) => x.name), ...outside])}` });
+    return yield* new AtlasError({ message: `--to "${q}" matches no declaration, service, external system, outside route or table${nearNameHint(q, [...declared(calls), ...calls.entries.map((e) => e.label), ...units.services.map((s) => s.name), ...units.externals.map((x) => x.name), ...outside])}` });
   }
   return { scopes: scopesHit, sites: sitePred };
 });

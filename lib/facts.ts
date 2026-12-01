@@ -103,8 +103,7 @@ const nearNames = (q: string, names: Iterable<string>) => {
   return [...new Set(names)].filter((n) => { const x = n.toLowerCase(); return x !== low && (x.includes(low) || (x.length > 3 && low.includes(x)) || editDistance(x, low) <= 2); })
     .sort((a, b) => Math.abs(a.length - q.length) - Math.abs(b.length - q.length) || a.localeCompare(b)).slice(0, 5);
 };
-/** Names up to five of `names` close to `q`, for an error that `q` matched nothing: containing it or contained in it, ignoring case, or within two edits. */
-export const closeTo = (q: string, names: Iterable<string>) => { const xs = nearNames(q, names); return xs.length ? `; close names: ${xs.join(", ")}` : ""; };
+export const nearNameHint = (q: string, names: Iterable<string>) => { const xs = nearNames(q, names); return xs.length ? `; close names: ${xs.join(", ")}` : ""; };
 export interface Calls { scopes: Record<string, Scope>; sites: Site[]; impls: Record<string, Record<string, string[]>>; ifaceImpls: Record<string, Record<string, string[]>>; entries: CallEntry[]; binds: Record<string, Bind[]> }
 
 interface ModuleRecord { package: string; files: number; testFiles: number; loc: number; langs: Record<string, number>; inbound: number; outbound: number }
