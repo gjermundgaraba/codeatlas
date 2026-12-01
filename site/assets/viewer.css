@@ -4,4 +4,8 @@
 @media (width >= 48rem) {
 	.likec4-navigation-panel__root.show_md { display: flex; }
 	.likec4-navigation-panel__root .mantine-visible-from-md { display: block !important; }
+	/* Both toolbars are absolutely positioned; the left one stops 12px short of the 230px Share/Export toolbar and truncates the view title, whose button keeps it as a tooltip. */
+	.likec4-navigation-panel__root--panelPosition_left { max-width: calc(100% - 266px); }
+	.likec4-navigation-panel__root--panelPosition_left :has(.likec4-navigation-panel__breadcrumb) { min-width: 0; max-width: 100%; }
+	.likec4-navigation-panel__breadcrumb { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
