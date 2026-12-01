@@ -179,18 +179,19 @@ export function analyzeTs({ target, files, jsFiles, tracked, packageDirs }: { ta
     const d = s?.declarations?.[0];
     return !d ? null : ts.isImportSpecifier(d) ? (d.propertyName ?? d.name).text : ts.isImportClause(d) ? "default" : ts.isNamespaceImport(d) ? "*" : null;
   };
+  const isMemberOfValue = (n: ts.Identifier) => ts.isPropertyAccessExpression(n.parent) && n.parent.name === n && !((aliased(sym(n.parent.expression))?.flags ?? 0) & ts.SymbolFlags.Module);
+  const memberNamedBy = (n: ts.Identifier) => ts.isPropertyAccessExpression(n.parent) && n.parent.expression === n ? n.parent.name.text : ts.isQualifiedName(n.parent) && n.parent.left === n ? n.parent.right.text : null;
   const refs = new Map<string, Ref>(), packageRefs = new Map<string, PackageRef>();
   for (const [f, sf] of sources) {
     const topLevelId = `${f}#(top-level)`;
     for (const stmt of sf.statements) {
       if (ts.isImportDeclaration(stmt) || ts.isImportEqualsDeclaration(stmt) || (ts.isExportDeclaration(stmt) && stmt.moduleSpecifier)) continue;
-      const isMemberOfValue = (n: ts.Identifier) => ts.isPropertyAccessExpression(n.parent) && n.parent.name === n && !((aliased(sym(n.parent.expression))?.flags ?? 0) & ts.SymbolFlags.Module);
       const visit = (n: ts.Node, owner: string | null) => {
         if (declOfNode.has(n)) owner = declOfNode.get(n)!;
         if (ts.isIdentifier(n) && !isMemberOfValue(n) && !(n.parent && "name" in n.parent && (n.parent as ts.NamedDeclaration).name === n && declOfNode.has(n.parent))) {
           const s = checker.getSymbolAtLocation(n), to = symbolTarget(s);
           const from = owner ?? topLevelId;
-          const pkg = to ? null : importOf(s), name = pkg?.external && importedName(s);
+          const pkg = to ? null : importOf(s), name = pkg?.external && ((pkg.name === "*" && memberNamedBy(n)) || pkg.name);
           const use = <R extends { count: number; lines: number[] }>(store: Map<string, R>, k: string, make: () => R) => {
             const r = store.get(k) ?? make();
             const line = lineOf(sf, n.getStart(sf));
