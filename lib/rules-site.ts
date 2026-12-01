@@ -1,5 +1,5 @@
 import { esc, pluralWord, type CitedMap } from "./util.ts";
-import { code, type CiteChip } from "./html.ts";
+import { code, withCode, type CiteChip } from "./html.ts";
 import type { EvidenceRow } from "./facts.ts";
 import { ruleCounts, type RuleResult, type RulesResult, type Violation } from "./rules.ts";
 
@@ -34,19 +34,18 @@ export function invariantsPage(result: RulesResult, { render, cite }: { render: 
   const { html, ev } = render(out.join("\n"));
   const chip = (e: EvidenceRow) => cite(ev, { path: e.file, start: e.line, end: e.line }, "");
   const evList = (v: Violation) => v.evidence.map((e) => `${chip(e)} <span class="ui-muted">${esc(e.what)}</span>`).join("<br>");
-  const inline = (t: string) => t.split(/`([^`]+)`/).map((part, i) => (i % 2 ? code(part) : esc(part))).join("");
   const item = (v: Violation) => `<li>${v.cycle ? v.cycle.map(code).join(" → ") : `${code(v.from)} → ${code(v.to)}`}${v.cycle ? ` <span class="ui-muted">(a group of ${v.members!.length} joined by ${v.count} edges: ${esc(v.members!.join(", "))})</span>` : v.count > 1 ? ` <span class="ui-muted">(${v.count} edges)</span>` : ""}<div>${evList(v)}</div></li>`;
   const items = (xs: Violation[]) => `<ul>${xs.slice(0, 60).map(item).join("")}${xs.length > 60 ? `<li>… ${xs.length - 60} more in build/rules.json</li>` : ""}</ul>`;
   const panel = (r: RuleResult) => {
     return `<div class="rule-panel"><pre style="white-space:pre-wrap"><code>${esc(r.block.trim())}</code></pre>
 <p class="ui-caption">${r.status === "invalid" ? "Not evaluated." : `${r.checked} ${r.type === "acyclic" ? "edges inside the scope" : "edges examined"} (${esc(r.edgesLabel ?? "")})${r.skippedTests ? `, ${r.skippedTests} from test files skipped` : ""}; ${r.violations.length} violations, ${r.exceptions.length} known exceptions.`}</p>
-${r.errors.length ? `<ul>${r.errors.map((e) => `<li class="marker">${esc(e)}</li>`).join("")}</ul>` : ""}${r.violations.length ? `<h4>Violations (${r.violations.length})</h4>${items(r.violations)}` : ""}${r.exceptions.length ? `<h4>Known exceptions (${r.exceptions.length})</h4>${r.exceptions.map((x) => `<p>${code(x.from)} → ${code(x.to)}, <em>allowed because:</em> ${inline(x.reason)}</p>${items(x.excused)}`).join("")}` : ""}${r.staleExceptions.length ? `<p class="marker">Stale exceptions: ${r.staleExceptions.map((x) => esc(`${x.from} -> ${x.to}`)).join(", ")}</p>` : ""}</div>`;
+${r.errors.length ? `<ul>${r.errors.map((e) => `<li class="marker">${esc(e)}</li>`).join("")}</ul>` : ""}${r.violations.length ? `<h4>Violations (${r.violations.length})</h4>${items(r.violations)}` : ""}${r.exceptions.length ? `<h4>Known exceptions (${r.exceptions.length})</h4>${r.exceptions.map((x) => `<p>${code(x.from)} → ${code(x.to)}, <em>allowed because:</em> ${withCode(x.reason)}</p>${items(x.excused)}`).join("")}` : ""}${r.staleExceptions.length ? `<p class="marker">Stale exceptions: ${r.staleExceptions.map((x) => esc(`${x.from} -> ${x.to}`)).join(", ")}</p>` : ""}</div>`;
   };
   const s = result.summary;
   const tile = ([n, label]: [number, string]) => `<div class="stat"><div class="v">${n}</div><div class="l">${esc(label)}</div></div>`;
   const summary = `<div class="stats">${[[s.rules, pluralWord(s.rules, "rule")] as [number, string], ...ruleCounts(s)].map(tile).join("")}</div>
 <p class="ui-caption">Checked by <code>atlas check</code> at <code>${esc(result.head.slice(0, 8))}</code> against ${result.facts.edges} dependency facts: file imports, ${result.facts.declarations ? "declaration references" : "no declaration graph"}${result.facts.units ? ", Effect units" : ""}. A violation fails the check unless the rule lists it as a known exception.</p>
-<table><thead><tr><th>Rule</th><th>Statement</th><th>Status</th></tr></thead><tbody>${result.rules.map((r) => `<tr><td style="white-space:nowrap"><a href="#rule-${esc(r.id)}"><code>${esc(r.id)}</code></a></td><td>${inline(r.statement)}</td><td>${badge(r)}</td></tr>`).join("")}</tbody></table>`;
+<table><thead><tr><th>Rule</th><th>Statement</th><th>Status</th></tr></thead><tbody>${result.rules.map((r) => `<tr><td style="white-space:nowrap"><a href="#rule-${esc(r.id)}"><code>${esc(r.id)}</code></a></td><td>${withCode(r.statement)}</td><td>${badge(r)}</td></tr>`).join("")}</tbody></table>`;
   const body = html.replace("<!--rules-summary-->", summary).replace(/<!--rule:([^>]+)-->/g, (_, id: string) => (byId.has(id) ? panel(byId.get(id)!) : ""));
   return { body: `<article class="prose">${body}</article>`, ev };
 }

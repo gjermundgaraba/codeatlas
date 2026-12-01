@@ -11,7 +11,7 @@ export const citeSpan = ({ line = 1, end, decl }: Evidence, loc: number): [numbe
 
 const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
-export const CodeView = <M>(h: Html.H<M>, text: string) => h.code.children(...nameParts(text).flatMap((part, i): View.Input<M>[] => (i ? [h.wbr, part] : [part])));
+export const CodeView = <M>(h: Html.H<M>, text: string) => h.code.children(...nameParts(text).flatMap((part, i): View.Input<M>[] => (i ? [h.wbr, h.span.children(part)] : [h.span.children(part)])));
 
 export const AnswerView = <M>(h: Html.H<M>, ix: Index, a: Answer, { cite, href }: { cite: Cite; href: (thing: string) => string }) => {
   const chip = (ev: Evidence, label?: string) => h.a.class("cite").attrs({ tabindex: "0", ...cite(ev) }).children(label ?? chipLabel(ev.file, ev.line ?? 1));

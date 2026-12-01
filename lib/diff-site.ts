@@ -7,7 +7,7 @@ import { loadLines, readText, type Atlas } from "./io.ts";
 import { loadChangeNarration, type ChangeNarration } from "./content.ts";
 import { lineTotals } from "./diff.ts";
 import { siteScript } from "./site-script.ts";
-import { bars, chip, code, commitChip, figure, island } from "./html.ts";
+import { bars, chip, code, commitChip, figure, island, withCode } from "./html.ts";
 
 type Rev = "base" | "head";
 
@@ -38,7 +38,7 @@ const renderChange = (atlas: Atlas, r: Change, story: ChangeNarration | undefine
   };
   const cite = (rev: Rev, p: string, a: number, b = a) => { const k = evKey(rev, p, a, b); return chip(k, ev[k].gh, p, a, b); };
   const names = [...r.components.map((c) => c.id), ...r.neighbors];
-  const prose = (t: string | undefined) => (t ?? "").split(/`([^`]+)`/).map((part, i) => (i % 2 ? code(part) : esc(part))).join("")
+  const prose = (t: string | undefined) => withCode(t ?? "")
     .replace(CITE_RE, (_, p: string, a: string, b: string | undefined, c: string | undefined) => (c ? commitChip(links.head.commit(c), c) : cite("head", p.trim(), +a, +(b ?? a))));
   const short = (c: string) => { const last = c.split(".").slice(-1)[0]; return names.filter((x) => x.split(".").slice(-1)[0] === last).length > 1 ? c : last; };
   const { plus, minus } = lineTotals(r);
