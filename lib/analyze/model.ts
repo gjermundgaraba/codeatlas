@@ -9,10 +9,10 @@ import { generatedSpec, ident, unitsModel } from "./units-model.ts";
 interface Comp { id: string; container: string; members: string[]; loc: number; rule: ComponentRule | undefined; module: string | null }
 const PAGE_WIDTH_VIEW = { nodes: 5, edgesPerNode: 1.5 };
 
-export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
+export const generateModel = (atlas: Atlas, inScope: readonly string[]) => Effect.gen(function* () {
   const files = yield* readFact(atlas, "files");
   const edges = yield* readFact(atlas, "edges");
-  const { containers, owner, unmatched, ruleOf } = yield* writeOwners(atlas, files);
+  const { containers, owner, unmatched, ruleOf } = yield* writeOwners(atlas, files, inScope);
   const cfg = { ...atlas.config.model, containers };
 
   const dir = atlas.content("model");
@@ -26,9 +26,9 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   const handC4 = yield* Effect.forEach(handFiles, readText);
 
   const comp: Record<string, Comp> = {};
-  for (const [f, key] of Object.entries(owner)) {
-    const r = files[f];
-    if (r.test) continue;
+  for (const [f, r] of Object.entries(files)) {
+    const key = owner[f];
+    if (!key || r.test) continue;
     const rule = ruleOf[f];
     const [container, id] = key.split(".");
     const c = (comp[key] ??= { id, container, members: [], loc: 0, rule, module: rule ? null : r.module });
@@ -56,7 +56,7 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
     ...((spec) => (spec.length ? ["specification {", ...spec, "}", ""] : []))(generatedSpec(handC4)),
     "model {",
   ];
-  L.push("  extend system {", ...cfg.containers.map((c) => containerBlock(c, holds(Object.keys(owner).filter((f) => owner[f].split(".")[0] === c.id)))), "  }");
+  L.push("  extend system {", ...cfg.containers.map((c) => containerBlock(c, holds(Object.keys(files).filter((f) => owner[f]?.split(".")[0] === c.id)))), "  }");
   const byContainer: Record<string, Comp[]> = {};
   for (const c of Object.values(comp)) (byContainer[c.container] ??= []).push(c);
   for (const [cid, list] of Object.entries(byContainer)) {
@@ -106,7 +106,7 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
   return { components: Object.keys(comp).length, relations, unmatched, units: units && ("stats" in units ? units.stats : { note: units.note }) };
 });
 
-export const writeOwners = (atlas: Atlas, files: Files) => Effect.gen(function* () {
+export const writeOwners = (atlas: Atlas, files: Files, inScope: readonly string[]) => Effect.gen(function* () {
   const cfg = atlas.config.model ?? {};
   const containers = cfg.containers ?? [...new Set(Object.values(files).map((r) => r.package))].sort().map((p) => ({
     id: containerId(p),
@@ -116,9 +116,11 @@ export const writeOwners = (atlas: Atlas, files: Files) => Effect.gen(function* 
   const containerOf = (mod: string) => containers.find((c) => c.paths.some((p) => mod === p.replace(/\/$/, "") || mod.startsWith(p)));
   const rules = (cfg.components ?? []).map((r) => ({ ...r, res: r.paths.map((p) => new RegExp(p)) }));
   const owner: Record<string, string> = {}, unmatched: string[] = [], ruleOf: Record<string, ComponentRule> = {};
-  for (const [f, r] of Object.entries(files)) {
+  for (const f of inScope) {
     const rule = rules.find((x) => x.res.some((re) => re.test(f)));
     if (rule) { ruleOf[f] = rule; owner[f] = `${rule.container}.${rule.id}`; continue; }
+    const r = files[f];
+    if (!r) continue;
     const c = containerOf(r.module);
     if (!c) { if (!r.test) unmatched.push(f); continue; }
     owner[f] = componentKey(c.id, r.module);

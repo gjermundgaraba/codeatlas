@@ -1249,6 +1249,7 @@ test("rule sides: package globs select imports, not Effect services, a rule must
   const testSupport = f.atlas("rules", "--try", "forbid: path:packages/** -> path:packages/store/src/testing.ts, path:packages/store/src/test-orders.ts");
   assert.match(testSupport.out, /try: HOLDS  \(\d+ edges examined, \d+ from test files skipped/, testSupport.out);
   assert.equal(f.atlas("query", "why", "api.src", "store.src").out, f.atlas("query", "why", "component:api.src", "component:store.src").out);
+  assert.equal(f.atlas("query", "why", "system.api.src", "system.store.src").out, f.atlas("query", "why", "component:api.src", "component:store.src").out, "a model element id names its component");
   assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/src/status.ts -> package:effect").out, /violation: packages\/api\/src\/status\.ts -> package:effect  \(2 edges\)$/m, "a package-level rule names the package");
   const named = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:effect/Schema#Str*");
   assert.match(named.out, /violation: packages\/api\/src\/ids\.ts -> package:effect\/Schema#Struct$/m, named.out);

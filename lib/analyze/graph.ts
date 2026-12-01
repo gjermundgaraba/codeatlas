@@ -215,5 +215,5 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
   yield* writeText(atlas.facts("module-order.txt"), order.join("\n") + "\n");
   yield* writeText(atlas.facts("repo-map.md"), map);
   yield* writeText(atlas.facts("head.txt"), head + "\n");
-  return { files, edges: edgeList, modules: Object.keys(modules).length, adapters };
+  return { files, inScope, edges: edgeList, modules: Object.keys(modules).length, adapters };
 });

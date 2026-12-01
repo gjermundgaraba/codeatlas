@@ -155,7 +155,7 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     const parentTags = ["fromParent", "toParent"].filter((t) => r.tags?.includes(t)).map((t) => ` #${t}`).join("");
     const d: Declared = { id, from: asCode(from), to: asCode(to), title: r.title ?? "", evidence: r.metadata?.evidence ?? "", declaredAs: `${r.source.model} -> ${r.target.model}${parentTags}` };
     const why: UncheckedWhy[] = d.from === d.to ? ["inside"] : [...(mapped(d.from) ? [] : ["outside" as const]), ...(checkable(d.to) ? [] : ["unbound" as const])];
-    if (!why.length && r.tags?.includes("runtime") && ![...deps.values()].some((p) => covers(d.from, p.from) && covers(d.to, p.to))) why.push("runtime");
+    if (r.tags?.includes("runtime") && ![...deps.values()].some((p) => covers(d.from, p.from) && covers(d.to, p.to))) why.push("runtime");
     if (why.length) unchecked.push({ ...d, from, to, why });
     else declared.push(d);
   }

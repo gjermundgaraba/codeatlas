@@ -68,7 +68,7 @@ const analyze = Command.make("analyze", {}, () => withAtlas((atlas) => Effect.ge
     if (Option.isNone(c)) console.log("clusters: skipped (uv not found)");
     else console.log(c.value.code === 0 ? `clusters: ${c.value.stdout.trim()}` : `clusters: FAILED ${c.value.stderr.slice(-400)}`);
     yield* writeSummary(atlas);
-    const m = yield* generateModel(atlas);
+    const m = yield* generateModel(atlas, g.inScope);
     console.log(`model: ${m.components} generated components, ${m.relations} relations -> content/model/components.generated.c4`);
     const u = m.units;
     if (u) console.log("note" in u ? `model: componentsFrom "units": ${u.note}` : `model: units: ${u.components} components from services, ${u.entries} entry elements, ${u.externals} external systems, ${u.relations} unit relations${u.unattributed ? ` (${u.unattributed} needs from shared code not drawn)` : ""}`);

@@ -37,10 +37,10 @@ const snapshot = (atlas: Atlas, rev: string, dir: string) => Effect.gen(function
   yield* exec("git", ["-C", repo, "checkout", "-q", "--detach", rev]);
   yield* makeDirectory(factsDir);
   const a: Atlas = { ...atlas, target: repo, git: gitIn(repo), facts: (...p: string[]) => path.join(factsDir, ...p), build: (...p: string[]) => path.join(dir, "build", ...p) };
-  const { files } = yield* analyzeGraph(a);
-  yield* writeOwners(a, files);
+  const { files, inScope } = yield* analyzeGraph(a);
+  const { owner: fileOwner } = yield* writeOwners(a, files, inScope);
   const facts = yield* loadFacts(a);
-  return { a, rev, ...facts, rules: ruleFacts(facts) };
+  return { a, rev, ...facts, fileOwner, rules: ruleFacts(facts) };
 });
 
 const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { base: string; head: string; id: string }) => Effect.gen(function* () {
@@ -97,7 +97,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const edgesAdded = [...eH].filter(([k]) => !eB.has(k)).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(e.edges) }));
   const edgesRemoved = [...eB].filter(([k]) => !eH.has(k)).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(e.edges) }));
   const compOfFile = new Map<ChangedFile, string>();
-  for (const f of files) { const c = H.files[f.path] ? H.owner[f.path] : B.owner[oldPath(f)]; if (c) compOfFile.set(f, c); }
+  for (const f of files) { const c = H.fileOwner[f.path] ?? B.fileOwner[oldPath(f)]; if (c) compOfFile.set(f, c); }
   const comps = new Map<string, CompChange>();
   for (const [f, c] of compOfFile) {
     const x = comps.get(c) ?? { id: c, files: 0, added: 0, removed: 0, change: "edited" };

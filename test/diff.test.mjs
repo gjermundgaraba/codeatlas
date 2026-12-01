@@ -8,7 +8,7 @@ let f, r, out;
 before(() => {
   f = makeFixture();
   const config = JSON.parse(f.read("atlas.json"));
-  f.write("atlas.json", JSON.stringify({ ...config, model: { containers: [{ id: "store", title: "Store", paths: ["packages/store/"] }, { id: "api", title: "API", paths: ["packages/api/"] }] } }));
+  f.write("atlas.json", JSON.stringify({ ...config, model: { containers: [{ id: "store", title: "Store", paths: ["packages/store/"] }, { id: "api", title: "API", paths: ["packages/api/"] }], components: [{ container: "api", id: "src", title: "API", paths: ["^packages/api/"] }] } }));
   assert.equal(f.atlas("analyze").code, 0);
   f.write("content/pages/orders.md", "# Orders\n\nsaveOrder pushes the order. ⟦packages/store/src/orders.ts#L3-L4⟧\n\nIt closes here. ⟦packages/store/src/orders.ts#L6⟧\n\nhealth says ok. ⟦packages/api/src/health.ts#L1-L3⟧\n");
   const c = f.atlas("check", "--no-model");
@@ -81,8 +81,9 @@ test("a narration's citations resolve at the change's head, and a chapter naming
 
 test("reviews a change whose component imports one the change leaves alone", () => {
   fs.writeFileSync(path.join(f.repo, "packages/api/src/server.ts"), 'import { saveOrder } from "../../store/src/orders.js";\n\nexport function handleRequest(body: string) {\n  return saveOrder(JSON.parse(body));\n}\n');
+  fs.writeFileSync(path.join(f.repo, "packages/api/package.json"), JSON.stringify({ name: "@shop/api", type: "module", dependencies: { "@shop/store": "^1" } }));
   f.git("commit", "-qam", "Inline the parsed order");
   const d = f.atlas("diff", "HEAD~1..HEAD", "--id", "api", "--json");
   assert.equal(d.code, 0, d.out);
-  assert.deepEqual(JSON.parse(d.out).review.map((g) => g.component), ["api.src"]);
+  assert.deepEqual(JSON.parse(d.out).review.map((g) => g.component), ["api.src"], "a file that is not code belongs to the component whose rule matches it");
 });
