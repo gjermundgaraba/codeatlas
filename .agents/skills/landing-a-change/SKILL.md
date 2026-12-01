@@ -5,6 +5,8 @@ description: "The order a change follows from finished code to a merged pull req
 
 # Landing a change
 
+Load the `review-findings` skill now, together with this one.
+
 ## The order
 
 1. Run the verify command AGENTS.md names, then check the change by hand with the project's verification skill, end to end where the skill can run it. Say in your report what you ran and what you could not run. When the project has no verification skill yet, write one with the `create-verification-skill` skill; when the skill no longer matches the app, fix it with `maintain-verification-skill`.

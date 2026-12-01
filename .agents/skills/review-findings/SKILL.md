@@ -5,7 +5,9 @@ description: "How a thread decides what to do with review findings it receives, 
 
 # Review findings
 
-A finding is a claim to check against the code, not a fact or a correct suggestion. Once checked, decide by your own judgement whether we should do it, unless AGENTS.md's "Questions for the owner" makes it the owner's call: ask about that one instead of taking it.
+A finding is a claim to check against the code, not a fact or a correct suggestion. Once checked, decide by your own judgement whether we should do it. A simplification backed by evidence is taken unless you reject it on its merits: a label such as "optional", "style" or "judgment call", from the reviewer or from you, is not a reason.
+
+When AGENTS.md's "Questions for the owner" makes a finding the owner's call, that rule holds for what this change already built too: merge the side that changes nothing beyond what the requester asked for, and ask about the other before you merge.
 
 Churn is not a reason to skip a finding, even when it takes a refactor, rework or a larger redesign.
 
