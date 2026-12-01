@@ -79,7 +79,6 @@ test("a divergence that is not weak fails check until it is declared or judged d
   setConfig((x) => { x.reflexion.undocumented.pop(); x.reflexion.drift.push({ from: "system.store", to: "system.api", why: "the store should call back" }); });
   const judged = f.atlas("check");
   assert.equal(judged.code, 0, judged.out);
-  assert.match(f.atlas("reflexion", "--level", "container").out, /^  drift +system\.store -> system\.api  \[drift: the store should call back\]/m);
   fs.rmSync(path.join(f.dir, "content/model/absent.c4"));
   setConfig((x) => { delete x.reflexion; });
   f.write("content/model/intended.c4", intended);

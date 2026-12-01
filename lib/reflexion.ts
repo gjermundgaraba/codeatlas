@@ -212,12 +212,11 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
   }
 
   const problems: string[] = [], unjudged: string[] = [];
-  const judgedIn = (kind: ReflexionClass) => verdicts.filter((v) => v.judges.includes(kind)).map((v) => `reflexion.${v.verdict}`).join(" or ");
   for (const row of REFLEXION_LEVELS.flatMap((l) => levels[l])) {
     if (row.class === "divergence" && !row.weak) {
       const ex = row.items[0];
-      unjudged.push(`reflexion divergence (${row.level}): ${row.from} -> ${row.to} is not declared; ${row.total} dependencies${row.typeOnly ? " (types only)" : ""}, e.g. ${ex.file}:${ex.line} ${ex.detail}; declare it in content/model with the guidance that states it, or judge it in atlas.json ${judgedIn("divergence")}`);
-    } else if (row.class === "absence") unjudged.push(`reflexion absence (${row.level}): declared ${row.from} -> ${row.to}${row.declared[0].title ? ` '${row.declared[0].title}'` : ""} has no dependency in the code; fix the relation in content/model, or judge it in atlas.json ${judgedIn("absence")}`);
+      unjudged.push(`reflexion divergence (${row.level}): ${row.from} -> ${row.to} is not declared; ${row.total} dependencies${row.typeOnly ? " (types only)" : ""}, e.g. ${ex.file}:${ex.line} ${ex.detail}; declare it in content/model with the guidance that states it, or judge it in atlas.json reflexion.drift or reflexion.undocumented`);
+    } else if (row.class === "absence") unjudged.push(`reflexion absence (${row.level}): declared ${row.from} -> ${row.to}${row.declared[0].title ? ` '${row.declared[0].title}'` : ""} has no dependency in the code; fix the relation in content/model, or judge it in atlas.json reflexion.drift`);
   }
   for (const { verdict, judges, list } of verdicts) for (const d of list) {
     if (covers(d.from, d.to) || covers(d.to, d.from)) problems.push(`atlas.json reflexion.${verdict}: ${d.from} -> ${d.to} joins an element to itself or its own parent or child; name the two elements the dependency joins`);
@@ -255,7 +254,7 @@ export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { leve
     if (rows.length) L.push(`\n${l} level:`);
     for (const row of rows) {
       const kinds = Object.entries(row.byKind).map(([k, n]) => `${EDGES[k as EdgeKind]} ×${n}`).join(", ");
-      const why = row.why ? `drift: ${row.why}` : row.declared.length ? `declared '${row.declared[0].title}'` : row.via.length ? `allowed by ${row.via[0].declaredAs}` : row.class === "undocumented" ? "no guidance states it" : "not declared";
+      const why = row.why ? `drift: ${row.why}${row.declared.length ? `; declared '${row.declared[0].title}'` : ""}` : row.declared.length ? `declared '${row.declared[0].title}'` : row.via.length ? `allowed by ${row.via[0].declaredAs}` : row.class === "undocumented" ? "no guidance states it" : "not declared";
       L.push(`  ${row.class.padEnd(11)} ${row.from} -> ${row.to}  [${why}]${row.total ? `  ${kinds}${row.weak ? "  WEAK" : ""}` : ""}`);
       for (const i of row.items.slice(0, evidence)) L.push(`      ${i.file}:${i.line}  ${i.detail}`);
       if (row.total > evidence && evidence) L.push(`      … ${row.total - evidence} more`);

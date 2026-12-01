@@ -246,7 +246,7 @@ function report(r: CheckResult) {
   console.log(problems.length ? `${problems.length} problems:` : "no problems");
   for (const p of problems.slice(0, 60)) console.log("  " + p.text);
   if (problems.length > 60) console.log(`  … ${problems.length - 60} more`);
-  if (pending.length) console.log(`${pending.length} pending: they name content not written yet, and check fails until it exists:`);
+  if (pending.length) console.log(`${pending.length} pending: check fails until the content they name is written or they are judged:`);
   for (const p of pending) console.log("  " + p.text);
 }
 
