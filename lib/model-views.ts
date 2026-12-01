@@ -68,7 +68,7 @@ export const modelGraph = (view: LayoutedView, styles: LikeC4Styles): Graph<neve
 const DIRECTION = { TB: "DOWN", BT: "UP", LR: "RIGHT", RL: "LEFT" } as const;
 const VIEWER_GROUP = { top: 40, pad: 32, inset: 13, char: 10, titleSlides: false };
 
-// likec4 1.61 draws a view from `.likec4/<id>.likec4.snap` in place of its Graphviz layout, as long as each box is at least Graphviz's size, and draws edge points as cubic Bézier segments (1 + 3k points).
+// likec4 1.61 draws a view from `.likec4/<id>.likec4.snap` in place of its Graphviz layout and expects edge points encoded as cubic Bézier segments (1 + 3k points).
 export const viewerLayout = (view: LayoutedView, styles: LikeC4Styles) => Effect.gen(function* () {
   const graph = { ...modelGraph(view, styles), direction: DIRECTION[view.autoLayout.direction] };
   const nodes = new Map<string, LayoutedView["nodes"][number]>(view.nodes.map((n) => [n.id, n]));
