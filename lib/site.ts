@@ -23,7 +23,7 @@ const MAX_LINES = 160;
 
 const loadChartFacts = (atlas: Atlas) => Effect.all({ hot: readFact(atlas, "hotspots"), coup: readFact(atlas, "coupling"), clusters: readOptionalFact(atlas, "clusters"), modules: readFact(atlas, "modules"), gs: readFact(atlas, "git-summary") });
 type ChartFacts = Effect.Success<ReturnType<typeof loadChartFacts>>;
-interface ModelView { id: string; title: string; description: string; frame: ViewFrame | undefined }
+interface ModelView { id: string; title: string; description: string; frame: ViewFrame }
 interface NavItem { group: string; href: string; title: string; order: number }
 
 type Checked = { model: boolean; audits: Audit[]; rules: RulesResult | null; reflexion: Reflexion | null };
@@ -99,14 +99,13 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, audits, r
   const allAudits = auditTally(audits);
 
   let modelViews: ModelView[] = [];
-  if (lm?.views) modelViews = Object.values(lm.views as Record<string, any>).map((v) => ({ id: v.id, title: v.title ?? v.id, description: v.description?.txt ?? v.description ?? "", frame: v.bounds && { bounds: v.bounds, nodes: v.nodes.map(({ x, y, width, height }: ViewFrame["bounds"]) => ({ x, y, width, height })) } }));
+  if (lm?.views) modelViews = Object.values(lm.views as Record<string, any>).map((v) => ({ id: v.id, title: v.title ?? v.id, description: v.description?.txt ?? v.description ?? "", frame: { bounds: v.bounds, nodes: v.nodes.map(({ id, x, y, width, height }: ViewFrame["nodes"][number]) => ({ id, x, y, width, height })), edges: v.edges.map(({ source, target }: ViewFrame["edges"][number]) => ({ source, target })) } }));
   const viewerHref = (id: string) => (viewerOk ? `model/index.html#/view/${encodeURIComponent(id)}/` : "#");
   const modelFigure = (id: string, caption: string, up: string) => {
     const v = modelViews.find((v) => v.id === id);
     const open = viewerOk ? ` <a href="${up}${viewerHref(id)}">Open in the viewer</a>` : "";
     if (!inlineOk) return `<div class="cards"><a class="card" href="${up}${viewerHref(id)}"><span class="t">${esc(caption || v?.title || id)}</span><span class="s">${esc(v?.description || "Open in the interactive model viewer")}</span></a></div>`;
-    const w = v?.frame?.bounds.width;
-    return `<figure class="model-view"${w ? ` style="--w:${Math.ceil(w)}px;--min-w:${Math.ceil(w * READABLE_VIEW_SCALE)}px"` : ""}>${v?.frame ? island(v.frame) : ""}<likec4-view view-id="${esc(id)}" browser="true"></likec4-view><figcaption class="ui-caption">${esc(caption || v?.title || id)}.${open}</figcaption></figure>`;
+    return `<figure class="model-view"${v ? ` style="--w:${Math.ceil(v.frame.bounds.width)}px;--min-w:${Math.ceil(v.frame.bounds.width * READABLE_VIEW_SCALE)}px">${island(v.frame)}` : ">"}<likec4-view view-id="${esc(id)}" browser="true"></likec4-view><figcaption class="ui-caption">${esc(caption || v?.title || id)}.${open}</figcaption></figure>`;
   };
 
   const nav: NavItem[] = [];
