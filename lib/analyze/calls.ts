@@ -1,6 +1,6 @@
 import type ts from "typescript";
 import type * as Types from "effect/Types";
-import { FUNCTION_PARAMETER_MEMBER, callTargets, paramTargets, type Bind, type CallEntry, type Calls, type Cond, type EarlyExit, type Guard, type Param, type Scope, type At, type PythonCalls, type Site, type SiteBody, type LineSpan } from "../facts.ts";
+import { FUNCTION_PARAMETER_MEMBER, callTargets, paramTargets, tableName, type Bind, type CallEntry, type Calls, type Cond, type EarlyExit, type Guard, type Param, type Scope, type At, type PythonCalls, type Site, type SiteBody, type LineSpan } from "../facts.ts";
 import type { TsContext } from "./ts.ts";
 
 export type ServiceRef = { kind: "service"; id: string } | { kind: "external"; name: string; module: string };
@@ -40,17 +40,16 @@ const isStoreName = (s: string) => STORE.test(s);
 const topLevelOf = (f: string) => `${f}#(top-level)`;
 const byMember = <T>(rec: Record<string, Record<string, T[]>>, key: string, member: string) => ((rec[key] ??= Object.create(null))[member] ??= []);
 
-const TABLE = String.raw`["\`]?(?:\w+["\`]?\.["\`]?)?(\w+)`;
+const TABLE = String.raw`((?:["\`]?\w+["\`]?\.)?["\`]?\w+)`;
 
 const sqlOf = (q: string) => {
   const kw = q.match(/\b(INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|SELECT|WITH|CREATE|REPLACE\s+INTO)\b/i);
   if (!kw) return null;
-  const writes = [...q.matchAll(new RegExp(String.raw`(?:\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|DELETE\s+FROM)|(?:^|[;(])\s*UPDATE(?:\s+OR\s+\w+)?)\s+${TABLE}`, "gi"))].map((m) => m[1]);
-  const reads = [...q.matchAll(new RegExp(String.raw`\b(?:FROM|JOIN)\s+${TABLE}`, "gi"))].map((m) => m[1]).filter((t) => !/^(SELECT|\?)$/i.test(t));
+  const writes = [...q.matchAll(new RegExp(String.raw`(?:\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|DELETE\s+FROM)|(?:^|[;(])\s*UPDATE(?:\s+OR\s+\w+)?)\s+${TABLE}`, "gi"))].map((m) => tableName(m[1]));
+  const reads = [...q.matchAll(new RegExp(String.raw`\b(?:FROM|JOIN)\s+${TABLE}`, "gi"))].map((m) => tableName(m[1])).filter((t) => t !== "select");
   if (!writes.length && !reads.length) return null;
-  const uniq = (a: string[]) => [...new Set(a.map((t) => t.toLowerCase()))];
-  const from = q.match(new RegExp(String.raw`\bSELECT\b[\s\S]*?\bFROM\s+${TABLE}`, "i"))?.[1]?.toLowerCase();
-  return { from, writes: uniq(writes), reads: uniq(reads.filter((t) => !writes.some((w) => w.toLowerCase() === t.toLowerCase()) || /\bSELECT\b/i.test(q))), keyword: kw[0], ordered: /\bORDER\s+BY\b/i.test(q) };
+  const from = q.match(new RegExp(String.raw`\bSELECT\b[\s\S]*?\bFROM\s+${TABLE}`, "i"))?.[1];
+  return { from: from && tableName(from), writes: [...new Set(writes)], reads: [...new Set(reads.filter((t) => !writes.includes(t) || /\bSELECT\b/i.test(q)))], keyword: kw[0], ordered: /\bORDER\s+BY\b/i.test(q) };
 };
 
 type EntryCalls = readonly { call: string; kind?: string | undefined }[];

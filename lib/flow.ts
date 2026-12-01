@@ -4,7 +4,7 @@ import { loadLines, readText, writeJSON, type Atlas } from "./io.ts";
 import { readFact, readOptionalFact } from "./load-facts.ts";
 import { AtlasError, sample } from "./util.ts";
 import type { CallEntry, Calls, Cond, Files, Scope, Site, SiteVia, Units } from "./facts.ts";
-import { FUNCTION_PARAMETER_MEMBER, boundTargets, entryNamed, callTargets, contradicts, findScopes, nearNameHint, paramTargets, scopeChain, type Bind } from "./facts.ts";
+import { FUNCTION_PARAMETER_MEMBER, boundTargets, entryNamed, callTargets, contradicts, findScopes, nearNameHint, paramTargets, scopeChain, tableName, type Bind } from "./facts.ts";
 import type { WalkthroughNode, WalkthroughStep } from "./content.ts";
 
 interface Reader { e: CallEntry; at: string; hops: number }
@@ -677,7 +677,7 @@ const resolveEnd = (calls: Calls, units: Units, q: string) => Effect.gen(functio
   const scopesHit = new Set([...findScopes(calls, q), ...calls.entries.filter((e) => entryNamed(e, q)).map((e) => e.unit)]);
   const svc = units.services.find((s) => s.name === q || s.id === q);
   if (svc) for (const ims of Object.values(calls.impls[svc.id] ?? {})) for (const i of ims) scopesHit.add(i);
-  const table = q.replace(/^table:/, "");
+  const table = tableName(q.replace(/^table:/, ""));
   const call = (s: Site) => s.via !== "call" && (s.text === q || s.text.endsWith("." + q));
   const service = (s: Site) => s.via === "service" ? s.service : undefined;
   const sitePred = (s: Site) => call(s) || (!!ext && (service(s) === `external:${ext.name}` || systemOf(s) === ext.name)) || (s.via === "sql" && (s.writes.includes(table) || s.reads.includes(table))) || (s.via === "external" && (s.system === q || !!s.routes?.includes(q))) || (!!svc && service(s) === svc.id);

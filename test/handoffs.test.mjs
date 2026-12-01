@@ -486,6 +486,8 @@ export const idleWorker = pollTable(ignoreJob, idleLane);
   assert.deepEqual(JSON.parse(r.out).steps.find((s) => s.flow.scope.endsWith("#handleJob")).branches?.map((b) => b.flow.scope.split("#")[1]), ["valid"], r.out);
   assert.deepEqual(JSON.parse(r.out).steps.find((s) => s.flow.scope.endsWith("#pollTable")).branches?.map((b) => b.flow.scope.split("#")[1]), ["counted"], r.out);
   assert.ok(!scopes.includes("accountWorker") && !scopes.includes("idleLane"), scopes.join("\n"));
+  const toTable = (q) => JSON.parse(f.atlas("flow", "submitJob", "--to", q, "--json").out).steps.map((s) => s.flow.scope.split("#")[1]);
+  assert.deepEqual(toTable('"app".Jobs'), ["submitJob", "insertJob"]);
   const via = f.atlas("flow", "submitJob", "--via", "notify", "--json");
   assert.deepEqual(JSON.parse(via.out).steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 8), [...scopes.slice(0, 6), "drainResults", "notify"], via.out);
   const shared = f.atlas("flow", "submitJob", "--via", "reply", "--json");
