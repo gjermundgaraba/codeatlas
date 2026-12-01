@@ -48,7 +48,7 @@ const renderChange = (atlas: Atlas, r: Change, story: ChangeNarration | undefine
   const inView = new Set(shown);
   const budget = GRAPH_BUDGET.edgesPerNode * shown.length;
   const edges: Arrow<string>[] = [];
-  const arrow = (e: { from: string; to: string }, label: string, ref: string, kind?: "added" | "removed"): Arrow<string> => ({ from: e.from, to: e.to, label, line: kind === "removed" ? "dashed" : "solid", color: themedLine(kind === "added"), head: true, tail: false, ref });
+  const arrow = (e: { from: string; to: string }, label: string, ref: string, kind?: "added" | "removed"): Arrow<string> => ({ from: e.from, to: e.to, label, line: kind === "removed" ? "dashed" : "solid", color: themedLine(kind === "added"), ref });
   for (const e of r.edgesAdded) if (inView.has(e.from) && inView.has(e.to)) edges.push(arrow(e, `new: ${e.count > 1 ? `${e.count} imports` : "imports"}`, evKey("head", e.file, e.line), "added"));
   for (const e of r.edgesRemoved) if (inView.has(e.from) && inView.has(e.to)) edges.push(arrow(e, "removed", evKey("base", e.file, e.line), "removed"));
   for (const e of [...r.context].sort((a, b) => b.count - a.count)) if (edges.length < budget && inView.has(e.from) && inView.has(e.to)) edges.push(arrow(e, "imports", evKey("head", e.file, e.line)));
@@ -58,7 +58,7 @@ const renderChange = (atlas: Atlas, r: Change, story: ChangeNarration | undefine
     ? `This change ${[r.edgesAdded.length && `adds ${plural(r.edgesAdded.length, "dependency", "dependencies")}`, r.edgesRemoved.length && `removes ${r.edgesRemoved.length}`].filter(Boolean).join(" and ")} between components, across ${plural(r.components.length, "component")}`
     : `This change stays inside the existing dependencies of ${plural(r.components.length, "component")}`;
   const diagram = nodes.length && edges.length
-    ? figure(drawFigure(`change-${r.id}`, yield* layoutGraph({ boxes: nodes, arrows: edges.slice(0, budget) }), (k) => k), "Blue boxes changed; gray boxes are unchanged components on a dependency the change adds or removes. Blue arrows are dependencies the change adds, dashed arrows ones it removes. Select an arrow for the import behind it.", title)
+    ? figure(drawFigure(`change-${r.id}`, title, yield* layoutGraph({ boxes: nodes, arrows: edges.slice(0, budget) }), (k) => k), "Blue boxes changed; gray boxes are unchanged components on a dependency the change adds or removes. Blue arrows are dependencies the change adds, dashed arrows ones it removes. Select an arrow for the import behind it.", title)
     : `<p class="dg-heading">${esc(title)}</p><div class="chips">${r.components.map((c) => `<span class="ui-chip">${esc(short(c.id))} +${c.added} −${c.removed}</span>`).join(" ")}</div>`;
 
   const bc = Object.entries(r.blast.components).sort((a, b) => b[1] - a[1]).slice(0, 12);

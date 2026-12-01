@@ -17,9 +17,9 @@ export interface Arrow<R> {
   readonly to: string;
   readonly label?: string | undefined;
   readonly line: "solid" | "dashed" | "dotted";
-  readonly color: string;
-  readonly head: boolean;
-  readonly tail: boolean;
+  readonly color?: string | undefined;
+  readonly head?: boolean | undefined;
+  readonly tail?: boolean | undefined;
   readonly ref?: R | undefined;
 }
 export interface Graph<R> { readonly boxes: ReadonlyArray<Box<R>>; readonly arrows: ReadonlyArray<Arrow<R>> }
@@ -81,7 +81,7 @@ export const layoutGraph = <R>(graph: Graph<R>) => Effect.gen(function* () {
     },
     children: graph.boxes.map(node),
     edges: graph.arrows.map((a, i): ElkExtendedEdge => ({
-      id: `edge:${i}`,
+      id: String(i),
       sources: [a.from],
       targets: [a.to],
       labels: labels[i].length ? [{ text: a.label!, width: widthOf(labels[i], SMALL) + 4, height: labels[i].length * SMALL.line }] : [],
@@ -95,7 +95,7 @@ export const layoutGraph = <R>(graph: Graph<R>) => Effect.gen(function* () {
   };
   for (const n of laid.children ?? []) place(n, 0, 0);
   for (const e of (laid.edges ?? []) as ElkExtendedEdge[]) {
-    const i = +e.id.slice("edge:".length), arrow = graph.arrows[i];
+    const i = +e.id, arrow = graph.arrows[i];
     for (const s of e.sections ?? []) out.wires.push({ points: [s.startPoint, ...(s.bendPoints ?? []), s.endPoint], arrow });
     for (const l of (e.labels ?? []) as ElkLabel[]) out.labels.push({ x: l.x! + 2, y: l.y! + SMALL.px - 1, lines: labels[i], anchor: "start", arrow });
   }
@@ -142,8 +142,11 @@ const px = (n: number) => Math.round(n * 10) / 10;
 const tspans = (lines: ReadonlyArray<string>, x: number, y: number, { line }: typeof TITLE) =>
   lines.map((l, i) => `<tspan x="${px(x)}" y="${px(y + i * line)}">${esc(l)}</tspan>`).join("");
 
-export const drawFigure = <R>(id: string, laid: Laid<R>, cite: (ref: R) => string) => {
-  const colors = [...new Set(laid.wires.flatMap((w) => (w.arrow ? [w.arrow.color] : [])))];
+export const layout = <R>(kind: "flow" | "sequence", graph: Graph<R>) => (kind === "sequence" ? Effect.succeed(layoutSequence(graph)) : layoutGraph(graph));
+
+export const drawFigure = <R>(id: string, title: string, laid: Laid<R>, cite: (ref: R) => string) => {
+  const colorOf = (a: Arrow<R>) => a.color ?? themedLine();
+  const colors = [...new Set(laid.wires.flatMap((w) => (w.arrow ? [colorOf(w.arrow)] : [])))];
   const marker = (color: string) => `dg-${id.replace(/[^\w-]/g, "_")}-${colors.indexOf(color)}`;
   const cited = (ref: R | undefined, label: string, inner: string) =>
     ref === undefined ? `<g>${inner}</g>` : `<g class="cite dg-cite" tabindex="0" role="button" aria-label="${esc(label)}" data-k="${esc(cite(ref))}">${inner}</g>`;
@@ -161,9 +164,10 @@ export const drawFigure = <R>(id: string, laid: Laid<R>, cite: (ref: R) => strin
   const wires = laid.wires.map(({ points, arrow: a }) => {
     const d = `M${points.map((p) => `${px(p.x)},${px(p.y)}`).join("L")}`;
     if (!a) return `<path d="${d}" class="dg-life"/>`;
-    return `<path d="${d}" class="dg-edge" stroke="${a.color}"${DASH[a.line]}${a.tail ? ` marker-start="url(#${marker(a.color)})"` : ""}${a.head ? ` marker-end="url(#${marker(a.color)})"` : ""}/>`;
+    const m = `url(#${marker(colorOf(a))})`;
+    return `<path d="${d}" class="dg-edge" stroke="${colorOf(a)}"${DASH[a.line]}${a.tail ? ` marker-start="${m}"` : ""}${a.head ?? true ? ` marker-end="${m}"` : ""}/>`;
   });
   const labels = laid.labels.map((l) => cited(l.arrow.ref, l.lines.join(" "), `<text class="dg-label" text-anchor="${l.anchor}">${tspans(l.lines, l.x, l.y, SMALL)}</text>`));
   const defs = colors.map((c) => `<marker id="${marker(c)}" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0L6,3L0,6z" fill="${c}"/></marker>`);
-  return `<svg class="dg" viewBox="0 0 ${laid.width} ${laid.height}" width="${laid.width}" style="min-width:${Math.ceil(laid.width * READABLE_SCALE)}px" role="img"><defs>${defs.join("")}</defs>${groups.join("")}${wires.join("")}${boxes.join("")}${labels.join("")}</svg>`;
+  return `<svg class="dg" viewBox="0 0 ${laid.width} ${laid.height}" width="${laid.width}" style="min-width:${Math.ceil(laid.width * READABLE_SCALE)}px" role="group" aria-label="${esc(title)}"><defs>${defs.join("")}</defs>${groups.join("")}${wires.join("")}${boxes.join("")}${labels.join("")}</svg>`;
 };

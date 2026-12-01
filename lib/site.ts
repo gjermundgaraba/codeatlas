@@ -9,7 +9,7 @@ import { loadFacts, readChange, readFact, readOptionalFact } from "./load-facts.
 import type { Reflexion } from "./reflexion.ts";
 import { clustered, linker, type WalkthroughSpec } from "./facts.ts";
 import { describeRules, type RulesResult } from "./rules.ts";
-import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, auditTally, citationGroups, describeAudits, loadClaims, loadDiagrams, loadEvals, loadWalkthroughs, markdownLines, loadPages, pageEmbeds, type Audit, type Chart, type Claim, type EvidenceRange, type EvalFile, type ParsedDiagram, type WalkthroughNode } from "./content.ts";
+import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, auditTally, citationGroups, describeAudits, loadClaims, loadDiagrams, loadEvals, loadWalkthroughs, markdownLines, loadPages, pageEmbeds, type Audit, type Chart, type Claim, type EvidenceRange, type EvalFile, type ParsedDiagram, type WalkthroughFile, type WalkthroughNode } from "./content.ts";
 import { invariantsPage } from "./rules-site.ts";
 import { loadRefresh } from "./refresh.ts";
 import { exploreSite } from "./explore.ts";
@@ -18,7 +18,7 @@ import { changePage } from "./diff-site.ts";
 import { siteScript } from "./site-script.ts";
 import { LikeC4Styles } from "likec4/core/styles";
 import { flattenMarkdownOrString, type LayoutedView } from "likec4/core/types";
-import { drawFigure, layoutGraph, layoutSequence, themedBox, themedLine, type Box, type Graph, type Laid } from "./figure.ts";
+import { drawFigure, layout, layoutGraph, layoutSequence, themedBox, themedLine, type Box, type Graph, type Laid } from "./figure.ts";
 import { bars, chip, commitChip, figure, island, type CiteChip } from "./html.ts";
 
 const MAX_LINES = 160;
@@ -79,10 +79,8 @@ const loadSite = (atlas: Atlas, out: string, { model, audits, rules, reflexion }
       pages: yield* loadPages(atlas),
       walkthroughs: (yield* loadWalkthroughs(atlas)).flatMap(({ id, value }) => (value ? [{ id, spec: value, laid: layoutSequence(walkthroughGraph(value)) }] : [])),
       views: yield* texts(atlas.content("views"), ".html"),
-      diagrams: new Map(yield* Effect.forEach((yield* loadDiagrams(atlas)).flatMap((d) => (d.value ? [{ id: d.id, d: d.value }] : [])), ({ id, d }) => {
-        const g = diagramGraph(d);
-        return Effect.map(d.kind === "sequence" ? Effect.succeed(layoutSequence(g)) : layoutGraph(g), (laid) => [id, { d, laid }] as const);
-      })),
+      diagrams: new Map(yield* Effect.forEach((yield* loadDiagrams(atlas)).flatMap((d) => (d.value && !d.problems.length ? [{ id: d.id, d: d.value }] : [])), ({ id, d }) =>
+        Effect.map(layout(d.kind, diagramGraph(d)), (laid) => [id, { d, laid }] as const))),
       evals: Object.fromEntries((yield* loadEvals(atlas)).flatMap(({ id, value }) => (value ? [[id, value] as const] : []))),
       agentFiles: new Map((yield* texts(atlas.content("agent-files"))).map((a) => [a.rel, a.text])),
       facts: yield* loadChartFacts(atlas),
@@ -110,7 +108,7 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, audits, r
     const v = modelViews.find((v) => v.id === id);
     if (!v) return `<div class="cards"><a class="card" href="${up}${viewerHref(id)}"><span class="t">${esc(caption || id)}</span><span class="s">Open in the interactive model viewer</span></a></div>`;
     const open = viewerOk ? ` <a href="${up}${viewerHref(id)}">Open in the viewer</a>` : "";
-    return figure(drawFigure(`mv-${v.id}`, v.laid, () => ""), `${esc(caption || v.title)}.${open}`);
+    return figure(drawFigure(`mv-${v.id}`, v.title, v.laid, () => ""), `${esc(caption || v.title)}.${open}`);
   };
 
   const nav: NavItem[] = [];
@@ -174,7 +172,7 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script></body></html>`;
 
   const embed = (kind: string, arg: string, caption: string, rel: string, ev: CitedMap) => {
     const up = upOf(rel);
-    if (kind === "view" && diagrams.has(arg)) { const { d, laid } = diagrams.get(arg)!; return diagramFigure(d.title, drawn(`view-${arg}`, laid, ev), caption || d.caption || ""); }
+    if (kind === "view" && diagrams.has(arg)) { const { d, laid } = diagrams.get(arg)!; return diagramFigure(d.title, drawn(`view-${arg}`, d.title, laid, ev), caption || d.caption || ""); }
     if (kind === "view") return `<iframe class="view" src="${up}views/${esc(arg)}.html" title="${esc(caption || arg)}" loading="lazy"></iframe>${caption ? `<p class="ui-caption">${esc(caption)}</p>` : ""}`;
     if (kind === "walkthrough") return walkthroughFigure(arg, caption, up, ev);
     if (kind === "model") return modelFigure(arg, caption, up);
@@ -186,9 +184,9 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script></body></html>`;
   const walkthroughFigure = (id: string, caption: string, up: string, ev: CitedMap) => {
     const w = walkthroughs.find((w) => w.id === id);
     if (!w) return `<p class="marker">missing walkthrough ${esc(id)}</p>`;
-    return diagramFigure(w.spec.title, drawn(`wt-${id}`, w.laid, ev), caption || w.spec.label || id, ` <a href="${up}walkthroughs/${esc(id)}.html">Step through the code</a>`);
+    return diagramFigure(w.spec.title, drawn(`wt-${id}`, w.spec.title, w.laid, ev), caption || w.spec.label || id, ` <a href="${up}walkthroughs/${esc(id)}.html">Step through the code</a>`);
   };
-  const drawn = (id: string, laid: Laid<Ref>, ev: CitedMap) => drawFigure(id, laid, (r) => evidencePayload(ev, r.path, r.start, r.end, r.text));
+  const drawn = (id: string, title: string, laid: Laid<Ref>, ev: CitedMap) => drawFigure(id, title, laid, (r) => evidencePayload(ev, r.path, r.start, r.end, r.text));
   const diagramFigure = (title: string, svg: string, caption: string, more = "") =>
     figure(svg, `${esc(caption.replace(/([^.])$/, "$1."))}${caption ? " " : ""}Select an arrow or box for the code behind it.${more}`, title);
   const agentDiff = (rel: string) => {
@@ -404,19 +402,19 @@ const modelGraph = (view: LayoutedView, styles: LikeC4Styles): Graph<never> => {
   };
   return {
     boxes: view.nodes.filter((n) => !n.parent).map((n) => box(n, 0)),
-    arrows: view.edges.map((e) => ({ from: e.source, to: e.target, label: e.label ?? undefined, line: e.line, color: themedLine(), head: e.dir !== "back" && e.head !== "none", tail: e.dir === "back" || e.dir === "both" || (!!e.tail && e.tail !== "none") })),
+    arrows: view.edges.map((e) => ({ from: e.source, to: e.target, label: e.label ?? undefined, line: e.line, head: e.dir !== "back" && e.head !== "none", tail: e.dir === "back" || e.dir === "both" || (!!e.tail && e.tail !== "none") })),
   };
 };
 
 const diagramGraph = (d: ParsedDiagram): Graph<Ref> => ({
   boxes: d.nodes.map((n) => ({ id: n.id, title: n.label, sub: n.sub, paint: themedBox(n.highlight), ref: n.ref && { ...n.ref, text: n.label } })),
-  arrows: d.edges.map((e) => ({ from: e.from, to: e.to, label: e.label, line: e.dashed ? "dashed" : "solid", color: themedLine(e.highlight), head: true, tail: false, ref: e.ref && { ...e.ref, text: e.label } })),
+  arrows: d.edges.map((e) => ({ from: e.from, to: e.to, label: e.label, line: e.dashed ? "dashed" : "solid", color: themedLine(e.highlight), ref: e.ref && { ...e.ref, text: e.label } })),
 });
 
-const walkthroughGraph = (w: { readonly steps: ReadonlyArray<{ readonly from: string; readonly to: string; readonly label: string; readonly path: string; readonly lines: ReadonlyArray<readonly [number, number?]>; readonly boundary?: unknown }> }): Graph<Ref> => {
+const walkthroughGraph = (w: typeof WalkthroughFile.Type): Graph<Ref> => {
   const arrows = w.steps.map((st) => {
     const [start, end = start] = st.lines[0];
-    return { from: st.from, to: st.to, label: st.label, line: st.boundary ? "dashed" as const : "solid" as const, color: themedLine(), head: true, tail: false, ref: { path: st.path, start, end, text: st.label } };
+    return { from: st.from, to: st.to, label: st.label, line: st.boundary ? "dashed" as const : "solid" as const, ref: { path: st.path, start, end, text: st.label } };
   });
   return { boxes: [...new Set(arrows.flatMap((a) => [a.from, a.to]))].map((id) => ({ id, title: id, paint: themedBox() })), arrows };
 };
