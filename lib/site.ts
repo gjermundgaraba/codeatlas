@@ -9,7 +9,7 @@ import { loadFacts, readChange, readFact, readOptionalFact } from "./load-facts.
 import type { Reflexion } from "./reflexion.ts";
 import { clustered, linker, type WalkthroughSpec } from "./facts.ts";
 import { describeRules, type RulesResult } from "./rules.ts";
-import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, auditTally, citationGroups, describeAudits, loadClaims, loadDiagrams, loadEvals, loadWalkthroughs, markdownLines, loadPages, pageEmbeds, type Audit, type Chart, type Claim, type EvidenceRange, type EvalFile, type ParsedDiagram, walkthroughLanes, type WalkthroughFile, type WalkthroughNode } from "./content.ts";
+import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, auditTally, citationGroups, describeAudits, loadDiagrams, loadEvals, loadWalkthroughs, markdownLines, loadPages, pageEmbeds, type Audit, type Chart, type Claim, type EvidenceRange, type EvalFile, type ParsedDiagram, walkthroughLanes, type WalkthroughFile, type WalkthroughNode } from "./content.ts";
 import { invariantsPage } from "./rules-site.ts";
 import { loadRefresh } from "./refresh.ts";
 import { exploreSite } from "./explore.ts";
@@ -30,7 +30,7 @@ interface ModelView { id: string; title: string; description: string; laid: Laid
 type Ref = EvidenceRange & { text: string };
 interface NavItem { group: string; href: string; title: string; order: number }
 
-type Checked = { model: boolean; audits: Audit[]; rules: RulesResult | null; reflexion: Reflexion | null };
+type Checked = { model: boolean; claims: readonly Claim[]; audits: Audit[]; rules: RulesResult | null; reflexion: Reflexion | null };
 export const buildSite = (atlas: Atlas, checked: Checked) =>
   Effect.gen(function* () {
     const out = atlas.build("site");
@@ -52,7 +52,7 @@ export const buildSite = (atlas: Atlas, checked: Checked) =>
     return { out, ...site.counts };
   });
 
-const loadSite = (atlas: Atlas, out: string, { model, audits, rules, reflexion }: Checked) =>
+const loadSite = (atlas: Atlas, out: string, { model, claims, audits, rules, reflexion }: Checked) =>
   Effect.gen(function* () {
     const texts = (dir: string, ext?: string) => Effect.flatMap(listFiles(dir, ext), (files) => Effect.forEach(files, (f) => Effect.map(readText(f), (text) => ({ rel: path.relative(dir, f).replace(/\\/g, "/"), text }))));
     const mdir = atlas.content("model");
@@ -79,7 +79,7 @@ const loadSite = (atlas: Atlas, out: string, { model, audits, rules, reflexion }
       head: graphFacts.head,
       graphFacts,
       explore: exploreSite(atlas, graphFacts, graphFacts.head),
-      claims: yield* loadClaims(atlas),
+      claims,
       audits,
       refresh: yield* loadRefresh(atlas),
       pages: yield* loadPages(atlas),

@@ -94,7 +94,7 @@ const build = Command.make("build", { model, force: bool("force", "build even wh
     const r = yield* check(atlas, { model: c.model });
     report(r);
     if (r.problems.length && !c.force) return yield* new AtlasError({ message: `${r.problems.length} problems; fix them or pass --force to build anyway` });
-    const s = yield* buildSite(atlas, { model: r.model !== null, audits: r.audits, rules: r.rules, reflexion: r.model?.reflexion ?? null });
+    const s = yield* buildSite(atlas, { model: r.model !== null, claims: r.claims, audits: r.audits, rules: r.rules, reflexion: r.model?.reflexion ?? null });
     console.log(`site: ${s.out} (${s.pages} pages, ${s.walkthroughs} walkthroughs, ${s.views} views, viewer ${s.viewer ? "ok" : "absent"}, ${s.claims} claims)`);
 }))).pipe(described("build/site (static); runs check first"));
 
@@ -231,13 +231,13 @@ const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argu
 }))).pipe(described("what a change (<base>..<head>) does to the architecture, with no agent: touched components, new and removed dependencies, blast radius, new cycles, rules and divergences, missing co-change partners -> facts/changes/<id>.json and build/changes/<id>.html"));
 
 function report(r: CheckResult) {
-  console.log(`check @ ${r.head.slice(0, 8)}: ${plural(r.claims, "claim")}`);
+  console.log(`check @ ${r.head.slice(0, 8)}: ${plural(r.claims.length, "claim")}`);
   const problems = r.problems.filter((p) => !p.pending), pending = r.problems.filter((p) => p.pending);
   for (const at of new Set([...r.files.map((f) => f.at), ...r.problems.map((p) => p.file)])) {
     const f = r.files.find((x) => x.at === at), mine = problems.filter((p) => p.file === at).length, waiting = pending.filter((p) => p.file === at).length;
     console.log(`  ${at}: ${[f?.claims !== undefined && plural(f.claims, "claim"), f?.size, mine ? plural(mine, "problem") : "no problems", waiting && `${waiting} pending`].filter(Boolean).join("; ")}`);
   }
-  if (r.modelSkipped) console.log(`model: not checked (--no-model): model evidence, reflexion and ${r.modelSkipped.length} model: embeds${r.modelSkipped.length ? ` (${r.modelSkipped.join(", ")})` : ""}; model audit rows pass unmatched until the full \`atlas check\` matches them to model claims`);
+  if (r.modelSkipped) console.log(`model: not checked (--no-model): model evidence, reflexion and ${r.modelSkipped.length} model: embeds${r.modelSkipped.length ? ` (${r.modelSkipped.join(", ")})` : ""}; model audit rows pass unmatched until the full \`atlas check\` matches them to model claims, and build/claims.jsonl keeps the model claims of the last full check`);
   if (r.audits.length) console.log(`audits: ${describeAudits(r.audits)}`);
   if (r.unverified) console.log(`UNVERIFIED markers: ${r.unverified}`);
   if (r.todos.length) console.log(`TODO markers: ${r.todos.length} (${r.todos.join(", ")})`);
