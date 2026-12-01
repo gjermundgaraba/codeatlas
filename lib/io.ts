@@ -18,8 +18,10 @@ const fsDo = <A, R = never>(f: (fs: FileSystem.FileSystem) => Effect.Effect<A, {
 
 export const exists = (p: string) => fsDo((fs) => fs.exists(p));
 export const readText = (p: string) => fsDo((fs) => fs.readFileString(p));
-export const writeText = (p: string, text: string) =>
-  fsDo((fs) => Effect.andThen(fs.makeDirectory(path.dirname(p), { recursive: true }), fs.writeFileString(p, text)));
+export const writeText = (p: string, text: string) => {
+  const tmp = `${p}.${process.pid}.tmp`;
+  return fsDo((fs) => Effect.andThen(fs.makeDirectory(path.dirname(p), { recursive: true }), Effect.andThen(fs.writeFileString(tmp, text), fs.rename(tmp, p))));
+};
 export const remove = (p: string) => fsDo((fs) => fs.remove(p, { recursive: true, force: true }));
 export const makeDirectory = (p: string) => fsDo((fs) => fs.makeDirectory(p, { recursive: true }));
 export const copyFile = (from: string, to: string) => fsDo((fs) => fs.copyFile(from, to));

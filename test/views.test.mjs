@@ -28,7 +28,7 @@ test("a diagram edge is checked like a citation", () => {
   assert.deepEqual(claims.map((c) => c.claim).sort(), ["handleRequest", "handleRequest calls saveOrder"]);
 
   f.write("content/views/order.json", diagram([{ from: "api", to: "store", label: "calls", evidence: "packages/api/src/server.ts#L50" }]));
-  assert.match(f.atlas("check", "--no-model").out, /view\/order edge 1 api -> store: packages\/api\/src\/server\.ts#L50-L50 range outside 1-7/);
+  assert.match(f.atlas("check", "--no-model").out, /view\/order edge 1 api -> store: packages\/api\/src\/server\.ts#L50-L50 range outside 1-6/);
 });
 
 test("a diagram edge must call the declaration it points at", () => {
@@ -43,12 +43,16 @@ test("a diagram edge must call the declaration it points at", () => {
   assert.equal(own.code, 0, own.out);
   f.writeRepo("packages/api/src/audit.ts", 'import { saveOrder } from "../../store/src/orders.js";\nimport { db } from "../../store/src/db.js";\n\nexport const size = () => db.length;\nexport const keep = (o: { id: string }) => saveOrder(o);\n');
   f.writeRepo("packages/api/src/clock.ts", 'import { Context, Effect, Layer } from "effect";\n\nexport class Clock extends Context.Service<Clock, { readonly now: () => number }>()("Clock") {}\nexport const ClockLive = Layer.succeed(Clock, Clock.of({ now: () => Date.now() }));\nexport const stamp = Effect.gen(function* () {\n  const clock = yield* Clock;\n  return clock.now();\n});\n');
+  f.writeRepo("packages/api/src/replay.ts", 'import * as orders from "../../store/src/orders.js";\nimport { size } from "./audit.js";\n\nexport const replay = [size, orders.saveOrder];\n');
   f.git("add", ".");
   f.git("commit", "-qm", "audit");
   assert.equal(f.atlas("analyze").code, 0);
   f.write("content/views/order.json", edge("saveOrder").replace("server.ts#L5", "audit.ts#L1-L4"));
   const imported = f.atlas("check", "--no-model");
   assert.equal(imported.code, 0, imported.out);
+  f.write("content/views/order.json", edge("saveOrder").replace("server.ts#L5", "replay.ts#L4"));
+  const namespaced = f.atlas("check", "--no-model");
+  assert.equal(namespaced.code, 0, namespaced.out);
   f.write("content/views/order.json", edge("Clock").replace("server.ts#L5", "clock.ts#L7"));
   const service = f.atlas("check", "--no-model");
   assert.equal(service.code, 0, service.out);
@@ -122,7 +126,7 @@ test("a scoped model view that resolves a top-level element's name to a nested e
 });
 
 test("model evidence that cites no lines, or lines that do not reach its target, fails check", () => {
-  const item = (head, evidence) => `  ${head} {\n    metadata {\n      evidence '${evidence}'\n    }\n  }`;
+  const item = (head, evidence, tag = "") => `  ${head} {${tag && `\n    #${tag}`}\n    metadata {\n      evidence '${evidence}'\n    }\n  }`;
   f.write("content/model/made-up.c4", `model {
   extend system.store.src {
 ${item("orders = component 'Order array'", "⟦packages/store/src/db.ts#L1⟧")}
@@ -132,6 +136,8 @@ ${item("ledger = external 'Ledger'", "⟦packages/store/src/db.ts#L1⟧")}
 ${item("system.api.src -> ledger 'records orders'", "⟦packages/api/src/server.ts#L5⟧")}
 ${item("system.api.src -> system.store.src.orders 'keeps orders'", "⟦packages/api/src/server.ts#L5⟧")}
 ${item("system.api.src -> system.store.src 'saves orders'", "⟦packages/api/src/server.ts#L5⟧")}
+${item("system.store.src -> system.api.src 'reports saved orders'", "⟦packages/api/src/server.ts#L5⟧", "runtime")}
+${item("system.api.src -> system.store.src.orders 'queues orders'", "⟦packages/api/src/server.ts#L5⟧", "runtime")}
 }
 `);
   const out = f.atlas("check").out;
@@ -139,6 +145,8 @@ ${item("system.api.src -> system.store.src 'saves orders'", "⟦packages/api/src
   assert.match(out, /made-up\.c4:24: model relation system\.api\.src -> system\.store\.src\.orders: its evidence calls or names saveOrder, not code in system\.store\.src\.orders/);
   assert.doesNotMatch(out, /system\.api\.src -> system\.store\.src:/);
   assert.doesNotMatch(out, /system\.api\.src -> ledger:/, "an external's citation is where the code reaches it, not its own code");
+  assert.doesNotMatch(out, /system\.store\.src -> system\.api\.src:/, "a #runtime relation where no code connects its ends cites what makes the call");
+  assert.match(out, /made-up\.c4:40: model relation system\.api\.src -> system\.store\.src\.orders: its evidence calls or names saveOrder/, "#runtime does not excuse evidence where code connects the ends");
   fs.rmSync(path.join(f.dir, "content/model/made-up.c4"));
 });
 
