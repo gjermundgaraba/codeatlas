@@ -1,11 +1,12 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
+import type * as Types from "effect/Types";
 import { readText, remove, run, trackedFiles, writeJSON, writeText, fsStatSize, type Atlas } from "../io.ts";
-import { ROOT } from "../util.ts";
-import type { Calls, Files, ModuleEdge, Modules, Units } from "../facts.ts";
+import { AtlasError, ROOT, decodeJSON } from "../util.ts";
+import { PythonOutput, type Calls, type FileEdge, type Files, type Graph, type Inventory, type ModuleEdge, type Modules, type Units } from "../facts.ts";
 import { analyzeTs } from "./ts.ts";
 import { EFFECT_IMPORT, effectUnits } from "./effect.ts";
-import { extractCalls, noFramework, withPythonCalls, type PythonCalls } from "./calls.ts";
+import { extractCalls, noFramework, withPythonCalls } from "./calls.ts";
 import { analyzeGo } from "./go.ts";
 import { cycles, layerOrder, lift, pageRank } from "../digraph.ts";
 import { importGraph } from "../edges.ts";
@@ -70,7 +71,7 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
     return seg.length > 1 ? prefix + seg[0] : (prefix ? prefix.replace(/\/$/, "") : "(root)");
   };
 
-  const files: Files = {};
+  const files: Types.DeepMutable<Files> = {};
   const importsTestRunner = (fs: string[]) => { for (const f of fs) if (files[f].imports.some((i) => i.external && TEST_RUNNER.test(i.spec))) files[f].test = true; };
   const include = (config.scope?.include ?? []).map((r) => new RegExp(r));
   for (const f of inScope) {
@@ -82,7 +83,7 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
     const src = yield* source(f);
     files[f] = { lang, loc: src.split("\n").length, test: isTest(f), package: pkgOf(f), module: moduleOf(f), defs: [], imports: [] };
   }
-  const adapters: Record<string, Record<string, unknown>> = {};
+  const adapters: Types.Mutable<Inventory["adapters"]> = {};
   const packageJsons: [string, any][] = [];
   for (const m of manifests.filter((m) => m.endsWith("package.json"))) {
     const text = yield* source(m);
@@ -111,11 +112,12 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
     const r = yield* run("python3", ["-I", path.join(ROOT, "lib/analyze/python.py"), target, listing]);
     yield* remove(listing);
     if (r.code === 0) {
-      const py: { files: Record<string, { defs: Files[string]["defs"]; imports: Files[string]["imports"]; parseError?: string }>; tests: string[]; calls: PythonCalls } = JSON.parse(r.stdout);
+      const { value: py, problems } = decodeJSON(PythonOutput, r.stdout);
+      if (!py) return yield* new AtlasError({ message: `lib/analyze/python.py printed facts that don't match their schema: ${problems.join("; ")}` });
       for (const f of py.tests) files[f].test = true;
       let parseErrors = 0;
       for (const [f, v] of Object.entries(py.files)) {
-        files[f].defs = v.defs; files[f].imports = v.imports;
+        files[f].defs = [...v.defs]; files[f].imports = v.imports.map(({ names, ...i }) => (names ? { ...i, names: [...names] } : i));
         if (v.parseError) { files[f].parseError = v.parseError; parseErrors++; }
       }
       adapters.python = { files: pyFiles.length, parseErrors };
@@ -140,16 +142,16 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
       if (!r.test) inbound[i.file] = (inbound[i.file] ?? 0) + 1;
     }
   }
-  const edgeList = Object.values(edges).map((e) => ({ ...e, weight: +e.weight.toFixed(2), names: [...e.names].slice(0, 12), typeOnly: e.typeOnly || undefined }));
+  const edgeList: FileEdge[] = Object.values(edges).map((e) => ({ ...e, weight: +e.weight.toFixed(2), names: [...e.names].slice(0, 12), typeOnly: e.typeOnly || undefined }));
   for (const [f, r] of Object.entries(files)) r.inbound = inbound[f] ?? 0;
 
-  const modules: Modules = {};
+  const modules: Types.DeepMutable<Modules> = {};
   for (const r of Object.values(files)) {
     const m = (modules[r.module] ??= { package: r.package, files: 0, testFiles: 0, loc: 0, langs: {}, inbound: 0, outbound: 0 });
     if (r.test) m.testFiles++;
     else { m.files++; m.loc += r.loc; m.langs[r.lang] = (m.langs[r.lang] ?? 0) + 1; }
   }
-  const modEdges: Record<string, ModuleEdge> = {};
+  const modEdges: Record<string, Types.Mutable<ModuleEdge>> = {};
   for (const e of edgeList) {
     if (files[e.from].test) continue;
     const a = files[e.from].module, b = files[e.to].module;
@@ -187,9 +189,9 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
 
   const langs: Record<string, { files: number; testFiles: number; loc: number }> = {};
   for (const r of Object.values(files)) { const l = (langs[r.lang] ??= { files: 0, testFiles: 0, loc: 0 }); r.test ? l.testFiles++ : (l.files++, (l.loc += r.loc)); }
-  const pkgScripts: Record<string, unknown> = {};
+  const pkgScripts: Record<string, Record<string, unknown>> = {};
   for (const [m, pkg] of packageJsons) if (pkg.scripts) pkgScripts[m] = pkg.scripts;
-  const inventory = {
+  const inventory: Inventory = {
     head, files: all.length, inScope: inScope.length, analysedFiles: Object.keys(files).length, langs, adapters,
     manifests, packageScripts: pkgScripts,
     ruleFiles: inScope.filter((f) => RULE_FILES.test(f)),
@@ -204,11 +206,11 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
 
   yield* writeJSON(atlas.facts("files.json"), files);
   yield* writeJSON(atlas.facts("edges.json"), edgeList);
-  yield* writeJSON(atlas.facts("graph.json"), { head, decls: tsGraph?.decls ?? {}, refs: tsGraph?.refs ?? [], packageRefs: tsGraph?.packageRefs ?? [] });
+  yield* writeJSON(atlas.facts("graph.json"), { head, decls: tsGraph?.decls ?? {}, refs: tsGraph?.refs ?? [], packageRefs: tsGraph?.packageRefs ?? [] } satisfies Graph);
   yield* (calls ? writeJSON(atlas.facts("calls.json"), calls) : remove(atlas.facts("calls.json")));
   yield* (units ? writeJSON(atlas.facts("units.json"), units) : remove(atlas.facts("units.json")));
   yield* writeJSON(atlas.facts("modules.json"), modules);
-  yield* writeJSON(atlas.facts("module-edges.json"), Object.values(modEdges).sort((a, b) => b.imports - a.imports));
+  yield* writeJSON(atlas.facts("module-edges.json"), Object.values(modEdges).sort((a, b) => b.imports - a.imports) satisfies ModuleEdge[]);
   yield* writeJSON(atlas.facts("inventory.json"), inventory);
   yield* writeText(atlas.facts("module-order.txt"), order.join("\n") + "\n");
   yield* writeText(atlas.facts("repo-map.md"), map);

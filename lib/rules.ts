@@ -2,8 +2,8 @@ import path from "node:path";
 import { CITE_RE, plural, pluralWord } from "./util.ts";
 import { cycles, scc, shortestCycle } from "./digraph.ts";
 import { EDGES, EDGE_RANK, declName, depEdges, packageEdges, typeOnly, type Edge, type EdgeKind, type Endpoint } from "./edges.ts";
-import type { Facts } from "./io.ts";
-import { declOf } from "./facts.ts";
+import type { Facts } from "./load-facts.ts";
+import { declOf, type EvidenceRow } from "./facts.ts";
 
 interface Selector { raw: string; neg: boolean; kind: string; value: string; base: string; member: string | null; re: RegExp; exact: RegExp; memberRe: RegExp | null; at: string }
 interface Side { pos: Selector[]; neg: Selector[]; all: Selector[] }
@@ -16,7 +16,6 @@ interface Compiled {
   type: string | null; edges: Set<EdgeKind> | null; edgesText?: string; level: string; tests: boolean; except: { exception: Exception; match: ExceptMatch }[]; errors: RuleError[];
   from?: Side; to?: Side; sets?: Side[]; scope?: Side;
 }
-export interface EvidenceRow { file: string; line: number; kind: string; what: string }
 export interface Violation { from: string; to: string; count: number; evidence: EvidenceRow[]; members?: string[]; cycle?: string[] }
 export interface Exception { from: string; to: string; reason: string; at: string; excused: Violation[] }
 export const violationLabel = (v: Violation) => (v.cycle ? `cycle ${v.cycle.join(" -> ")}` : `${v.from} -> ${v.to}`);

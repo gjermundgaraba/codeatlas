@@ -5,7 +5,6 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Schema from "effect/Schema";
 import { AtlasConfig, AtlasError, ROOT, decodeJSON } from "./util.ts";
-import type { Calls, FileEdge, Files, Graph, Units } from "./facts.ts";
 
 export type Io<A> = Effect.Effect<A, AtlasError, FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner>;
 export type Atlas = Effect.Success<ReturnType<typeof loadAtlas>>;
@@ -116,24 +115,5 @@ export const loadAtlas = (dir = ".") =>
       build: (...a: string[]) => p("build", ...a),
       git,
       at: revReader(git),
-    };
-  });
-
-export const readEntries = (atlas: Atlas) => Effect.map(readJSON(atlas.facts("calls.json"), null), (c) => (c as Calls | null)?.entries ?? []);
-export type Facts = Effect.Success<ReturnType<typeof loadFacts>>;
-export const loadFacts = (atlas: Atlas) =>
-  Effect.gen(function* () {
-    const calls = (yield* readJSON(atlas.facts("calls.json"), null)) as Calls | null;
-    return {
-      head: (yield* readText(atlas.facts("head.txt"))).trim(),
-      files: (yield* readJSON(atlas.facts("files.json"))) as Files,
-      graph: (yield* readJSON(atlas.facts("graph.json"))) as Graph,
-      units: (yield* readJSON(atlas.facts("units.json"), null)) as Units | null,
-      entries: calls?.entries ?? [],
-      names: calls ?? { scopes: {}, impls: {}, ifaceImpls: {}, sites: [] },
-      fileEdges: (yield* readJSON(atlas.facts("edges.json"))) as FileEdge[],
-      owner: (yield* readJSON(atlas.facts("model-map.json"))) as Record<string, string>,
-      unitMap: (yield* readJSON(atlas.facts("unit-map.json"), {})) as Record<string, string>,
-      moduleOrder: (yield* readText(atlas.facts("module-order.txt"))).split("\n").filter(Boolean),
     };
   });

@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import { writeJSON, type Atlas, type Git } from "../io.ts";
-import type { FileEdge, Files } from "../facts.ts";
+import type { Coupling, FileEdge, Files, GitSummary, Hotspots } from "../facts.ts";
 import { changeSubjects } from "./graph.ts";
 
 const MAX_CHANGESET = 30, MIN_REVS = 3, MIN_SHARED = 3, MIN_COUPLING = 30;
@@ -9,13 +9,13 @@ const NUMSTAT = /^\n?(\d+|-)\t(\d+|-)\t(.*)$/s;
 interface Commit { sha: string; author: string; date: string; subject: string; files: string[]; churn: Map<string, number>; tested: Set<string> }
 export type GitSignals = ReturnType<typeof signals>;
 
-export const gitSignals = (git: Git, files: Files, edges: FileEdge[], months = 12) =>
+export const gitSignals = (git: Git, files: Files, edges: readonly FileEdge[], months = 12) =>
   Effect.map(
     git("log", "--no-merges", "--no-renames", "--numstat", "-z", `--since=${months}.months`, "--format=%H%x00%an%x00%ad%x00%s", "--date=short"),
     (log) => signals(parseLog(log, changeSubjects(files)), files, edges, months),
   );
 
-export const analyzeGit = (atlas: Atlas, files: Files, edges: FileEdge[]) => Effect.gen(function* () {
+export const analyzeGit = (atlas: Atlas, files: Files, edges: readonly FileEdge[]) => Effect.gen(function* () {
   const s = yield* gitSignals(atlas.git, files, edges, atlas.config.gitMonths);
   const facts = { hotspots: s.hotspots, coupling: s.coupling, "cochange-pairs": s.cochangePairs, commits: s.commits, "git-summary": s.summary };
   for (const [name, data] of Object.entries(facts)) yield* writeJSON(atlas.facts(`${name}.json`), data);
@@ -44,7 +44,7 @@ const parseLog = (log: string, subjects: Map<string, string>) => {
   return commits;
 };
 
-const signals = (commits: Commit[], files: Files, edges: FileEdge[], months: number) => {
+const signals = (commits: Commit[], files: Files, edges: readonly FileEdge[], months: number) => {
   const revs = new Map<string, number>(), withTest = new Map<string, number>(), churn = new Map<string, number>(), pairs = new Map<string, number>();
   const bump = (m: Map<string, number>, k: string, by = 1) => m.set(k, (m.get(k) ?? 0) + by);
   for (const c of commits) {
@@ -55,11 +55,11 @@ const signals = (commits: Commit[], files: Files, edges: FileEdge[], months: num
     }
   }
   const imports = new Set(edges.map((e) => `${e.from}\0${e.to}`));
-  const hotspots = [...revs.keys()]
+  const hotspots: Hotspots = [...revs.keys()]
     .map((f) => ({ entity: f, revisions: revs.get(f)!, with_test: withTest.get(f)!, churn: churn.get(f)!, loc: files[f].loc, module: files[f].module }))
     .sort((a, b) => b.revisions - a.revisions || b.churn - a.churn);
   const cochangePairs = [...pairs].map(([k, shared]) => { const [a, b] = k.split("\0"); return { a, b, shared }; });
-  const coupling = cochangePairs
+  const coupling: Coupling = cochangePairs
     .filter(({ a, b, shared }) => shared >= MIN_SHARED && revs.get(a)! >= MIN_REVS && revs.get(b)! >= MIN_REVS)
     .map(({ a, b, shared }) => ({
       entity: a, coupled: b, degree: Math.round((100 * shared) / ((revs.get(a)! + revs.get(b)!) / 2)), shared,
@@ -75,6 +75,6 @@ const signals = (commits: Commit[], files: Files, edges: FileEdge[], months: num
     summary: {
       months, commits: commits.length, from: dates[0] ?? null, to: dates.at(-1) ?? null, entities: revs.size,
       coupled_pairs: coupling.length, hidden_coupled_pairs: coupling.filter((c) => !c.imports).length,
-    },
+    } satisfies GitSummary,
   };
 };

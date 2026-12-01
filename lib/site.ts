@@ -4,10 +4,10 @@ import * as Effect from "effect/Effect";
 import { marked } from "marked";
 import { diffLines } from "diff";
 import { CITE_RE, ROOT, citation, citedRange, esc, plural, q, type CitedMap } from "./util.ts";
-import { loadFacts, copyFile, exists, listFiles, makeDirectory, readDirectory, readJSON, readText, remove, likec4, loadLines, writeText, type Atlas } from "./io.ts";
+import { copyFile, exists, listFiles, makeDirectory, readDirectory, readJSON, readText, remove, likec4, loadLines, writeText, type Atlas } from "./io.ts";
+import { loadFacts, readChange, readFact, readOptionalFact } from "./load-facts.ts";
 import type { Reflexion } from "./reflexion.ts";
-import type { Change } from "./diff.ts";
-import { linker, type Modules, type WalkthroughSpec } from "./facts.ts";
+import { clustered, linker, type WalkthroughSpec } from "./facts.ts";
 import { describeRules, type RulesResult } from "./rules.ts";
 import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, auditTally, citationGroups, describeAudits, loadClaims, loadDiagrams, loadEvals, loadWalkthroughs, markdownLines, loadPages, pageEmbeds, type Audit, type Chart, type Claim, type EvidenceRange, type EvalFile, type ParsedDiagram, type WalkthroughNode } from "./content.ts";
 import { invariantsPage } from "./rules-site.ts";
@@ -21,7 +21,8 @@ import { bars, chip, commitChip, figure, island, type CiteChip } from "./html.ts
 
 const MAX_LINES = 160;
 
-interface ChartFacts { hot: any[]; coup: any[]; clusters: any; modules: Modules; gs: { months: number; commits: number } | null }
+const loadChartFacts = (atlas: Atlas) => Effect.all({ hot: readFact(atlas, "hotspots"), coup: readFact(atlas, "coupling"), clusters: readOptionalFact(atlas, "clusters"), modules: readFact(atlas, "modules"), gs: readFact(atlas, "git-summary") });
+type ChartFacts = Effect.Success<ReturnType<typeof loadChartFacts>>;
 interface ModelView { id: string; title: string; description: string; width: number | undefined }
 interface NavItem { group: string; href: string; title: string; order: number }
 
@@ -53,7 +54,7 @@ const loadSite = (atlas: Atlas, out: string, { model, audits, rules, reflexion }
         if (r.code !== 0) yield* Console.error(`atlas: ${failure}\n` + (r.stderr || r.stdout).slice(-800));
         return r.code === 0;
       }) : Effect.succeed(false);
-    const changes = ((yield* Effect.forEach(yield* listFiles(atlas.facts("changes"), ".json"), (f) => readJSON(f))) as Change[]).sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
+    const changes = (yield* Effect.forEach(yield* listFiles(atlas.facts("changes"), ".json"), (f) => readChange(atlas, path.basename(f, ".json")))).flatMap((c) => (c ? [c] : [])).sort((a, b) => a.date.localeCompare(b.date));
     const graphFacts = yield* loadFacts(atlas);
     const likec4Model = model ? yield* readJSON(atlas.build("likec4-model.json")) : null;
     const linked = !!likec4Model && !!atlas.config.repoUrl;
@@ -76,7 +77,7 @@ const loadSite = (atlas: Atlas, out: string, { model, audits, rules, reflexion }
       diagrams: new Map((yield* loadDiagrams(atlas)).flatMap((d) => (d.value ? [[d.id, d.value] as const] : []))),
       evals: Object.fromEntries((yield* loadEvals(atlas)).flatMap(({ id, value }) => (value ? [[id, value] as const] : []))),
       agentFiles: new Map((yield* texts(atlas.content("agent-files"))).map((a) => [a.rel, a.text])),
-      facts: { hot: yield* readJSON(atlas.facts("hotspots.json"), []), coup: yield* readJSON(atlas.facts("coupling.json"), []), clusters: yield* readJSON(atlas.facts("clusters.json"), null), modules: yield* readJSON(atlas.facts("modules.json"), {}), gs: yield* readJSON(atlas.facts("git-summary.json"), null) } as ChartFacts,
+      facts: yield* loadChartFacts(atlas),
       likec4Model,
       viewerOk: yield* build(["build", src, "-o", path.join(out, "model"), "--base", "./", "--use-hash-history", "--customization", path.join(ROOT, "site/src/ModelViewer.ts"), "--title", `${atlas.config.name} architecture`], "likec4 build failed; the model page will list views without the viewer"),
       inlineOk: yield* build(["gen", "webcomponent", src, "-o", path.join(out, "assets", "likec4-views.js")], "likec4 gen webcomponent failed; model views render as links"),
@@ -356,13 +357,13 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
 
 type ChartView = { title: string; render: (f: ChartFacts, cap: (t: string) => string) => string };
 const CHART_VIEWS: Record<Chart, ChartView> = {
-  hotspots: { title: "Change hotspots", render: (f, cap) => bars(f.hot.slice(0, 15).map((h) => ({ label: h.entity, value: h.revisions, ctx: h.with_test > h.revisions / 2 })), (v) => `${v} revisions`) + cap(`Revisions per file over ${f.gs?.months ?? "?"} months (${f.gs?.commits ?? "?"} commits). Gray: more than half of those changes came with the file's tests.`) },
+  hotspots: { title: "Change hotspots", render: (f, cap) => bars(f.hot.slice(0, 15).map((h) => ({ label: h.entity, value: h.revisions, ctx: h.with_test > h.revisions / 2 })), (v) => `${v} revisions`) + cap(`Revisions per file over ${f.gs.months} months (${f.gs.commits} commits). Gray: more than half of those changes came with the file's tests.`) },
   coupling: { title: "Files that change together", render: (f, cap) => bars(f.coup.slice(0, 15).map((c) => ({ label: `${c.entity.split("/").slice(-2).join("/")} ↔ ${c.coupled.split("/").slice(-2).join("/")}`, value: c.degree, ctx: c.imports })), (v) => `${v}%`) + cap(`Share of commits that change both files. Blue: no import between them (hidden coupling); gray: they import each other.`) },
   clusters: { title: "Import clusters vs modules", render: (f, cap) => {
-    const c = f.clusters;
-    if (!c?.imports || c.imports.skipped) return `<p class="ui-muted">No clusters (install uv to run the clustering step).</p>`;
-    const split = c.imports.split_modules.slice(0, 12);
-    return `<p>Leiden clusters on the import graph agree with the module layout at ARI <b>${c.imports.ari_vs_modules}</b> (1 = identical). With co-change added: ARI ${c.combined?.ari_vs_modules ?? "n/a"}.</p>` + bars(split.map((s: { module: string; clusters: number }) => ({ label: s.module, value: s.clusters })), (v) => `${v} clusters`) + cap("Modules whose files fall into more than one import cluster: the layout and the dependencies disagree here.");
+    const imports = f.clusters && clustered(f.clusters.imports), combined = f.clusters && clustered(f.clusters.combined);
+    if (!imports) return `<p class="ui-muted">No clusters (install uv to run the clustering step).</p>`;
+    const split = imports.split_modules.slice(0, 12);
+    return `<p>Leiden clusters on the import graph agree with the module layout at ARI <b>${imports.ari_vs_modules}</b> (1 = identical). With co-change added: ARI ${combined?.ari_vs_modules ?? "n/a"}.</p>` + bars(split.map((s) => ({ label: s.module, value: s.clusters })), (v) => `${v} clusters`) + cap("Modules whose files fall into more than one import cluster: the layout and the dependencies disagree here.");
   } },
   modules: { title: "Module sizes", render: (f, cap) => bars(Object.entries(f.modules).filter(([, m]) => m.files).sort((a, b) => b[1].loc - a[1].loc).slice(0, 20).map(([k, m]) => ({ label: k, value: m.loc })), (v) => `${v} lines`) + cap("Non-test lines per module.") },
 };

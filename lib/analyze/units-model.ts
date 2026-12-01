@@ -43,7 +43,7 @@ export function generatedSpec(handC4: string[]) {
   ];
 }
 
-export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, files }: { units: Units | null; entries: Entry[]; graph: Graph; owner: Record<string, string>; files: Files }) {
+export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, files }: { units: Units | null; entries: readonly Entry[]; graph: Graph; owner: Record<string, string>; files: Files }) {
   if (!units) return { note: "no framework units in facts/units.json (no adapter for this code); components come from folders" };
   const cfgExt = config.model?.externals ?? {};
   const areaOfFile = (f: string): string | undefined => owner[f];

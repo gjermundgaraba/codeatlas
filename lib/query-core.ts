@@ -2,22 +2,22 @@ import { declOf, entryId, entryNamed, findScopes, nearNameHint, type Decl, type 
 import { cycles, layerOrder, lift, pageRank } from "./digraph.ts";
 import { EDGES, EDGE_RANK, finestEdges, follows, importGraph, typeOnly, type EdgeKind } from "./edges.ts";
 
-type IndexFile = Pick<FileRecord, "module" | "test" | "loc"> & { defs: Pick<Def, "name" | "start">[] };
+type IndexFile = Pick<FileRecord, "module" | "test" | "loc"> & { defs: readonly Pick<Def, "name" | "start">[] };
 export interface IndexFacts {
-  graph: { decls: Record<string, Omit<Decl, "exported">>; refs: Graph["refs"] };
+  graph: { decls: Readonly<Record<string, Omit<Decl, "exported">>>; refs: Graph["refs"] };
   units: Units | null;
-  entries: Entry[];
+  entries: readonly Entry[];
   names: Names;
-  files: Record<string, IndexFile>;
-  fileEdges: FileEdge[];
-  owner: Record<string, string>;
-  moduleOrder: string[];
+  files: Readonly<Record<string, IndexFile>>;
+  fileEdges: readonly FileEdge[];
+  owner: Readonly<Record<string, string>>;
+  moduleOrder: readonly string[];
 }
 export interface Node {
   id: string; label: string; file?: string; line?: number; end?: number; kind?: string; test?: boolean; module?: string;
   layer?: Layer; service?: Service;
 }
-interface Edge { from: string; to: string; kind: EdgeKind; file: string; line: number; count?: number | undefined; names?: string[] }
+interface Edge { from: string; to: string; kind: EdgeKind; file: string; line: number; count?: number | undefined; names?: readonly string[] }
 export type Index = ReturnType<typeof buildIndex>;
 export type QueryOpts = { types?: unknown; tests?: unknown; depth?: unknown; limit?: unknown };
 export type Params = Record<string, string | undefined>;
@@ -463,8 +463,8 @@ export function packFacts({ graph, units, entries, names, files, fileEdges, owne
     moduleOrder, units, entries,
     files: fl.map((f): [string, string, number, number, [string, number][]] => { const r = files[f]; return [f, r.module, r.test ? 1 : 0, r.loc, (r.defs ?? []).map((d): [string, number] => [d.name, d.start])]; }),
     decls: ids.map((id): [number, string, string, number, number] => { const d = graph.decls[id]; return [fi.get(d.file)!, d.name, d.kind, d.start, d.end]; }),
-    refs: graph.refs.map((r): [number, number, number, number, number[]] => [di.get(r.from)!, di.get(r.to)!, r.kind === "type" ? 1 : 0, r.count ?? 1, r.lines]),
-    edges: fileEdges.map((e): [number, number, number, number, string[], number] => [fi.get(e.from)!, fi.get(e.to)!, e.typeOnly ? 1 : 0, e.weight, e.names, e.line]),
+    refs: graph.refs.map((r): [number, number, number, number, readonly number[]] => [di.get(r.from)!, di.get(r.to)!, r.kind === "type" ? 1 : 0, r.count ?? 1, r.lines]),
+    edges: fileEdges.map((e): [number, number, number, number, readonly string[], number] => [fi.get(e.from)!, fi.get(e.to)!, e.typeOnly ? 1 : 0, e.weight, e.names, e.line]),
     owner: fl.map((f) => owner[f] ?? null),
     scopes: Object.fromEntries(Object.values(names.scopes).map((s) => [s.id, s.parent ?? null])),
     impls: names.impls, ifaceImpls: names.ifaceImpls, sites: names.sites.filter((s) => s.via === "define"),
@@ -476,7 +476,7 @@ export function unpackFacts(p: Packed): IndexFacts {
   const decls: Record<string, { file: string; name: string; kind: string; start: number; end: number }> = {}, ids: string[] = [];
   for (const [fi, name, kind, start, end] of p.decls) { const id = `${fl[fi]}#${name}`; ids.push(id); decls[id] = { file: fl[fi], name, kind, start, end }; }
   const refs = p.refs.map(([a, b, t, count, lines]) => ({ from: ids[a], to: ids[b], kind: t ? "type" as const : "value" as const, count, lines }));
-  const fileEdges = p.edges.map(([a, b, t, weight, names, line]) => ({ from: fl[a], to: fl[b], typeOnly: !!t || undefined, weight, names, line }));
+  const fileEdges = p.edges.map(([a, b, t, weight, names, line]) => ({ from: fl[a], to: fl[b], ...(t ? { typeOnly: true as const } : {}), weight, names, line }));
   const owner = Object.fromEntries(fl.map((f, i) => [f, p.owner[i]]).filter((x): x is [string, string] => !!x[1]));
   const scopes = Object.fromEntries(Object.entries(p.scopes).map(([id, parent]) => { const [file, name] = id.split("#"); return [id, { id, file, name, ...(parent ? { parent } : {}) }]; }));
   return { graph: { decls, refs }, units: p.units, entries: p.entries, names: { scopes, impls: p.impls, ifaceImpls: p.ifaceImpls, sites: p.sites }, files, fileEdges, owner, moduleOrder: p.moduleOrder };

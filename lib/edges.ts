@@ -12,13 +12,13 @@ export const follows = (k: EdgeKind, types: boolean) => k !== "provides" && (typ
 export const declName = (id: string) => id.split("#")[1] ?? id;
 
 export interface Endpoint { id: string; file?: string; node?: string; external?: string; package?: string; export?: string }
-export interface Edge { from: Endpoint; to: Endpoint; kind: EdgeKind; file: string; line: number; count?: number; names?: string[] }
+export interface Edge { from: Endpoint; to: Endpoint; kind: EdgeKind; file: string; line: number; count?: number; names?: readonly string[] }
 
 interface EdgeFacts {
-  graph: { decls: Record<string, { file: string; start: number }>; refs: Ref[] };
+  graph: { decls: Readonly<Record<string, { file: string; start: number }>>; refs: readonly Ref[] };
   units: Units | null;
-  entries: Entry[];
-  fileEdges: Pick<FileEdge, "from" | "to" | "typeOnly" | "line" | "names">[];
+  entries: readonly Entry[];
+  fileEdges: readonly Pick<FileEdge, "from" | "to" | "typeOnly" | "line" | "names">[];
 }
 
 const unit = (id: string): Endpoint => (id.startsWith("external:") ? { id, external: id.slice(9) } : { id, file: id.split("#")[0], node: id });
@@ -76,7 +76,7 @@ export function packageEdges(files: Files, graph: Pick<Graph, "decls" | "package
   return edges;
 }
 
-export function importGraph(files: Record<string, { test?: boolean }>, fileEdges: Pick<FileEdge, "from" | "to" | "typeOnly">[], { types }: { types: boolean }): Digraph {
+export function importGraph(files: Record<string, { test?: boolean }>, fileEdges: readonly Pick<FileEdge, "from" | "to" | "typeOnly">[], { types }: { types: boolean }): Digraph {
   const g: Digraph = {};
   for (const e of fileEdges) if (!files[e.from]?.test && (types || !e.typeOnly)) (g[e.from] ??= []).push(e.to);
   return g;

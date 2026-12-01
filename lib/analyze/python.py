@@ -105,7 +105,7 @@ def add_scope(f, node, name, parent):
     if sid in scopes:
         sid += f"@{node.lineno}"
     scopes[sid] = {"id": sid, "file": f, "name": sid.split("#", 1)[1], "start": node.lineno, "end": node.end_lineno,
-                   "parent": parent, "fn": isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or None}
+                   **({"parent": parent} if parent else {}), **({"fn": True} if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else {})}
     node_scope[node] = sid
     return sid
 

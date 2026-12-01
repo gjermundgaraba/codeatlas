@@ -1,6 +1,7 @@
 // This adapter uses the TypeScript 6 compiler's JavaScript API, which the TypeScript 7 native compiler does not provide.
 import path from "node:path";
 import ts from "typescript";
+import type * as Types from "effect/Types";
 import type { Decl, Files, PackageRef, Ref } from "../facts.ts";
 
 export type TsContext = ReturnType<typeof analyzeTs>["ctx"];
@@ -13,7 +14,7 @@ const KIND: Partial<Record<ts.SyntaxKind, string>> = {
 };
 
 
-export function analyzeTs({ target, files, jsFiles, tracked, packageDirs }: { target: string; files: Files; jsFiles: string[]; tracked: string[]; packageDirs: ReadonlyMap<string, string> }) {
+export function analyzeTs({ target, files, jsFiles, tracked, packageDirs }: { target: string; files: Types.DeepMutable<Files>; jsFiles: string[]; tracked: string[]; packageDirs: ReadonlyMap<string, string> }) {
   const abs = (f: string) => path.join(target, f);
   const rel = (p: string) => path.relative(target, p).split(path.sep).join("/");
   const fileSet = new Set(Object.keys(files));
@@ -181,7 +182,7 @@ export function analyzeTs({ target, files, jsFiles, tracked, packageDirs }: { ta
   };
   const isMemberOfValue = (n: ts.Identifier) => ts.isPropertyAccessExpression(n.parent) && n.parent.name === n && !((aliased(sym(n.parent.expression))?.flags ?? 0) & ts.SymbolFlags.Module);
   const memberNamedBy = (n: ts.Identifier) => ts.isPropertyAccessExpression(n.parent) && n.parent.expression === n ? n.parent.name.text : ts.isQualifiedName(n.parent) && n.parent.left === n ? n.parent.right.text : null;
-  const refs = new Map<string, Ref>(), packageRefs = new Map<string, PackageRef>();
+  const refs = new Map<string, Types.DeepMutable<Ref>>(), packageRefs = new Map<string, Types.DeepMutable<PackageRef>>();
   for (const [f, sf] of sources) {
     const topLevelId = `${f}#(top-level)`;
     for (const stmt of sf.statements) {

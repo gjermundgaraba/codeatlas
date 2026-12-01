@@ -1,25 +1,26 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
+import type * as Types from "effect/Types";
 import { plural } from "./util.ts";
-import { loadFacts, exec, exists, gitIn, makeDirectory, makeTempDirectory, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
+import { exec, exists, gitIn, makeDirectory, makeTempDirectory, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
+import { loadFacts } from "./load-facts.ts";
 import { loadClaims } from "./content.ts";
 import { analyzeGraph } from "./analyze/graph.ts";
 import { gitSignals } from "./analyze/git-signals.ts";
 import { writeOwners } from "./analyze/model.ts";
 import { cycles, layerOrder, lift } from "./digraph.ts";
 import { EDGES, depEdges, follows, importGraph } from "./edges.ts";
-import { parseRules, ruleFacts, runRules, violationLabel, type EvidenceRow } from "./rules.ts";
-import type { FileEdge } from "./facts.ts";
+import { parseRules, ruleFacts, runRules, violationLabel } from "./rules.ts";
+import type { Change, FileEdge } from "./facts.ts";
 import { reflexion } from "./reflexion.ts";
 
 const COUPLING_MIN = 50;
 const LIMIT = 40;
 
 type Snapshot = Effect.Success<ReturnType<typeof snapshot>>;
-type Range = [number, number];
-interface ChangedFile { path: string; from: string | undefined; added: number; removed: number; binary: boolean; hunks: { old: Range; new: Range }[] }
-interface CompChange { id: string; files: number; added: number; removed: number; change: string }
-export type Change = Effect.Success<ReturnType<typeof compare>>;
+type Range = readonly [number, number];
+type ChangedFile = Types.DeepMutable<Change["files"][number]>;
+type CompChange = Types.Mutable<Change["components"][number]>;
 
 export const diff = (atlas: Atlas, range: string, { id }: { id?: string } = {}) => Effect.scoped(Effect.gen(function* () {
   const [baseArg, headArg] = range.includes("..") ? range.split(/\.\.\.?/) : [range, "HEAD"];
@@ -64,7 +65,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const oldPath = (f: ChangedFile) => f.from ?? f.path;
   const touches = (a: number, b: number, [x, y]: Range) => (y >= x ? a <= y && b >= x : x >= a && x <= b);
 
-  const decls: { id: string; file: string; name: string; kind: string; change: string; start: number; end: number; headFile?: string }[] = [];
+  const decls: Types.Mutable<Change["decls"]> = [];
   const touched = new Set<string>();
   for (const [k, d] of Object.entries(H.graph.decls)) {
     const f = byPath.get(d.file);
@@ -126,7 +127,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const baseCycles = new Set(compCycles(B).map((c) => c.join(",")));
   const newCycles = compCycles(H).filter((c) => !baseCycles.has(c.join(",")));
 
-  let rulesBroken: { rule: string; statement: string; what: string; evidence: EvidenceRow[] }[] | null = null;
+  let rulesBroken: Change["risks"]["rulesBroken"] = null;
   const rulesFile = atlas.content("rules.md");
   if (yield* exists(rulesFile)) {
     const text = yield* readText(rulesFile);
@@ -135,7 +136,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
     rulesBroken = [...keys(H)].filter(([k]) => !kb.has(k)).map(([, v]) => ({ rule: v.rule, statement: v.statement, what: violationLabel(v), evidence: v.evidence.slice(0, 3) }));
   }
 
-  let divergences: { level: string; from: string; to: string; evidence: { file: string; line: number; detail: string }[] }[] | null = null;
+  let divergences: Change["risks"]["divergences"] = null;
   const model = yield* readJSON(atlas.build("likec4-model.json"), null);
   if (model) {
     const rows = (S: Snapshot) => { const r = reflexion(atlas.config, model, { ...S, head: S.rev }); return new Map(Object.values(r.levels).flat().filter((x) => x.class === "divergence" && !x.weak).map((x) => [`${x.level}\t${x.from}\t${x.to}`, x])); };
@@ -145,13 +146,13 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
 
   const { coupling } = yield* gitSignals(H.a.git, H.files, H.fileEdges, atlas.config.gitMonths);
   const changed = new Set(files.map((f) => f.path));
-  const missingPartners: { changed: string; partner: string; degree: number; shared: number; imports: boolean }[] = [];
+  const missingPartners: Types.Mutable<Change["risks"]["missingPartners"]> = [];
   for (const c of coupling) {
     if (c.degree < COUPLING_MIN) continue;
     for (const [a, b] of [[c.entity, c.coupled], [c.coupled, c.entity]]) if (changed.has(a) && !changed.has(b) && H.files[b] !== undefined) missingPartners.push({ changed: a, partner: b, degree: c.degree, shared: c.shared, imports: c.imports });
   }
 
-  let claims: { id: string; page: string; claim: string }[] | null = null;
+  let claims: Change["risks"]["staleClaims"] = null;
   const all = yield* loadClaims(atlas);
   if (all[0]?.head === base) {
     const oldHunks = new Map(files.map((f) => [oldPath(f), f.hunks.map((h) => h.old)]));
@@ -163,7 +164,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const other = files.filter((f) => !compOfFile.has(f)).map((f) => f.path);
   if (other.length) filesByComp.push({ component: "(no component)", files: other });
 
-  const result = {
+  const result: Change = {
     id, base, head, subject: (yield* atlas.git("log", "-1", "--format=%s", head)).trim(), date: (yield* atlas.git("log", "-1", "--format=%cI", head)).trim(), commits: +(yield* atlas.git("rev-list", "--count", `${base}..${head}`)).trim(),
     files, decls, components: [...comps.values()], neighbors: [...neighbors].sort(), edgesAdded, edgesRemoved,
     context: [...eH].filter(([k, e]) => eB.has(k) && (comps.has(e.from) || comps.has(e.to))).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(e.edges) })),
