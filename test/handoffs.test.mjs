@@ -22,7 +22,7 @@ const setConfig = (fn) => {
   fs.writeFileSync(p, JSON.stringify(c, null, 1));
 };
 
-test("a fresh atlas builds before any agent stage and analyze preserves hand edits", () => {
+test("a fresh atlas with its one dependency declared builds before any other agent stage, and analyze preserves hand edits", () => {
   const b = f.atlas("build");
   assert.equal(b.code, 0, b.out);
   assert.match(b.out, /no problems/);
@@ -54,11 +54,20 @@ test("a fresh atlas builds before any agent stage and analyze preserves hand edi
   f.write(model, starter);
 });
 
-test("reflexion warnings fold into one count line", () => {
+test("a divergence that is not weak fails check until it is declared or listed as drift, and a drift entry that matches nothing fails", () => {
+  const intended = f.read("content/model/intended.c4");
+  fs.rmSync(path.join(f.dir, "content/model/intended.c4"));
   const c = f.atlas("check");
-  assert.match(c.out, /^reflexion: container: 1 divergence \(1 warned: api -> store\); component: 1 divergence \(1 warned: /m);
-  assert.doesNotMatch(c.out, /reflexion divergence/);
-  assert.match(f.atlas("check", "--warnings").out, /warning: reflexion divergence \(container\): system\.api -> system\.store/);
+  assert.equal(c.code, 1, c.out);
+  assert.match(c.out, /reflexion divergence \(container\): system\.api -> system\.store is not declared.*reflexion\.drift/);
+  const why = "the API should reach the store through a queue";
+  setConfig((x) => { x.reflexion = { drift: [{ from: "system.api", to: "system.store", why }, { from: "system.api.src", to: "system.store.src", why }, { from: "system.store", to: "system.api", why: "gone" }, { from: "system", to: "system", why: "everything" }] }; });
+  const listed = f.atlas("check");
+  assert.match(listed.out, /^reflexion: container: 1 divergence \(1 judged drift\); component: 1 divergence \(1 judged drift\)/m);
+  assert.deepEqual(listed.out.match(/reflexion\.drift: .*/g), ["reflexion.drift: system.store -> system.api matches no divergence; remove it, or name the elements by their full ids", "reflexion.drift: system -> system joins an element to itself or its own parent or child; name the two elements the dependency joins"]);
+  assert.doesNotMatch(listed.out, /reflexion divergence/);
+  setConfig((x) => { delete x.reflexion; });
+  f.write("content/model/intended.c4", intended);
 });
 
 test("container titles reach the model from atlas.json, and the first matching component rule wins", () => {
@@ -69,6 +78,7 @@ test("container titles reach the model from atlas.json, and the first matching c
       { container: "store", id: "orders", title: "Orders", paths: ["^packages/store/src/orders\\.ts$"] },
       { container: "store", id: "storage", title: "Storage", paths: ["^packages/store/src/"] },
     ];
+    c.reflexion = { drift: [{ from: "system.store.orders", to: "system.store.storage", why: "orders reaches into the storage's array" }] };
   });
   const a = f.atlas("analyze");
   assert.equal(a.code, 0, a.out);
@@ -168,6 +178,8 @@ test("a declared relation from an element nested in a component is checked as th
 });
 
 test("a relation tagged #fromParent or #toParent is declared between an element and its parent", () => {
+  const intended = f.read("content/model/intended.c4");
+  fs.rmSync(path.join(f.dir, "content/model/intended.c4"));
   f.write("content/model/intent.c4", `model {
   system.api -> system.store 'everything uses the store' {
     #fromParent
@@ -190,6 +202,7 @@ test("a relation tagged #fromParent or #toParent is declared between an element 
   assert.match(f.atlas("reflexion", "--class", "convergence").out, /allowed by system\.api -> system\.store #(from|to)Parent/, "a row names the relation as intent.c4 declares it");
   assert.deepEqual([r.declared, r.allowing], [0, 2], "a relation that can never be an absence is not counted as checked");
   fs.rmSync(path.join(f.dir, "content/model/intent.c4"));
+  f.write("content/model/intended.c4", intended);
 });
 
 test("a claim audited wrong or partial, then rewritten and marked fixed, passes check", () => {
@@ -740,6 +753,7 @@ test("the component views analyze writes stay within the view budget for a dense
   setConfig((c) => {
     c.model.containers = ["store", "api", "hub"].map((id) => ({ id, title: `packages/${id}`, paths: [`packages/${id}/`] }));
     c.model.components = mods.map((i) => ({ container: "hub", id: `m${i}`, title: `m${i}`, paths: [`^packages/hub/src/m${i}/`] }));
+    c.reflexion = { drift: mods.flatMap((i) => mods.filter((j) => j !== i).map((j) => ({ from: `system.hub.m${i}`, to: `system.hub.m${j}`, why: "every module imports every other" }))) };
   });
   const a = f.atlas("analyze");
   assert.equal(a.code, 0, a.out);
@@ -826,8 +840,9 @@ export class ${name} extends Context.Service<${name}, { readonly run: () => numb
   f.writeRepo("packages/api/src/checkout-flow.ts", user("Checkout", "../../store/src/"));
   f.git("add", ".");
   f.git("commit", "-qm", "services");
-  const original = f.read("atlas.json");
-  setConfig((c) => { c.model.componentsFrom = "units"; });
+  const original = f.read("atlas.json"), intended = f.read("content/model/intended.c4");
+  fs.rmSync(path.join(f.dir, "content/model/intended.c4"));
+  setConfig((c) => { c.model.componentsFrom = "units"; c.reflexion = { drift: [...(c.reflexion?.drift ?? []), { from: "system.store.jobs", to: "system.store.src", why: "the restock job reaches the services beside it" }] }; });
   assert.equal(f.atlas("analyze").code, 0);
   f.write("content/model/views.c4", "views {\n  view containers {\n    include system, system.*\n  }\n  view apiStore {\n    include system.api, system.store\n  }\n}\n");
   const r = f.atlas("check");
@@ -836,6 +851,7 @@ export class ${name} extends Context.Service<${name}, { readonly run: () => numb
   const declared = f.atlas("check");
   assert.equal(declared.code, 0, declared.out);
   fs.rmSync(path.join(f.dir, "content/model/declared.c4"));
+  f.write("content/model/intended.c4", intended);
   assert.doesNotMatch(r.out, /views\.c4:\d+ storeComponents/);
   f.write("content/model/views.c4", "views {\n  view containers {\n    include system, system.*\n    include system.api -> system.store with { title 'orders and stock' }\n  }\n}\n");
   const ok = f.atlas("check");

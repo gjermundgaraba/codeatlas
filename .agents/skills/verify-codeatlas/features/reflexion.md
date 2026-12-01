@@ -15,14 +15,14 @@
 ## How to get to it (user POV)
 
 - `atlas reflexion [--level container|component|unit] [--class …] [--evidence n] [--json]` from the atlas.
-- `atlas check`, which counts divergences and absences as warnings, or problems under `reflexion.strict` in `atlas.json`.
+- `atlas check`, which fails a divergence that is not weak until it is declared or listed under `reflexion.drift` in `atlas.json`, and counts absences as warnings, or problems under `reflexion.strict`.
 - `reflexion.html` on the built site, in the navigation's Architecture group, and its Home card.
 
 ## Driving it with the atlas CLI and agent-browser
 
 Preconditions:
 
-- The README's baseline atlas. Its model declares no relation, so the one real dependency, `system.api -> system.store`, is a divergence.
+- The README's baseline atlas with `content/model/intended.c4` deleted, so the model declares no relation and the one real dependency, `system.api -> system.store`, is a divergence.
 
 - **Text.** Run `$A reflexion`. The container level reads `0 convergences, 1 divergences (0 weak), 0 absences` with `divergence  system.api -> system.store  [not declared]  uses ×1` and evidence at `packages/api/src/server.ts:5` (the import on `:1` is carried by that reference); the component level shows `system.api.src -> system.store.src` the same way.
 - **Filter.** Run `$A reflexion --level component --class divergence --evidence 1`. After the header, only the component level prints, with its one evidence line. The totals of every level print under the header, before the rows.
@@ -38,11 +38,11 @@ Preconditions:
   }
   ```
 
-- **Bound source.** Set `"reflexion": {"bind": [{"element": "payments", "imports": ["^stripe$"]}]}` in `atlas.json`, and write `content/model/intent.c4` with `payments = external 'Payments'` and `payments -> system.api 'confirms payments'`, each citing `⟦packages/api/src/server.ts#L5⟧`. `$A reflexion` reports no absence, its header says `1 not checkable (1 start outside the code)`, and it lists `outside  payments -> system.api 'confirms payments': payments is outside the code, and the code only shows dependencies that start in it` under `not checkable:`. `$A build`: `reflexion.html` reads `Not checkable: 1 start outside the code.` under its tiles, linking to the section that lists it. Delete the file and the setting.
+- **Bound source.** Set `"reflexion": {"bind": [{"element": "payments", "imports": ["^stripe$"]}]}` in `atlas.json`, and write `content/model/intent.c4` with `payments = external 'Payments'` and `payments -> system.api 'confirms payments'`, each citing `⟦packages/api/src/server.ts#L5⟧`. `$A reflexion` reports no absence, its header says `1 not checkable (1 start outside the code)`, and it lists `outside  payments -> system.api 'confirms payments': payments is outside the code, and the code only shows dependencies that start in it` under `not checkable:`. `$A build --force`: `reflexion.html` reads `Not checkable: 1 start outside the code.` under its tiles, linking to the section that lists it. Delete the file and the setting.
 - **Runtime.** Declare `system.store -> system.api 'calls back over HTTP'` with `#runtime` and evidence `⟦packages/api/src/server.ts#L3⟧`. `$A reflexion` lists it under `not checkable:` as `runtime`, and no absence. Declare `system.api -> system.store 'saves orders over HTTP'` with `#runtime` too: it is a container convergence and not under `not checkable:`. Delete both.
 - **Unit level.** Set `"componentsFrom": "units"` under `model` in `atlas.json`, then commit two Effect services to `$REPO` in `packages/store/src` and one in `packages/api/src` that yields one of them, and run `$A analyze` in a new disposable atlas (the recipe commits). `facts/unit-map.json` maps each service's declarations to `<container>.<area>.<unit>`. Declare `system.api.src.<user> -> system.store.src.<used>` and `system.api.src.<other> -> system.store.src.<used>` for a third api service that yields nothing; `$A reflexion --level unit` shows the first as a convergence and the second as an absence.
 - **JSON.** Run `$A reflexion --json`. It parses, `levels.container` has one row with `"class":"divergence"`, and `unchecked` is `[]`.
-- **Page.** `$A build`, then open `reflexion.html`. It has images named `Reflexion arrows between containers` and `… components`, each with a `path.rx-arrow.divergence`, and the row `#rx-container-0` reads `api → store`. Click a point on the container arrow; the row gets class `sel` and its details open. Fill the `Filter rows` searchbox with `zzz`; the row hides, and with `store` it shows again.
+- **Page.** `$A build --force`, then open `reflexion.html`. It has images named `Reflexion arrows between containers` and `… components`, each with a `path.rx-arrow.divergence`, and the row `#rx-container-0` reads `api → store`. Click a point on the container arrow; the row gets class `sel` and its details open. Fill the `Filter rows` searchbox with `zzz`; the row hides, and with `store` it shows again.
 
 ## Gotchas
 
