@@ -125,6 +125,16 @@ test("a model view with more relations than twice its elements fails check", () 
   fs.rmSync(path.join(f.dir, "content/model/crowd.c4"));
 });
 
+test("atlas model lists what a view draws, a node it draws with no edge, and an edge its include names that LikeC4 leaves out", () => {
+  f.write("content/model/nest.c4", "model {\n  box = external 'Box' {\n    inner = external 'Inner'\n  }\n  lonely = person 'Lonely'\n  lonely -> box 'uses'\n}\nviews {\n  view nest {\n    include box, box.inner, lonely, system\n    include box -> box.inner\n    exclude lonely -> box\n  }\n}\n");
+  const r = f.atlas("model", "nest");
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^nest: nest \(element view\): 3 nodes, 0 edges, inside 1 box$/m, r.out);
+  assert.match(r.out, /drawn with no edge: box\.inner, lonely, system$/m, "an excluded relation leaves its ends standing");
+  assert.match(r.out, /left out: box -> box\.inner: LikeC4 draws no edge between an element and one nested in it$/m);
+  fs.rmSync(path.join(f.dir, "content/model/nest.c4"));
+});
+
 test("a scoped model view that resolves a top-level element's name to a nested element fails check", () => {
   const model = (view) => `model {\n  store = external 'App store' {\n    metadata {\n      evidence '⟦README.md#L1⟧'\n    }\n  }\n}\nviews {\n${view}\n}\n`;
   f.write("content/model/scoped.c4", model("  view shop of system {\n    include store\n  }"));

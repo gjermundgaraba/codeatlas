@@ -20,7 +20,9 @@ metadata {
 - An element cites what it is: its main code, its config, or the lines that name an external system (its client, its base URL). A relation cites the line that makes the call, the import, the query or the config entry, and those lines must reach the target: the files `facts/model-map.json` assigns to it or the lines it cites. Tag a relation that runs outside imports, such as an HTTP call or a queue between containers, `#runtime`, so reflexion never reports it missing; where no code connects its ends, its evidence cites the lines that make the call, whatever else they name.
 - What you cannot cite stays out of the model.
 - Write an apostrophe inside a single-quoted string as `\'`, and a deployment view as `deployment view <id> { … }`, not `view`.
-- `include x.**` draws only the descendants of `x` that have a relation to something drawn, so an environment or node where nothing has an edge, such as a sandbox host, silently drops out; name each such node in the include (`include sandboxes, sandboxes.host, sandboxes.host.machine`).
+- In a deployment view, `include x.**` draws only the descendants of `x` that have a relation to something drawn, so an environment or node where nothing has an edge, such as a sandbox host, silently drops out; name each such node in the include (`include sandboxes, sandboxes.host, sandboxes.host.machine`). In an element view, `include x.**` draws every descendant of `x`, so excluding relations, before or after, can leave one standing with no edge; exclude it by name.
+- LikeC4 draws no edge between an element and one nested in it, so put a node that its parent's relation reaches, such as a volume, beside it, not inside it.
+- `node <codeatlas>/bin/atlas.ts model <view>` lists what a view draws: its nodes and edges, the nodes it draws with no edge, and each edge its `include a -> b` lines name that LikeC4 left out. Run it on every view you write, and fix what it draws that its question does not need.
 
 ## Draw edges where the call is
 

@@ -1,6 +1,6 @@
 # Set up an atlas
 
-An author points `atlas init` at a git checkout to get an atlas directory, runs `atlas analyze` to compute the facts every stage reads, checks progress with `atlas status`, and hands each stage's brief to a subagent with `atlas brief <stage>`.
+An author points `atlas init` at a git checkout to get an atlas directory, runs `atlas analyze` to compute the facts every stage reads, checks progress with `atlas status`, lists what each model view draws with `atlas model`, and hands each stage's brief to a subagent with `atlas brief <stage>`.
 
 ## Sub-features
 
@@ -9,13 +9,14 @@ An author points `atlas init` at a git checkout to get an atlas directory, runs 
 - `analyze-facts` writes `facts/` (inventory, graph, repo map, git signals, clusters, `SUMMARY.md`), the starter `content/model/system.c4` when it is missing, and `content/model/components.generated.c4` every time.
 - `analyze-keeps-edits` leaves hand-edited model files untouched on a rerun.
 - `status-rows` lists what exists and what is missing.
+- `model-views` lists each model view's nodes, boxes and edges, the nodes it draws with no edge, and each edge an `include a -> b` names that LikeC4 left out, with why.
 - `brief-fill` prints a stage brief with the atlas, target, reader and codeatlas path filled in.
 - `atlas-dir` finds the atlas from `--atlas`, `$ATLAS_DIR`, or the working directory and its parents.
 
 ## How to get to it (user POV)
 
 - `atlas init <target-repo> [--out <dir>] [--name <name>] [--repo-url <url>]`; `--out` defaults to `./atlas-<target name>`, and `repoUrl` to the target's GitHub `origin`.
-- `atlas analyze`, `atlas status` and `atlas brief <stage>` from inside the atlas, or from anywhere with `--atlas <dir>` or `ATLAS_DIR=<dir>`.
+- `atlas analyze`, `atlas status`, `atlas model [view…]` and `atlas brief <stage>` from inside the atlas, or from anywhere with `--atlas <dir>` or `ATLAS_DIR=<dir>`.
 
 ## Driving it with the atlas CLI and agent-browser
 
@@ -27,6 +28,7 @@ Preconditions:
 - **Status before analyze.** Run `$A status`. Exit 0; `facts (atlas analyze)` reads `MISSING`, `model (.c4 files)` reads `0` and `built site` reads `no`.
 - **Analyze.** Run `$A analyze`. Exit 0; its `graph:` line counts the fixture's 4 files and 2 import edges, and a `model:` line names `content/model/components.generated.c4`. `facts/SUMMARY.md`, `content/model/system.c4` and `content/model/components.generated.c4` exist.
 - **Status after analyze.** Run `$A status`. `facts (atlas analyze)` reads `yes` and `model (.c4 files)` reads `2`.
+- **Model views.** Write `content/model/views.c4` as `views { view nest { include system, system.api, system.store; include system -> system.api } }` (one rule per line). `$A model nest` exits 0 and prints `nest: nest (element view): 2 nodes, 1 edge, inside 1 box`, the edge `system.api -> system.store`, and `left out: system -> system.api: LikeC4 draws no edge between an element and one nested in it`. `$A model nope` exits 1 and lists the views. Delete the file.
 - **Hand edits survive.** Change the `description` line in `content/model/system.c4`, rerun `$A analyze`, and grep for the new text. It is still there.
 - **Brief.** Run `$A brief rules | sed -n 3p`. It names `$REPO` and `$ATLAS/content/rules.md`. `$A brief rules | grep -cE '\{\{(ATLAS|TARGET|READER)\}\}|<codeatlas>'` prints `0`. `$A brief nope` exits 1 and lists the valid stages.
 - **Find the atlas.** From `/tmp`, run `ATLAS_DIR="$ATLAS" $A status` and `$A --atlas "$ATLAS" status`. Both print the same rows as inside the atlas. From `/tmp` without either, `$A status` exits 1 with `atlas: no atlas.json in /tmp or its parents; …`.

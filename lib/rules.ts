@@ -1,5 +1,5 @@
 import path from "node:path";
-import { CITE_RE, plural, pluralWord } from "./util.ts";
+import { CITE_RE, plural, pluralWord, sample } from "./util.ts";
 import { cycles, scc, shortestCycle } from "./digraph.ts";
 import { EDGES, EDGE_RANK, declName, depEdges, packageEdges, typeOnly, type Edge, type EdgeKind, type Endpoint } from "./edges.ts";
 import type { Facts } from "./load-facts.ts";
@@ -210,9 +210,10 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
   };
   const unmatched = (s: Selector, kinds: Set<EdgeKind>) => {
     const elsewhere = [...new Set(facts.edges.filter((e) => !kinds.has(e.kind) && (one(s, e.from) || one(s, e.to))).map((e) => e.kind))];
-    if (elsewhere.length) return `${s.raw} is only on ${elsewhere.join(", ")} edges, which the rule's edges: leaves out`;
+    const reached = s.kind === "external" ? [...new Set(facts.edges.filter((e) => kinds.has(e.kind)).flatMap((e) => [e.from.external, e.to.external]).filter((x) => x !== undefined).map((x) => `external:${x}`))] : [];
+    if (elsewhere.length) return `${s.raw} is only on ${elsewhere.join(", ")} edges, which the rule's edges: leaves out${reached.length ? `; edges of those kinds reach ${sample(reached, 6)}` : ""}`;
     const exported = s.kind === "package" && s.memberRe ? [...new Set(facts.edges.filter((e) => e.to.package && s.re.test(e.to.package) && e.to.export).map((e) => e.to.export))] : [];
-    if (exported.length) return `${s.raw} matches nothing: files import ${s.base}, but never its ${s.member}; they import ${exported.slice(0, 6).join(", ")}${exported.length > 6 ? ", …" : ""}`;
+    if (exported.length) return `${s.raw} matches nothing: files import ${s.base}, but never its ${s.member}; they import ${sample(exported, 6)}`;
     return `${s.raw} matches nothing in the files or on any edge: either it is misspelt or the code has none${s.kind === "unit" ? ", or it names something inside a unit, such as a local function or a named generator, which is no unit" : ""}; look its name up with \`atlas query\` or in facts/`;
   };
   const evidence = (es: Edge[]): EvidenceRow[] => [...es].sort((a, b) => EDGE_RANK[a.kind] - EDGE_RANK[b.kind]).slice(0, 4).map((e) => ({ file: e.file, line: e.line, kind: e.kind, what: describe(e) }));
@@ -239,7 +240,7 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
       considered = pool.filter((e) => side(c.from!, e.from));
       hits = considered.filter((e) => side(c.to!, e.to));
     } else if (c.type === "only") {
-      considered = pool.filter((e) => side(c.to!, e.to) && !side(c.to!, e.from));
+      considered = pool.filter((e) => side(c.to!, e.to) && !side(c.to!, e.from) && e.from.file !== e.to.file);
       hits = considered.filter((e) => !side(c.from!, e.from));
     } else {
       considered = pool.filter((e) => c.sets!.some((s) => side(s, e.from)));
@@ -295,7 +296,7 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
   }
 
   function finish(res: RuleResult, errs: RuleError[]) {
-    if (!errs.length && !res.checked) errs.push({ at: at(res.line), message: `examines no edge once its ! exclusions, tests: and edges: apply${res.skippedTests ? ` (${res.skippedTests} start in test files; tests: include checks them)` : ""}${res.type === "only" ? "; only: A -> B skips edges that start inside B, so to limit what B's own files do, write forbid: B, !A -> <target>" : ""}` });
+    if (!errs.length && !res.checked) errs.push({ at: at(res.line), message: `examines no edge once its ! exclusions, tests: and edges: apply${res.skippedTests ? ` (${res.skippedTests} start in test files; tests: include checks them)` : ""}${res.type === "only" ? "; only: A -> B skips edges that start inside B or in the file of the B they reach, so to limit what B's own files do, write forbid: B, !A -> <target>" : ""}` });
     res.errors = errs.map((e) => `${e.at}: ${e.message}`);
     res.staleExceptions = res.exceptions.filter((x) => !x.excused.length);
     res.exceptions = res.exceptions.filter((x) => x.excused.length);
