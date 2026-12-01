@@ -505,7 +505,7 @@ export const idleWorker = pollTable(ignoreJob, idleLane);
   const r = f.atlas("flow", "submitJob", "--json");
   assert.equal(r.code, 0, r.out);
   const scopes = JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]);
-  assert.deepEqual(scopes.slice(0, 7), ["submitJob", "insertJob", "pollTable", "handleJob", "think", "reply", "drainResults"], scopes.join("\n"));
+  assert.deepEqual(scopes.slice(0, 6), ["submitJob", "insertJob", "pollTable", "handleJob", "reply", "drainResults"], scopes.join("\n"));
   assert.equal(JSON.parse(r.out).steps.find((s) => s.flow.scope.endsWith("#reply")).flow.when, undefined, r.out);
   assert.deepEqual(JSON.parse(r.out).steps.find((s) => s.flow.scope.endsWith("#handleJob")).branches?.map((b) => b.flow.scope.split("#")[1]), ["valid"], r.out);
   assert.deepEqual(JSON.parse(r.out).steps.find((s) => s.flow.scope.endsWith("#pollTable")).branches?.map((b) => b.flow.scope.split("#")[1]), ["counted"], r.out);
@@ -513,7 +513,7 @@ export const idleWorker = pollTable(ignoreJob, idleLane);
   const toTable = (q) => JSON.parse(f.atlas("flow", "submitJob", "--to", q, "--json").out).steps.map((s) => s.flow.scope.split("#")[1]);
   assert.deepEqual(toTable('"app".Jobs'), ["submitJob", "insertJob"]);
   const via = f.atlas("flow", "submitJob", "--via", "notify", "--json");
-  assert.deepEqual(JSON.parse(via.out).steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 8), [...scopes.slice(0, 6), "drainResults", "notify"], via.out);
+  assert.deepEqual(JSON.parse(via.out).steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 7), [...scopes.slice(0, 5), "drainResults", "notify"], via.out);
   const shared = f.atlas("flow", "submitJob", "--via", "reply", "--json");
   const sharedScopes = JSON.parse(shared.out).steps.map((s) => s.flow.scope.split("#")[1]);
   assert.deepEqual(sharedScopes.slice(0, 3), scopes.slice(0, 3), shared.out);
@@ -640,6 +640,7 @@ export function main() {
   assert.ok(talked.some((c) => c.endsWith(" conversation.admit")), talked.join("\n"));
   const tool = JSON.parse(f.atlas("flow", "remind_me", "--to", "Notes.add", "--json").out);
   assert.deepEqual(tool.steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 3), ["remindTool.execute", "Reminder.phases.remind", "Notes.layer.add"], JSON.stringify(tool.steps));
+  assert.equal(tool.steps[0].from, "some-tasks", "a tool the library calls back starts from the library");
   assert.ok(tool.flow.choices.some((c) => c.startsWith("Reminder.phases.remind,")), JSON.stringify(tool.flow.choices));
   const nudge = JSON.parse(f.atlas("flow", "nudgeNow", "--to", "Notes.add", "--json").out);
   const nudged = nudge.steps.flatMap((s) => [s, ...(s.branches ?? [])]).map((s) => s.flow.scope.split("#")[1]);
@@ -1145,7 +1146,7 @@ export const outboxWorker = Layer.effectDiscard(Effect.gen(function* () {
   assert.deepEqual([plainSteps.at(-1).flow.scope.split("#")[1], plainSteps.flatMap((s) => (s.branches ?? []).map((b) => b.flow.scope.split("#")[1]))], ["post", ["markSent"]], plain.out);
 });
 
-test("atlas flow --to shows what the target step does and points a step at the next step it calls", () => {
+test("atlas flow --to shows what the target step does and leaves no step without an arrow where the trace knows one", () => {
   f.writeRepo("packages/machines/src/machines.ts", `import { Effect } from "effect";
 import { HttpClient } from "@effect/platform/HttpClient";
 import { sql } from "some-db";
@@ -1177,9 +1178,42 @@ export const machines = (id: string) => Effect.gen(function* () {
   const r = f.atlas("flow", "machines", "--to", "setup", "--json");
   assert.equal(r.code, 0, r.out);
   const steps = JSON.parse(r.out).steps;
-  assert.deepEqual(steps.map((s) => [s.flow.scope.split("#")[1], s.to]), [["machines", "machines"], ["machines.claim", "claims"], ["machines.make", "setup"], ["setup", ""]], r.out);
+  assert.deepEqual(steps.map((s) => [s.flow.scope.split("#")[1], s.to]), [["machines", "machines"], ["machines.claim", "claims"], ["machines.make", "POST /machines"], ["setup", "setup"]], r.out);
   assert.deepEqual(steps[1].expect, ["INSERT"], r.out);
   assert.deepEqual(steps[3].flow.stops.map((s) => s.split(" (")[0]), ["store: writes machines"], r.out);
+  f.writeRepo("packages/api/src/sandboxes.ts", `import { Effect } from "effect";
+import { HttpClient } from "@effect/platform/HttpClient";
+
+export const make = (id: string) => Effect.gen(function* () {
+  const http = yield* HttpClient;
+  yield* http.post("/sandboxes");
+  yield* http.post(\`/sandboxes/\${id}/host\`);
+});
+
+export const ensure = (id: string) => Effect.gen(function* () {
+  const http = yield* HttpClient;
+  const existing = yield* http.get("/sandboxes");
+  if (existing === undefined) {
+    return yield* make(id);
+  }
+  yield* http.post(\`/sandboxes/\${id}/resume\`);
+});
+`);
+  f.writeRepo("packages/api/src/start.ts", `import { sql } from "some-db";
+import { ensure } from "./sandboxes.js";
+
+export function start(id: string) {
+  sql\`INSERT INTO machines (id) VALUES (\${id})\`;
+  return ensure(id);
+}
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "sandboxes");
+  assert.equal(f.atlas("analyze").code, 0);
+  const started = f.atlas("flow", "start", "--to", "POST /sandboxes", "--json");
+  assert.deepEqual(JSON.parse(started.out).steps.map((s) => [s.flow.scope.split("#")[1], s.from, s.to, s.lines]), [["start", undefined, "api.src", [[4, 7]]], ["ensure", "api.src", "POST /sandboxes", [[4, 8], [10, 17]]]], started.out);
+  const handed = f.atlas("flow", "start", "--to", "POST /sandboxes", "--then", "handleRequest", "--json");
+  assert.equal(JSON.parse(handed.out).steps.find((s) => s.flow.scope.endsWith("#handleRequest"))?.from, "POST /sandboxes", handed.out);
 });
 
 test("atlas flow --to keeps on the path a second route that calls a helper on the way to the target again, when the target does no I/O", () => {

@@ -436,21 +436,26 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     }
   };
   const fromOf = (n: TraceNode) => n.via.kind === "queue" ? n.via.table : viaSystem(n.via) ?? (n.parent ? unitOf(n.parent) : undefined);
-  const handOffs = (n: TraceNode, name: (x: string) => string = (x) => x) => [...n.stops.map((s) => ({ at: s.site, site: s.site, passed: unlessCount(s.site), to: handOff(s) })), ...folded(n).flatMap((k) => passing(k, unlessCount(k.via.site)).map((h) => ({ at: k.via.site, site: h.s.site, passed: h.passed, to: handOff(h.s) })))]
+  const pastReturn = (n: TraceNode, s: Site) => n.kids.some((k) => spine.has(k) && k.cond?.kind === "guard" && !!s.unless?.some((g) => g.line === k.cond!.line));
+  const handOffs = (n: TraceNode, name: (x: string) => string = (x) => x) => [...ran(n).map((s) => ({ at: s.site, site: s.site, passed: unlessCount(s.site), to: handOff(s) })), ...folded(n).flatMap((k) => passing(k, unlessCount(k.via.site)).map((h) => ({ at: k.via.site, site: h.s.site, passed: h.passed, to: handOff(h.s) })))]
     .flatMap((h) => h.to && name(h.to) !== name(fromOf(n) ?? "") ? [{ ...h, to: name(h.to) }] : []);
   const handing = (n: TraceNode, from: string | undefined): { to: string; into?: TraceNode } => {
     const own = lane(unitOf(n));
     if (n.crossed?.kind === "queue") return { to: n.crossed.to };
     if (own !== from) return { to: own };
-    const calls = n.kids.filter((k) => (!k.cond || spine.has(k)) && (chosen.has(k) || below(k))).map((k) => ({ at: k.via.site, site: k.via.site, passed: unlessCount(k.via.site), into: stepIn(k), to: lane(unitOf(stepIn(k))) })).filter((c) => c.to !== own);
+    const calls = n.kids.filter((k) => (!k.cond || spine.has(k)) && !pastReturn(n, k.via.site) && (chosen.has(k) || below(k))).map((k) => ({ at: k.via.site, site: k.via.site, passed: unlessCount(k.via.site), into: stepIn(k), to: lane(unitOf(stepIn(k))) })).filter((c) => c.to !== own && (branches.has(c.into) || !!handing(c.into, c.to).to));
     const next = [...handOffs(n, lane).map((h) => ({ ...h, into: undefined })), ...calls].sort((a, b) => a.passed - b.passed || order.get(a.at)! - order.get(b.at)! || order.get(a.site)! - order.get(b.site)!)[0];
     return next ?? { to: "" };
   };
   const below = (n: TraceNode): boolean => n.kids.some((k) => chosen.has(k) || below(k));
   const stepIn = (n: TraceNode): TraceNode => chosen.has(n) ? n : stepIn(n.kids.find((k) => chosen.has(k) || below(k))!);
-  const folded = (n: TraceNode) => n.kids.filter((k) => !k.cond && !chosen.has(k) && !below(k));
+  const folded = (n: TraceNode) => n.kids.filter((k) => !k.cond && !chosen.has(k) && !below(k) && !pastReturn(n, k.via.site));
+  const ran = (n: TraceNode) => n.stops.filter((s) => !pastReturn(n, s.site));
   const unlessCount = (s: Site) => s.unless?.length ?? 0;
-  const passing = (n: TraceNode, passed: number): { s: Stop; passed: number }[] => [...n.stops.map((s) => ({ s, passed: passed + unlessCount(s.site) })), ...folded(n).flatMap((k) => passing(k, passed + unlessCount(k.via.site)))];
+  const passing = (n: TraceNode, passed: number): { s: Stop; passed: number }[] => {
+    if (n.repeats) return acts(n) ? passing(n.repeats, passed) : [];
+    return [...ran(n).map((s) => ({ s, passed: passed + unlessCount(s.site) })), ...folded(n).flatMap((k) => passing(k, passed + unlessCount(k.via.site)))];
+  };
   const foldedStops = (n: TraceNode) => passing(n, 0).map((h) => h.s);
   const goal = (n: TraceNode) => n.hit || !!n.crossed || viaScopes.has(n.scope);
   const onward = (n: TraceNode) => n.kids.filter((k) => chosen.has(k) || below(k));
@@ -502,7 +507,11 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     };
     all.push(...place(0));
   }
-  const asStep = new Set(all.map((r) => r.n));
+  const handover = new Map<TraceNode, string>(hops.slice(1).flatMap((h, i) => {
+    const end = hops[i].flatMap(runOrder).flatMap((n) => n.stops).find((st) => st.kind === "target"), to = end && siteActs(end.site);
+    return to ? [[h[0], to]] : [];
+  }));
+  const asStep = new Set(all.map((r) => r.n)), branches = new Set(all.filter((r) => r.branch).map((r) => r.n));
   const stepUnder = (n: TraceNode): boolean => asStep.has(n) || n.kids.some(stepUnder);
   const boundsOf = (r: StepRec) => {
     const n = r.n, bounds = [];
@@ -558,7 +567,7 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     const [first, last] = ent ? [ent.line, ent.end] : [n.start, n.end];
     const handedOver = n.stops.flatMap((s) => s.site.via === "register" || s.site.via === "define" ? s.site.handlers : []).map((h) => scopes[h]).filter((h) => h?.file === n.file).map((h): Span => [h.start, h.start]);
     const next = new Set<Site>(onward(n).map((k) => k.via.site));
-    const ranked = n.keys.toSorted((a, b) => +!next.has(a) - +!next.has(b) || +!writtenTo(a).length - +!writtenTo(b).length || condRank(a.cond) - condRank(b.cond));
+    const ranked = n.keys.filter((s) => !pastReturn(n, s)).toSorted((a, b) => +!next.has(a) - +!next.has(b) || +!writtenTo(a).length - +!writtenTo(b).length || condRank(a.cond) - condRank(b.cond));
     const keyed = ranked.filter((s) => s.file === n.file).slice(0, 5).map((s): Span => [s.line, Math.min(s.end, s.line + 6)]);
     const passed = ahead(n).flatMap((s) => s.unless ?? []).map((g): Span => [g.line, Math.min(g.end, g.line + 3)]);
     const marks = [...handedOver, ...keyed, ...passed], reach = Math.max(first, ...marks.map(([, b]) => b));
@@ -586,8 +595,8 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
       : undefined;
     const own = rootBound(n.via), parts = own ? [own] : [r.lead && rootBound(r.lead.via), boundsOf(r)].filter((b) => !!b);
     const bound = parts.length ? { kind: parts[0].kind, note: parts.map((b) => b.note).join("; then ") } : undefined;
-    const handedBy = r.lead ? fromOf(r.lead) : r.parentStep && n.via.kind !== "queue" && !viaSystem(n.via) ? unitOf(r.parentStep.n) : fromOf(n);
-    const from = r.parentStep?.into === n ? r.parentStep.json!.to : handedBy && lane(handedBy);
+    const handedBy = r.lead ? viaSystem(n.via) ?? fromOf(r.lead) : r.parentStep && n.via.kind !== "queue" && !viaSystem(n.via) ? unitOf(r.parentStep.n) : fromOf(n);
+    const from = r.parentStep?.into === n ? r.parentStep.json!.to : handedBy ? lane(handedBy) : handover.get(r.lead ?? n);
     const arrow = r.branch ? undefined : handing(n, from);
     r.into = arrow?.into;
     const sc = scopeOf(n.scope);
@@ -614,6 +623,14 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     return out;
   };
   for (const r of all) r.json = node(r);
+  for (const r of all) {
+    const callee = () => all.find((x) => x.parentStep === r && !x.branch);
+    for (let next = callee(); !r.branch && r.json!.to === "" && next?.n.file === r.n.file; next = callee()) {
+      r.json = joined(r.json!, next.json!);
+      all.splice(all.indexOf(next), 1);
+      for (const x of all) if (x.parentStep === next) x.parentStep = r;
+    }
+  }
   const steps: Step[] = [];
   for (const r of all) {
     if (r.branch) (r.parentStep!.json!.branches ??= []).push(stripOut(r.json!));
@@ -726,6 +743,14 @@ const onPath = (n: TraceNode, test: (scope: string) => boolean) => { for (let p:
 const shortId = (id: string) => (id.startsWith("external:") ? id.slice(9) : id.split("#")[1] ?? id);
 const slug = (s: string) => s.toLowerCase().replace(/\(.*$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "flow";
 const stripOut = ({ out, from, to, branches, ...rest }: Step): Branch => rest;
+const joined = (a: Step, b: Step): Step => ({
+  ...a,
+  to: b.to ?? "",
+  lines: merge([...a.lines, ...b.lines].map(([x, y = x]): Span => [x, y]), 0),
+  expect: [...new Set([...a.expect, ...b.expect])].slice(0, 4),
+  ...(a.boundary || b.boundary ? { boundary: a.boundary && b.boundary ? { kind: a.boundary.kind, note: `${a.boundary.note}; then ${b.boundary.note}` } : (a.boundary ?? b.boundary)! } : {}),
+  flow: { ...a.flow, calls: [...a.flow.calls, ...b.flow.calls], stops: [...a.flow.stops, ...b.flow.stops] },
+});
 function merge(spans: Span[], gap: number) {
   const s = spans.filter(([a]) => a > 0).sort((x, y) => x[0] - y[0]);
   const out: Span[] = [];
