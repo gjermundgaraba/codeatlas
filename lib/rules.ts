@@ -214,7 +214,7 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
     if (elsewhere.length) return `${s.raw} is only on ${elsewhere.join(", ")} edges, which the rule's edges: leaves out`;
     const exported = s.kind === "package" && s.memberRe ? [...new Set(facts.edges.filter((e) => e.to.package && s.re.test(e.to.package) && e.to.export).map((e) => e.to.export))] : [];
     if (exported.length) return `${s.raw} matches nothing: files import ${s.base}, but never its ${s.member}; they import ${exported.slice(0, 6).join(", ")}${exported.length > 6 ? ", …" : ""}`;
-    return `${s.raw} matches nothing in the files or on any edge: either it is misspelt or the code has none; look its name up with \`atlas query\` or in facts/`;
+    return `${s.raw} matches nothing in the files or on any edge: either it is misspelt or the code has none${s.kind === "unit" ? ", or it names something inside a unit, such as a local function or a named generator, which is no unit" : ""}; look its name up with \`atlas query\` or in facts/`;
   };
   const evidence = (es: Edge[]): EvidenceRow[] => [...es].sort((a, b) => EDGE_RANK[a.kind] - EDGE_RANK[b.kind]).slice(0, 4).map((e) => ({ file: e.file, line: e.line, kind: e.kind, what: describe(e) }));
 

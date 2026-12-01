@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -262,6 +263,13 @@ test("a failing git command prints an atlas error, not a stack trace, and exits 
   assert.equal(bad.code, 1, bad.out);
   assert.match(bad.out, /^atlas: Command failed: git /);
   assert.doesNotMatch(bad.out, /\n\s+at /);
+});
+
+test("output piped to a reader that stops early ends quietly", () => {
+  const bin = path.resolve(import.meta.dirname, "../bin/atlas.ts");
+  const r = spawnSync("bash", ["-c", `set -o pipefail; "${process.execPath}" "${bin}" reflexion --json | true`], { cwd: f.dir, encoding: "utf8" });
+  assert.equal(r.stderr, "");
+  assert.equal(r.status, 0);
 });
 
 test("atlas flow starts from a file:line inside a declaration, as the walkthrough brief promises, and check guides the writer through its skeleton", () => {
