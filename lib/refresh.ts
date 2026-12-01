@@ -1,22 +1,21 @@
 import * as Effect from "effect/Effect";
-import { exists, listFiles, readJSONL, readText, writeJSON, writeText, type Atlas } from "./io.ts";
+import { exists, listFiles, readText, writeJSON, writeText, type Atlas } from "./io.ts";
 import { AtlasError, citation, hash16 } from "./util.ts";
-import type { Claim, Evidence } from "./content.ts";
+import { loadClaims, type LineEvidence } from "./content.ts";
 
-type Cited = Extract<Evidence, { start: number }>;
-type Move = Cited & { newStart: number; newEnd: number };
+type Move = LineEvidence & { newStart: number; newEnd: number };
 
 export const refresh = (atlas: Atlas, rev = "HEAD", { relink = false } = {}) => Effect.gen(function* () {
-  const claims: Claim[] = yield* readJSONL(atlas.build("claims.jsonl"));
+  const claims = yield* loadClaims(atlas);
   if (!claims.length) return yield* new AtlasError({ message: "no build/claims.jsonl; run `atlas check` first" });
-  const head = claims[0].head!;
+  const head = claims[0]!.head;
   const target = (yield* atlas.git("rev-parse", rev)).trim();
   const atHead = atlas.at(head);
   const atRev = atlas.at(target);
   const changed = new Set((yield* atlas.git("diff", "--name-only", head, target)).split("\n").filter(Boolean));
   const result = { from: head, to: target, changedFiles: changed.size, ok: 0, moved: [] as { id: string; page: string; moves: Move[] }[], stale: [] as { id: string; page: string; line: number | undefined; claim: string; evidence: string[] }[], gone: [] as string[], relinked: undefined as number | undefined };
   for (const c of claims) {
-    const evs = c.evidence.filter((e): e is Cited => !!e.path && e.ok);
+    const evs = c.evidence.filter((e): e is LineEvidence => "path" in e && e.ok);
     if (!evs.length) continue;
     let state = "ok";
     const moves: Move[] = [];

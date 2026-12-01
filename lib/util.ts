@@ -48,6 +48,8 @@ export function decodeJSON<S extends Schema.ConstraintDecoder<unknown>>(schema: 
   if (Result.isSuccess(r)) return { value: r.success, problems: [] };
   return { problems: formatIssue(r.failure.issue).issues.map((i) => `${i.message}${i.path?.length ? ` (${i.path.join(".")})` : ""}`) };
 }
+export const decodeJSONL = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, raw: string) =>
+  raw.split("\n").flatMap((l, i) => (l.trim() ? [{ line: i + 1, ...decodeJSON(schema, l) }] : []));
 
 export const hash16 = (text: string) => crypto.createHash("sha256").update(text).digest("hex").slice(0, 16);
 export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c as "&"]);

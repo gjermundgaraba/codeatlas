@@ -3,18 +3,28 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { marked, type Token, type Tokens } from "marked";
 import { exists, listFiles, readText, type Atlas } from "./io.ts";
-import { CITE_RE, decodeJSON, overBudget } from "./util.ts";
+import { AtlasError, CITE_RE, decodeJSON, decodeJSONL, overBudget } from "./util.ts";
 
 export const VERDICTS = ["confirmed", "partial", "wrong", "unsupported"] as const;
 export type Verdict = (typeof VERDICTS)[number];
-export type Evidence =
-  | { path: string; start: number; end: number; ok: boolean; sha256?: string; error?: string }
-  | { commit: string; ok: boolean; path?: undefined };
-export type ClaimKind = "page" | "rules" | "walkthrough" | "view" | "model";
-export interface Claim {
-  id: string; key: string; kind: ClaimKind; page: string; line?: number; claim: string;
-  evidence: Evidence[]; head?: string;
-}
+const LineEvidence = Schema.Struct({ path: Schema.String, start: Schema.Number, end: Schema.Number, ok: Schema.Boolean, sha256: Schema.optionalKey(Schema.String), error: Schema.optionalKey(Schema.String) });
+export type LineEvidence = typeof LineEvidence.Type;
+const Evidence = Schema.Union([LineEvidence, Schema.Struct({ commit: Schema.String, ok: Schema.Boolean })]);
+export type Evidence = typeof Evidence.Type;
+const Claim = Schema.Struct({
+  id: Schema.String, key: Schema.String, kind: Schema.Literals(["page", "rules", "walkthrough", "view", "model"]), page: Schema.String,
+  line: Schema.optionalKey(Schema.Number), claim: Schema.String, evidence: Schema.Array(Evidence),
+});
+export type Claim = typeof Claim.Type;
+const ClaimRow = Schema.Struct({ ...Claim.fields, head: Schema.String });
+export const loadClaims = (atlas: Atlas) => Effect.gen(function* () {
+  const file = atlas.build("claims.jsonl");
+  if (!(yield* exists(file))) return [];
+  const rows = decodeJSONL(ClaimRow, yield* readText(file));
+  const bad = rows.find((r) => r.problems.length);
+  if (bad) return yield* new AtlasError({ message: `build/claims.jsonl:${bad.line}: ${bad.problems.join("; ")}; rerun \`atlas check\`` });
+  return rows.flatMap((r) => (r.value ? [r.value] : []));
+});
 export interface Problem { file: string; text: string; pending?: true }
 export interface Audit { page: string; claim?: string; verdict: Verdict; note: string; by: string; fixed?: boolean }
 
@@ -100,8 +110,7 @@ export type EvalFile = typeof EvalFile.Type;
 const VerdictRow = Schema.Struct({ id: Schema.String, key: Schema.String, text: Schema.String, verdict: Schema.Literals(VERDICTS), note: Schema.String, by: Schema.String, supersedes: Schema.optionalKey(Schema.String) });
 const FixRow = Schema.Struct({ key: Schema.String, fixed: Schema.Literal(true) });
 const decodeRows = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, files: string[]) =>
-  Effect.map(Effect.forEach(files, (f) => Effect.map(readText(f), (raw) =>
-    raw.split("\n").flatMap((l, i) => l.trim() ? [{ file: path.basename(f), line: i + 1, ...decodeJSON(schema, l) }] : []))), (rows) => rows.flat());
+  Effect.map(Effect.forEach(files, (f) => Effect.map(readText(f), (raw) => decodeJSONL(schema, raw).map((r) => ({ file: path.basename(f), ...r })))), (rows) => rows.flat());
 export const loadAudits = (atlas: Atlas) => Effect.gen(function* () {
   const files = yield* listFiles(atlas.content("audits"), ".jsonl");
   const fixes = atlas.content("audits", "fixes.jsonl");
@@ -109,13 +118,13 @@ export const loadAudits = (atlas: Atlas) => Effect.gen(function* () {
 });
 
 const EVIDENCE_RE = /^(.+?)#L(\d+)(?:-L(\d+))?$/;
-const Evidence = Schema.String.check(Schema.isPattern(EVIDENCE_RE, { message: "evidence must be path#La-Lb" }));
+const DiagramEvidence = Schema.String.check(Schema.isPattern(EVIDENCE_RE, { message: "evidence must be path#La-Lb" }));
 export const DiagramFile = Schema.Struct({
   title: Schema.String,
   kind: Schema.Literals(["flow", "sequence"]).pipe(Schema.withDecodingDefault(Effect.succeed("flow" as const))),
   caption: Schema.optionalKey(Schema.String),
-  nodes: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String, sub: Schema.optionalKey(Schema.String), evidence: Schema.optionalKey(Evidence), highlight: Schema.optionalKey(Schema.Boolean) })),
-  edges: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String, label: Schema.String, evidence: Evidence, highlight: Schema.optionalKey(Schema.Boolean), dashed: Schema.optionalKey(Schema.Boolean) })),
+  nodes: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String, sub: Schema.optionalKey(Schema.String), evidence: Schema.optionalKey(DiagramEvidence), highlight: Schema.optionalKey(Schema.Boolean) })),
+  edges: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String, label: Schema.String, evidence: DiagramEvidence, highlight: Schema.optionalKey(Schema.Boolean), dashed: Schema.optionalKey(Schema.Boolean) })),
 });
 
 export function parsePage(rel: string, raw: string) {

@@ -2,7 +2,7 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import { loadFacts, exists, listFiles, readJSON, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Facts, type Io, type Lines } from "./io.ts";
 import { CITE_RE, citedRange, describeSize, hash16, overBudget } from "./util.ts";
-import { CHARTS, EMBED_RE, citationGroups, uncitedEndings, loadAudits, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type Problem, type Evidence, type EvidenceRange, type ParsedDiagram } from "./content.ts";
+import { CHARTS, EMBED_RE, citationGroups, uncitedEndings, loadAudits, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type Problem, type Evidence, type EvidenceRange, type LineEvidence, type ParsedDiagram } from "./content.ts";
 import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
 import { parseRules, ruleFacts, runRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./query.ts";
@@ -26,16 +26,15 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const todos: string[] = [];
 
   const evidenceFor = (file: string, p: string, a: number, b: number, where: string, read: Lines = lines) => Effect.gen(function* () {
-    const ev: Extract<Evidence, { start: number }> = { path: p, start: a, end: b, ok: false };
-    if (read === lines && !tracked.has(p)) ev.error = "untracked path";
-    else {
-      const L = yield* read(p);
-      if (!L) ev.error = "missing at atlas commit";
-      else if (a < 1 || b < a || b > L.length) ev.error = `range outside 1-${L.at(-1) === "" ? L.length - 1 : L.length}`;
-      else { ev.ok = true; ev.sha256 = hash16(L.slice(a - 1, b).join("\n")); }
-    }
-    if (!ev.ok) problem(file, `${where}: ${p}#L${a}-L${b} ${ev.error}`);
-    return ev;
+    const fail = (error: string): LineEvidence => {
+      problem(file, `${where}: ${p}#L${a}-L${b} ${error}`);
+      return { path: p, start: a, end: b, ok: false, error };
+    };
+    if (read === lines && !tracked.has(p)) return fail("untracked path");
+    const L = yield* read(p);
+    if (!L) return fail("missing at atlas commit");
+    if (a < 1 || b < a || b > L.length) return fail(`range outside 1-${L.at(-1) === "" ? L.length - 1 : L.length}`);
+    return { path: p, start: a, end: b, ok: true, sha256: hash16(L.slice(a - 1, b).join("\n")) } satisfies LineEvidence;
   });
   const citations = (file: string, items: RegExpExecArray[], where: string, read: Lines = lines): Io<Evidence[]> => Effect.forEach(items, (m) => m[4]
     ? Effect.map(hasCommit(m[4]), (ok): Evidence => { if (!ok) problem(file, `${where}: unknown commit ${m[4]}`); return { commit: m[4]!, ok }; })
@@ -157,8 +156,8 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const description = item.description?.md ?? item.description?.txt ?? item.description ?? "";
       if (/\bTODO:/.test(`${item.title ?? ""} ${description}`)) todos.push(where);
       const evidence = yield* citations("model", [...String(item.metadata?.evidence ?? "").matchAll(CITE_RE)], where);
-      if (!evidence.some((e) => e.path)) problem("model", `${where}: cites no lines; its evidence needs a ⟦path#La-Lb⟧ citation (see \`atlas brief model\`)`);
-      const ranges = evidence.flatMap((e) => (e.path && e.ok ? [e] : []));
+      if (!evidence.some((e) => "path" in e)) problem("model", `${where}: cites no lines; its evidence needs a ⟦path#La-Lb⟧ citation (see \`atlas brief model\`)`);
+      const ranges = evidence.flatMap((e) => ("path" in e && e.ok ? [e] : []));
       if (kind === "element") code.set(key, ranges);
       if (kind === "relation" && !generated(item) && !crossesNoCode.has(key)) relations.push({ where, target: item.target.model, ranges });
       if (!generated(item)) claims.push({ id: `model/${kind}/${label}`, key: hash16(`model\n${kind}\n${label}`), kind: "model", page: "model", claim: `${item.title ?? label}${description ? ": " + description : ""}`, evidence });

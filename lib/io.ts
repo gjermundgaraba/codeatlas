@@ -34,8 +34,6 @@ export const readJSON = (p: string, fallback?: unknown): Io<any> =>
     has ? Effect.flatMap(readText(p), (t) => Effect.try({ try: () => JSON.parse(t), catch: (e) => new AtlasError({ message: (e as Error).message }) }))
     : fallback !== undefined ? Effect.succeed(fallback) : Effect.fail(new AtlasError({ message: `missing ${p}` })));
 export const writeJSON = (p: string, v: unknown) => writeText(p, JSON.stringify(v, null, 1) + "\n");
-export const readJSONL = (p: string): Io<any[]> =>
-  Effect.flatMap(exists(p), (has) => (has ? Effect.flatMap(readText(p), (t) => Effect.try({ try: () => t.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l)), catch: (e) => new AtlasError({ message: (e as Error).message }) })) : Effect.succeed([])));
 export const writeJSONL = (p: string, rows: unknown[]) => writeText(p, rows.map((r) => JSON.stringify(r)).join("\n") + (rows.length ? "\n" : ""));
 
 export const listFiles = (dir: string, ext?: string): Io<string[]> =>
