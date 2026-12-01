@@ -29,7 +29,6 @@ Copy the shape of `<codeatlas>/templates/walkthrough.example.json`. Fields:
 - `background`: 2–5 `[term, explanation]` pairs the reader needs before step 1.
 - `intuition`: 1–2 paragraphs with an everyday analogy and the one or two mechanisms that make the flow safe or correct.
 - `omits`: one sentence on what the walkthrough leaves out and where that is covered.
-- `default`: the id of the step to show first, usually the most important one.
 - `steps`: 5–12 main steps. Each has `id`, `label` (2–5 words), `sub` (file or function), `path`, `lines` (a list of `[start, end]` ranges, 1-based inclusive), `expect` (2–4 exact substrings of those lines, so the check catches drift), `text` (2–4 sentences: what happens here and why it matters), and `out` (what this step hands to the next). A step may have `branches`: side paths with the same fields except `out`. A step or branch may have `boundary: {kind, note}` where control crosses something the code does not call directly.
 - `quiz`: 3–5 questions `{q, options, answer, why, node}`, where `answer` is the 0-based index of the right option and `node` is the step that explains it. Ask about the mechanisms, not trivia.
 
