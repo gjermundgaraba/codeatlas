@@ -7,7 +7,7 @@ export const chip = (k: string, href: string, file: string, start: number, end =
 
 export type CiteChip = (ev: CitedMap, evidence: { path: string; start: number; end: number; sha256?: string | undefined }, claimText: string) => string;
 
-/** Inline code that wraps only at `nameParts`; site.css keeps it `nowrap`, since Chrome otherwise breaks after a hyphen. */
+/** Chromium breaks after hyphens unless site.css sets `white-space: nowrap`, which still allows `<wbr>` breaks. */
 export const code = (text: string) => `<code>${nameParts(text).map(esc).join("<wbr>")}</code>`;
 
 export const commitChip = (href: string, sha: string) => `<a class="commit" href="${esc(href)}" target="_blank" rel="noopener">${esc(sha.slice(0, 8))}</a>`;
