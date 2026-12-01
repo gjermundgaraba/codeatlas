@@ -249,16 +249,16 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script></body></html>`;
 
   for (const w of walkthroughs) {
     const s = w.spec;
-    const snippet = (node: WalkthroughNode) => {
-      const parts = node.lines.map(([a, b]) => (lines(node.path) ?? []).slice(a - 1, b ?? a).map((l, i) => [a + i, l.replace(/\t/g, "  ")] as const));
+    const snippet = ({ path, lines: spans }: WalkthroughNode["code"][number]) => {
+      const parts = spans.map(([a, b]) => (lines(path) ?? []).slice(a - 1, b ?? a).map((l, i) => [a + i, l.replace(/\t/g, "  ")] as const));
       const flat = parts.flat().map(([, l]) => l);
       const indent = Math.min(...flat.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length), 99);
-      const code: ([number, string] | null)[] = [];
-      parts.forEach((p, i) => { if (i) code.push(null); for (const [n, l] of p) code.push([n, l.slice(indent === 99 ? 0 : indent)]); });
-      const a = node.lines[0][0], b = node.lines.at(-1)![1] ?? a;
-      return { ref: `${node.path}:${a}${b !== a ? `-${b}` : ""}`, code, gh: link.file(node.path, a, b) };
+      const rows: ([number, string] | null)[] = [];
+      parts.forEach((p, i) => { if (i) rows.push(null); for (const [n, l] of p) rows.push([n, l.slice(indent === 99 ? 0 : indent)]); });
+      const a = spans[0][0], b = spans.at(-1)![1] ?? a;
+      return { ref: `${path}:${a}${b !== a ? `-${b}` : ""}`, rows, gh: link.file(path, a, b) };
     };
-    const node = (n: WalkthroughNode) => ({ id: n.id, label: n.label, sub: n.sub, ...snippet(n), text: n.text, boundary: n.boundary });
+    const node = (n: WalkthroughNode) => ({ id: n.id, label: n.label, sub: n.sub, code: n.code.map(snippet), text: n.text, boundary: n.boundary });
     const steps = s.steps.map((st) => ({ ...node(st), out: st.out, branches: st.branches.map(node) }));
     const count = steps.length + steps.reduce((n, st) => n + st.branches.length, 0);
     const data: WalkthroughSpec = { title: s.title, sub: s.sub, background: s.background, intuition: s.intuition, omits: s.omits, steps, quiz: s.quiz };
@@ -405,8 +405,8 @@ const diagramGraph = (d: ParsedDiagram): Graph<Ref> => ({
 
 const walkthroughGraph = (w: typeof WalkthroughFile.Type): Graph<Ref> => {
   const arrows = w.steps.map((st) => {
-    const [start, end = start] = st.lines[0];
-    return { from: st.from, to: st.to, label: st.label, line: st.boundary ? "dashed" as const : "solid" as const, ref: { path: st.path, start, end, text: st.label } };
+    const [{ path, lines: [[start, end = start]] }] = st.code;
+    return { from: st.from, to: st.to, label: st.label, line: st.boundary ? "dashed" as const : "solid" as const, ref: { path, start, end, text: st.label } };
   });
   return { boxes: walkthroughLanes(w).map((id) => ({ id, title: id, paint: themedBox() })), arrows };
 };

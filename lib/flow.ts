@@ -602,9 +602,7 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
       label: "",
       sub: `${path.posix.basename(n.file)} · ${nameOf(n.scope)}`,
       ...(arrow ? { ...(from ? { from } : {}), to: arrow.to } : {}),
-      path: n.file,
-      lines,
-      expect,
+      code: [{ path: n.file, lines, expect }],
       text: "",
       ...(r.branch ? {} : { out: "" }),
       ...(bound ? { boundary: { kind: bound.kind, note: bound.note ?? "" } } : {}),
@@ -633,7 +631,7 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     if (r.branch) (r.parentStep!.json!.branches ??= []).push(stripOut(r.json!));
     else steps.push(r.json!);
   }
-  const boundaries = all.filter((r) => r.json!.boundary).map((r) => ({ step: r.json!.id, ...r.json!.boundary!, at: r.json!.path + ":" + r.json!.lines[0][0] }));
+  const boundaries = all.filter((r) => r.json!.boundary).map((r) => ({ step: r.json!.id, ...r.json!.boundary!, at: r.json!.code[0].path + ":" + r.json!.code[0].lines[0][0] }));
   const id = opts.id ?? slug(start.entry?.label ?? start.scope.split("#")[1]);
   const wt = {
     label: "",
@@ -651,7 +649,7 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
       choices: [...choices],
       boundaries,
       omitted,
-      note: "Derived from facts/calls.json. Fill in every empty label, text and out, the title, sub, background, intuition, omits and quiz; explain each step with a boundary. Keep path, lines and expect unless the code says otherwise; delete the flow fields when done.",
+      note: "Derived from facts/calls.json. Fill in every empty label, text and out, the title, sub, background, intuition, omits and quiz; explain each step with a boundary. Keep code unless the code says otherwise; delete the flow fields when done.",
     },
   };
   return { id, walkthrough: wt, boundaries, text: render(segments, start, boundaries, omitted, steps, opts.tree, [...choices], later, short, nameOf) };
@@ -745,8 +743,7 @@ const stripOut = ({ out, from, to, branches, ...rest }: Step): Branch => rest;
 const joined = (a: Step, b: Step): Step => ({
   ...a,
   to: b.to ?? "",
-  lines: merge([...a.lines, ...b.lines].map(([x, y = x]): Span => [x, y]), 0),
-  expect: [...new Set([...a.expect, ...b.expect])].slice(0, 4),
+  code: [{ path: a.code[0].path, lines: merge([...a.code[0].lines, ...b.code[0].lines].map(([x, y = x]): Span => [x, y]), 0), expect: [...new Set([...a.code[0].expect, ...b.code[0].expect])].slice(0, 4) }],
   ...(a.boundary || b.boundary ? { boundary: a.boundary && b.boundary ? { kind: a.boundary.kind, note: `${a.boundary.note}; then ${b.boundary.note}` } : (a.boundary ?? b.boundary)! } : {}),
   flow: { ...a.flow, calls: [...a.flow.calls, ...b.flow.calls], stops: [...a.flow.stops, ...b.flow.stops] },
 });
@@ -829,7 +826,7 @@ function render(segments: TraceNode<Root>[], start: Start, boundaries: { step: s
   if (tree) segments.forEach((r, i) => { if (i) out.push(crossedInto(r.via, nameOf, r.scope)); walk(r, "  "); });
   else {
     const line = (j: Step | Branch, mark: string) => {
-      out.push(`  ${mark} ${j.id.padEnd(24)} ${j.path}:${j.lines.map(([a, b]) => (a === b ? a : `${a}-${b}`)).join(",")}  ${j.flow.via}${j.flow.when ? `; ${j.flow.when}` : ""}`);
+      out.push(`  ${mark} ${j.id.padEnd(24)} ${j.code.map((c) => `${c.path}:${c.lines.map(([a, b]) => (a === b ? a : `${a}-${b}`)).join(",")}`).join(" ")}  ${j.flow.via}${j.flow.when ? `; ${j.flow.when}` : ""}`);
       for (const s of j.flow.stops.filter((x) => !/^(queue|callback|dynamic|unresolved)/.test(x)).slice(0, 4)) out.push(`        ■ ${s}`);
       if (j.boundary) out.push(`        ⚑ ${j.boundary.kind}: ${j.boundary.note}`);
     };

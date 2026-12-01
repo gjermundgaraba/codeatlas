@@ -281,7 +281,8 @@ test("a claim split mid-sentence is checked against every citation in its senten
 });
 
 test("check judges a walkthrough's size by main steps, its shape by field path, and fails a self-arrow, more than 8 lanes, an expect found elsewhere in its file and a range starting on a closing brace", () => {
-  const node = (id) => ({ id, label: id, text: "Handles the request.", path: "packages/api/src/server.ts", lines: [[3, 6]], expect: ["saveOrder(order)"] });
+  const cite = { path: "packages/api/src/server.ts", lines: [[3, 6]], expect: ["saveOrder(order)"] };
+  const node = (id, c = {}) => ({ id, label: id, text: "Handles the request.", code: [{ ...cite, ...c }] });
   const step = (id) => ({ ...node(id), from: "Client", to: "API" });
   const wt = (steps) => JSON.stringify({ label: "Order", title: "t", steps });
   f.write("content/walkthroughs/order.json", wt([1, 2, 3, 4, 5].map((i) => ({ ...step(`s${i}`), branches: [node(`s${i}a`), node(`s${i}b`)] }))));
@@ -289,12 +290,12 @@ test("check judges a walkthrough's size by main steps, its shape by field path, 
   assert.equal(ok.code, 0, ok.out);
   f.write("content/walkthroughs/order.json", wt(Array.from({ length: 13 }, (_, i) => step(`s${i}`))));
   assert.match(f.atlas("check").out, /walkthrough\/order: 13 main steps/);
-  const { expect, ...misspelt } = step("s2");
-  f.write("content/walkthroughs/order.json", wt([step("s0"), { ...step("s1"), lines: "3-6" }, { ...misspelt, expects: expect }]));
+  const { expect, ...misspelt } = cite;
+  f.write("content/walkthroughs/order.json", wt([step("s0"), { ...step("s1"), code: [{ ...cite, lines: "3-6" }] }, { ...step("s2"), code: [{ ...misspelt, expects: expect }] }]));
   const bad = f.atlas("check").out;
-  assert.match(bad, /walkthrough\/order: Expected array.*\(steps\.1\.lines\)/);
-  assert.match(bad, /walkthrough\/order: .*\(steps\.2\.expects\)/);
-  const loose = [{ ...step("s0"), to: "Client" }, { ...step("s1"), expect: ["order"] }, { ...step("s3"), lines: [[6, 6]] }, step("s4"), step("s5")];
+  assert.match(bad, /walkthrough\/order: Expected array.*\(steps\.1\.code\.0\.lines\)/);
+  assert.match(bad, /walkthrough\/order: .*\(steps\.2\.code\.0\.expects\)/);
+  const loose = [{ ...step("s0"), to: "Client" }, { ...node("s1", { expect: ["order"] }), from: "Client", to: "API" }, { ...node("s3", { lines: [[6, 6]] }), from: "Client", to: "API" }, step("s4"), step("s5")];
   f.write("content/walkthroughs/order.json", wt(loose.map((s, i) => (i ? { ...s, from: `From ${i}`, to: `To ${i}` } : s))));
   const weak = f.atlas("check").out;
   assert.match(weak, /walkthrough\/order\/s0: its arrow starts and ends at Client/);
@@ -334,7 +335,7 @@ test("output piped to a reader that stops early ends quietly", () => {
 test("atlas flow starts from a file:line inside a declaration, as the walkthrough brief promises, and check guides the writer through its skeleton", () => {
   const r = f.atlas("flow", "packages/api/src/server.ts:5", "--json");
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.path), ["packages/api/src/server.ts", "packages/store/src/orders.ts"]);
+  assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.code.map((c) => c.path)), [["packages/api/src/server.ts"], ["packages/store/src/orders.ts"]]);
   assert.deepEqual(JSON.parse(r.out).steps.map((s) => [s.from, s.to]), [[undefined, "api.src"], ["api.src", "store.src"]], "lanes are the model's components");
   f.write("content/walkthroughs/server.json", r.out);
   const c = f.atlas("check", "--no-model").out;
@@ -668,7 +669,7 @@ export function main() {
   const later2 = laterSteps.map((s) => s.flow.scope.split("#")[1]);
   assert.deepEqual(later2.filter((s) => s.startsWith("Nudge.")), ["Nudge.phases.wait", "Nudge.phases.send"], later2.join("\n"));
   const sendLater = fs.readFileSync(path.join(f.repo, "packages/chat/src/chat.ts"), "utf8").split("\n").findIndex((l) => l.startsWith("const sendLater")) + 1;
-  assert.ok(laterSteps.find((s) => s.flow.scope.endsWith("#Nudge.phases.wait")).lines.some(([a, b]) => a <= sendLater && sendLater <= b), JSON.stringify(laterSteps));
+  assert.ok(laterSteps.find((s) => s.flow.scope.endsWith("#Nudge.phases.wait")).code[0].lines.some(([a, b]) => a <= sendLater && sendLater <= b), JSON.stringify(laterSteps));
   const crossed = JSON.parse(f.atlas("flow", "nudgeLater", "--via", "remindTool.execute", "--json").out).steps.map((s) => s.flow.scope.split("#")[1]);
   assert.deepEqual(crossed.filter((s) => ["Nudge.phases.wait", "remindTool.execute", "Nudge.phases.send"].includes(s)), ["Nudge.phases.wait", "remindTool.execute", "Nudge.phases.send"], crossed.join("\n"));
   const r = f.atlas("flow", "ChatApi.send", "--to", "chat.postMessage", "--json");
@@ -1198,7 +1199,7 @@ export const machines = (id: string) => Effect.gen(function* () {
   assert.equal(r.code, 0, r.out);
   const steps = JSON.parse(r.out).steps;
   assert.deepEqual(steps.map((s) => [s.flow.scope.split("#")[1], s.to]), [["machines", "machines"], ["machines.claim", "claims"], ["machines.make", "HTTP API in machines.ts"], ["setup", "setup"]], r.out);
-  assert.ok(steps[1].expect[0].startsWith("INSERT INTO claims"), r.out);
+  assert.ok(steps[1].code[0].expect[0].startsWith("INSERT INTO claims"), r.out);
   assert.deepEqual(steps[3].flow.stops.map((s) => s.split(" (")[0]), ["store: writes machines"], r.out);
   f.writeRepo("packages/api/src/sandboxes.ts", `import { Effect } from "effect";
 import { HttpClient } from "@effect/platform/HttpClient";
@@ -1230,7 +1231,7 @@ export function start(id: string) {
   f.git("commit", "-qm", "sandboxes");
   assert.equal(f.atlas("analyze").code, 0);
   const started = f.atlas("flow", "start", "--to", "POST /sandboxes", "--json");
-  assert.deepEqual(JSON.parse(started.out).steps.map((s) => [s.flow.scope.split("#")[1], s.from, s.to, s.lines]), [["start", undefined, "api.src", [[4, 7]]], ["ensure", "api.src", "HTTP API in sandboxes.ts", [[4, 8], [10, 17]]]], started.out);
+  assert.deepEqual(JSON.parse(started.out).steps.map((s) => [s.flow.scope.split("#")[1], s.from, s.to, s.code[0].lines]), [["start", undefined, "api.src", [[4, 7]]], ["ensure", "api.src", "HTTP API in sandboxes.ts", [[4, 8], [10, 17]]]], started.out);
   const handed = f.atlas("flow", "start", "--to", "POST /sandboxes", "--then", "handleRequest", "--json");
   assert.equal(JSON.parse(handed.out).steps.find((s) => s.flow.scope.endsWith("#handleRequest"))?.from, "HTTP API in sandboxes.ts", handed.out);
 });
@@ -1286,7 +1287,7 @@ export const renew = (id: string | undefined) => Effect.gen(function* () {
   assert.deepEqual(all.flatMap((s) => s.flow.stops).filter((s) => s.startsWith("unresolved")), [], r.out);
   assert.deepEqual(wt.steps.map((s) => s.flow.scope.split("#")[1]), ["renew", "lookupPlan"], r.out);
   assert.ok(wt.flow.choices.includes("renew, when not id === undefined, which returns early (line 19) of packages/accounts/src/accounts.ts"), JSON.stringify(wt.flow.choices));
-  assert.ok(wt.steps[0].lines.some(([a, b]) => a <= 20 && 20 <= b), JSON.stringify(wt.steps[0].lines));
+  assert.ok(wt.steps[0].code[0].lines.some(([a, b]) => a <= 20 && 20 <= b), JSON.stringify(wt.steps[0].code));
 });
 
 test("atlas flow traces a Python route's body and crosses the queue table it writes to the console script that reads it, but not to a program whose route reads it", () => {

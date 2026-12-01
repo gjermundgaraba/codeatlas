@@ -113,15 +113,17 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     for (const [i, node] of nodes.entries()) {
       if (!node.label || !node.text) problem(slug, `${slug}/${node.id}: write its label and text (a skeleton from \`atlas flow\` leaves them empty)`);
       if (node.boundary && !node.boundary.note) problem(slug, `${slug}/${node.id}: a boundary needs a note saying how control gets across`);
-      if (!node.expect.length) problem(slug, `${slug}/${node.id}: add at least one expect string so the snippet is checked`);
-      if (!node.path || !node.lines.length) { problem(slug, `${slug}/${node.id}: needs path and lines`); continue; }
-      const evs = yield* Effect.forEach(node.lines, ([a, b]) => evidenceFor(slug, node.path, a, b ?? a, `${slug}/${node.id}`));
-      const L = (yield* lines(node.path)) ?? [];
-      const text = evs.filter((e) => e.ok).flatMap((e) => L.slice(e.start - 1, e.end)).join("\n");
-      if (evs.every((e) => e.ok)) for (const x of node.expect) {
-        if (!text.includes(x)) problem(slug, `${slug}/${node.id}: expected ${JSON.stringify(x)} not in ${node.path} ${JSON.stringify(node.lines)}`);
-        else if (!pinsLines(L.join("\n"), x)) problem(slug, `${slug}/${node.id}: expect ${JSON.stringify(x)} occurs more than once in ${node.path}, so it would still match if the lines moved; expect text only these lines have`);
-      }
+      const evs = yield* Effect.forEach(node.code, (c) => Effect.gen(function* () {
+        if (!c.expect.length) problem(slug, `${slug}/${node.id}: add at least one expect string so the snippet of ${c.path} is checked`);
+        const ranges = yield* Effect.forEach(c.lines, ([a, b]) => evidenceFor(slug, c.path, a, b ?? a, `${slug}/${node.id}`));
+        const L = (yield* lines(c.path)) ?? [];
+        const text = ranges.filter((e) => e.ok).flatMap((e) => L.slice(e.start - 1, e.end)).join("\n");
+        if (ranges.every((e) => e.ok)) for (const x of c.expect) {
+          if (!text.includes(x)) problem(slug, `${slug}/${node.id}: expected ${JSON.stringify(x)} not in ${c.path} ${JSON.stringify(c.lines)}`);
+          else if (!pinsLines(L.join("\n"), x)) problem(slug, `${slug}/${node.id}: expect ${JSON.stringify(x)} occurs more than once in ${c.path}, so it would still match if the lines moved; expect text only these lines have`);
+        }
+        return ranges;
+      })).pipe(Effect.map((e) => e.flat()));
       claims.push({ id: `${slug}#${node.id}`, key: hash16(slug + "\n" + node.id + "\n" + node.text), kind: "walkthrough", page: slug, line: i + 1, claim: node.text, evidence: evs });
     }
     if (spec.title) titleClaim("walkthrough", slug, spec.title, before);

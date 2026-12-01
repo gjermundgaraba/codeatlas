@@ -88,8 +88,10 @@ export const Walkthrough = Html.component({
       h.div.class("detail ui-enter").attrs({ id: "detail", role: "region", "aria-label": n.label }).children(
         h.p.children(...prose(h, n.text)),
         n.boundary ? h.p.class("bnote").children(h.span.class("ui-status").attr("data-tone", "warning").children(n.boundary.kind), " ", ...prose(h, n.boundary.note)) : "",
-        h.div.class("ref").children(n.gh !== "#" ? h.a.attrs({ href: n.gh, target: "_blank", rel: "noopener" }).children(n.ref) : n.ref),
-        h.pre.class("code").children(...n.code.map((l) => (l === null ? h.span.class("row").children(h.span.class("ln"), "…") : h.span.class("row").children(h.span.class("ln").children(String(l[0])), l[1] || " ")))),
+        ...n.code.flatMap((c) => [
+          h.div.class("ref").children(c.gh !== "#" ? h.a.attrs({ href: c.gh, target: "_blank", rel: "noopener" }).children(c.ref) : c.ref),
+          h.pre.class("code").children(...c.rows.map((l) => (l === null ? h.span.class("row").children(h.span.class("ln"), "…") : h.span.class("row").children(h.span.class("ln").children(String(l[0])), l[1] || " ")))),
+        ]),
       );
     const answered = Object.keys(model.answers).length;
     const right = d.quiz.filter((q, i) => model.answers[i] === q.answer).length;

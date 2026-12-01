@@ -178,8 +178,8 @@ views {
 });
 
 test("the guide needs at least three diagrams, a walkthrough is drawn as one with an arrow from each step's from to its to, and an embed must name what exists", () => {
-  const step = (id, from, to, p, a, b, expect) => ({ id, label: `step ${id}`, from, to, text: "Handles the order.", path: p, lines: [[a, b]], expect: [expect] });
-  const order = (to) => JSON.stringify({ label: "Order", title: "An order is parsed, then stored", omits: "Left out: refunds, covered nowhere yet.", steps: [step("parse", "Client", "API", "packages/api/src/server.ts", 3, 6, "saveOrder(order)"), step("keep", "API", "orders table", "packages/store/src/db.ts", 1, 1, "export const db"), step("reply", "API", to, "packages/api/src/server.ts", 5, 5, "return saveOrder")] });
+  const step = (id, from, to, ...code) => ({ id, label: `step ${id}`, from, to, text: "Handles the order.", code: code.map(([p, a, b, expect]) => ({ path: p, lines: [[a, b]], expect: [expect] })) });
+  const order = (to) => JSON.stringify({ label: "Order", title: "An order is parsed, then stored", omits: "Left out: refunds, covered nowhere yet.", steps: [step("parse", "Client", "API", ["packages/api/src/server.ts", 3, 6, "saveOrder(order)"]), step("keep", "API", "orders table", ["packages/store/src/db.ts", 1, 1, "export const db"], ["packages/api/src/server.ts", 5, 5, "return saveOrder"]), step("reply", "API", to, ["packages/api/src/server.ts", 5, 5, "return saveOrder"])] });
   f.write("content/walkthroughs/order.json", order("Client"));
   const guide = "content/pages/guide.md";
   const intro = "# Guide\n\nThe API hands each order to the store and returns its id. ⟦packages/api/src/server.ts#L3-L6⟧\n\n![Order flow](walkthrough:order)\n";
@@ -194,7 +194,9 @@ test("the guide needs at least three diagrams, a walkthrough is drawn as one wit
   assert.deepEqual(messages.map((m) => m[1]), ["1. step parse", "2. step keep", "3. step reply"]);
   assert.deepEqual(messages.map((m) => ev[m[2]]?.path), ["packages/api/src/server.ts", "packages/store/src/db.ts", "packages/api/src/server.ts"], "each message opens the code its step cites");
   const title = f.read("build/claims.jsonl").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((c) => c.id === "walkthrough/order#title");
-  assert.deepEqual(title?.evidence.map((e) => `${e.path}#L${e.start}-L${e.end}`), ["packages/api/src/server.ts#L3-L6", "packages/store/src/db.ts#L1-L1", "packages/api/src/server.ts#L5-L5"], "a walkthrough's title is a claim citing its steps");
+  assert.deepEqual(title?.evidence.map((e) => `${e.path}#L${e.start}-L${e.end}`), ["packages/api/src/server.ts#L3-L6", "packages/store/src/db.ts#L1-L1", "packages/api/src/server.ts#L5-L5", "packages/api/src/server.ts#L5-L5"], "a walkthrough's title is a claim citing its steps, each step every file it cites");
+  const keep = JSON.parse(f.read("build/site/walkthroughs/order.html").match(/<script type="application\/json" id="wt-data">(.*?)<\/script>/s)[1]).steps[1];
+  assert.deepEqual(keep.code.map((c) => [c.ref, c.rows]), [["packages/store/src/db.ts:1", [[1, "export const db: { id: string }[] = [];"]]], ["packages/api/src/server.ts:5", [[5, "return saveOrder(order);"]]]], "a step citing two files shows each file's lines under its text");
   assert.match(f.read("build/site/claims.html").replace(/<[^>]+>/g, " "), /\b1\s+uncited claims/, "the claims page counts the omits sentence, the one claim without evidence, apart from the cited ones");
 
   f.write(guide, `${intro.replace("![Order flow](walkthrough:order)", "")}\n![Lost](model:nosuch)\n\n![Gone](walkthrough:nosuch)\n`);
