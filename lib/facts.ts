@@ -54,6 +54,7 @@ export type Cond = typeof Cond.Type;
 const Scope = Schema.Struct({ id: Str, file: Str, name: Str, start: Num, end: Num, parent: opt(Str), fn: opt(Schema.Literal(true)), inline: opt(Schema.Boolean) });
 export type Scope = typeof Scope.Type;
 export const FUNCTION_PARAMETER_MEMBER = "()";
+export const CONTRACT_DISPATCH_PREFIX = "contract:";
 const EarlyExit = Schema.Struct({ test: Str, line: Num, end: Num });
 export type EarlyExit = typeof EarlyExit.Type;
 const At = Schema.Struct({ scope: Str, file: Str, line: Num, end: Num, text: Str, cond: opt(Cond), unless: opt(Schema.Array(EarlyExit)), decides: opt(EarlyExit) });

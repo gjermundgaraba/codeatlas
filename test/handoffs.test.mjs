@@ -501,7 +501,7 @@ export const idleWorker = pollTable(ignoreJob, idleLane);
   assert.deepEqual(JSON.parse(callback.out).steps.map((s) => s.flow.scope.split("#")[1]), ["startWorker", "notify"]);
 });
 
-test("handlers a library serves for a contract are entries, functions a kept library definition holds are callbacks the library runs later, a definition the flow crosses to runs before the phases the library runs after it, and atlas flow --to reaches a library call made in a callback or through an inline yield*, and analyze survives an object literal passed to an in-repo value", () => {
+test("handlers a library serves for a contract are entries, a contract a library-built value names runs before that value's handlers, a call on a client returned through a function handed to a library wrapper is an outside call, functions a kept library definition holds are callbacks the library runs later, a definition the flow crosses to runs before the phases the library runs after it, and atlas flow --to reaches a library call made in a callback or through an inline yield*, and analyze survives an object literal passed to an in-repo value", () => {
   f.writeRepo("packages/chat/src/chat.ts", `import { Context, Data, Effect, Layer } from "effect";
 import * as Action from "some-actions";
 import { WebClient } from "some-chat";
@@ -510,6 +510,8 @@ import { makeLogger, withLogger } from "some-log";
 import { defineTask, defineTool } from "some-tasks";
 import { sql } from "some-db";
 import type { Driver } from "some-driver";
+import * as Auth from "some-auth";
+import type { Harness } from "some-durable";
 
 export class Chat extends Context.Service<Chat, {
   readonly call: <A>(run: (web: WebClient) => Promise<A>) => Effect.Effect<A>;
@@ -524,6 +526,21 @@ export const chatActions = Action.implement(ChatApi, Effect.gen(function* () {
 }));
 
 export const ping = Action.implement(Ping, () => Effect.succeed("pong"));
+
+export const Key = Auth.make("Key");
+export const KeyedApi = Action.group(["open"], { authentication: Key });
+export const keyed = Action.implement(KeyedApi, Effect.gen(function* () {
+  return { open: (text: string) => note(text) };
+}));
+export const KeyLive = Layer.unwrap(Effect.gen(function* () {
+  return Auth.layer(Key, (key: string) => sql\`SELECT id FROM keys WHERE key = \${key}\`);
+}));
+
+const openTalk = async (harness: Harness) => harness.conversation();
+export const talk = (harness: Harness) => Effect.gen(function* () {
+  const conversation = yield* Effect.promise(() => openTalk(harness));
+  yield* Effect.promise(() => conversation.admit("hi"));
+});
 
 export class Notes extends Context.Service<Notes, {
   readonly add: (text: string) => Effect.Effect<void>;
@@ -588,7 +605,11 @@ export function main() {
   const a = f.atlas("analyze");
   assert.equal(a.code, 0, a.out);
   const entries = JSON.parse(f.atlas("query", "entries", "--json").out).filter((e) => e.kind === "handler").map((e) => e.label);
-  assert.deepEqual(entries.sort(), ["ChatApi.send", "Ping", "remind_me"]);
+  assert.deepEqual(entries.sort(), ["ChatApi.send", "Key", "KeyedApi.open", "Ping", "remind_me"]);
+  const opened = JSON.parse(f.atlas("flow", "KeyedApi.open", "--json").out).steps.flatMap((s) => [s, ...(s.branches ?? [])]).map((s) => s.flow.scope.split("#")[1]);
+  assert.ok(opened.includes("KeyLive.layer(Key)"), opened.join("\n"));
+  const talked = JSON.parse(f.atlas("flow", "talk", "--json").out).steps.flatMap((s) => s.flow.calls);
+  assert.ok(talked.some((c) => c.endsWith(" conversation.admit")), talked.join("\n"));
   const tool = JSON.parse(f.atlas("flow", "remind_me", "--to", "Notes.add", "--json").out);
   assert.deepEqual(tool.steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 3), ["remindTool.execute", "Reminder.phases.remind", "Notes.layer.add"], JSON.stringify(tool.steps));
   assert.ok(tool.flow.choices.some((c) => c.startsWith("Reminder.phases.remind,")), JSON.stringify(tool.flow.choices));
