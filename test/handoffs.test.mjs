@@ -1210,6 +1210,7 @@ test("rule sides: package globs select imports, not Effect services, a rule must
   const named = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:effect/Schema#Str*");
   assert.match(named.out, /violation: packages\/api\/src\/ids\.ts -> package:effect\/Schema#Struct$/m, named.out);
   assert.doesNotMatch(named.out, /schema\.ts/, named.out);
+  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:@effect/platform/FetchHttpClient#layer").out, /violation: packages\/api\/src\/wired\.ts -> package:@effect\/platform\/FetchHttpClient#layer$/m, "a member named through a namespace import is that package member");
   const wired = f.atlas("rules", "--try", "forbid: path:packages/api/src/wired.ts -> unit:*; edges: wires").out;
   assert.match(wired, /wired\.ts:6  ToolsLive wires in toolkit\.layer/, "a layer passed to Layer.provide is wired in, whatever made it");
   assert.doesNotMatch(wired, /local\.layer/, "a file's own unexported layers stay inside it");
