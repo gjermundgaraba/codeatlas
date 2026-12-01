@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { CodeView } from "../../lib/answer-view.ts";
 import { WalkthroughSpec, type WtNode } from "../../lib/facts.ts";
 
 const Box = Schema.Struct({ l: Schema.Number, r: Schema.Number, t: Schema.Number, b: Schema.Number, m: Schema.Number });
@@ -140,7 +141,7 @@ export const Walkthrough = Html.component({
   },
 });
 
-const prose = <M>(h: Html.H<M>, text: string): View.Input<M>[] => text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? h.code.children(part) : part));
+const prose = <M>(h: Html.H<M>, text: string): View.Input<M>[] => text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? CodeView(h, part) : part));
 
 const wires = <M>(h: Html.H<M>, d: WalkthroughSpec, layout: Layout | null) => {
   const svg = h.svg.attrs({ id: "wires", "aria-hidden": "true", ...(layout ? { viewBox: `0 0 ${layout.width} ${layout.height}` } : {}) });

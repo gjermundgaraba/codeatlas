@@ -7,7 +7,7 @@ import { loadLines, readText, type Atlas } from "./io.ts";
 import { loadChangeNarration, type ChangeNarration } from "./content.ts";
 import { lineTotals } from "./diff.ts";
 import { siteScript } from "./site-script.ts";
-import { bars, chip, commitChip, figure, island } from "./html.ts";
+import { bars, chip, code, commitChip, figure, island } from "./html.ts";
 
 type Rev = "base" | "head";
 
@@ -38,7 +38,7 @@ const renderChange = (atlas: Atlas, r: Change, story: ChangeNarration | undefine
   };
   const cite = (rev: Rev, p: string, a: number, b = a) => { const k = evKey(rev, p, a, b); return chip(k, ev[k].gh, p, a, b); };
   const names = [...r.components.map((c) => c.id), ...r.neighbors];
-  const prose = (t: string | undefined) => esc(t ?? "").replace(/`([^`]+)`/g, "<code>$1</code>")
+  const prose = (t: string | undefined) => (t ?? "").split(/`([^`]+)`/).map((part, i) => (i % 2 ? code(part) : esc(part))).join("")
     .replace(CITE_RE, (_, p: string, a: string, b: string | undefined, c: string | undefined) => (c ? commitChip(links.head.commit(c), c) : cite("head", p.trim(), +a, +(b ?? a))));
   const short = (c: string) => { const last = c.split(".").slice(-1)[0]; return names.filter((x) => x.split(".").slice(-1)[0] === last).length > 1 ? c : last; };
   const { plus, minus } = lineTotals(r);
@@ -73,7 +73,7 @@ ${r.blast.entries.length ? `<ul class="entries">${r.blast.entries.slice(0, 15).m
   const containerDiv = new Set((k.divergences ?? []).filter((d) => d.level === "container").map((d) => `${d.from} -> ${d.to}`));
   const lift = (x: string) => x.split(".").slice(0, 2).join(".");
   for (const d of k.divergences ?? []) if (d.level === "container" || !containerDiv.has(`${lift(d.from)} -> ${lift(d.to)}`)) risk.push(["warning", `New dependency the architecture model does not declare: ${esc(d.from)} → ${esc(d.to)} ${d.evidence.map((e) => cite("head", e.file, e.line)).join(" ")}`, true]);
-  for (const m of k.missingPartners.slice(0, 10)) risk.push(["warning", `<code>${esc(m.changed)}</code> changed without <code>${esc(m.partner)}</code>; they change together in ${m.degree}% of their commits${m.imports ? "" : " with no import between them"}`, true]);
+  for (const m of k.missingPartners.slice(0, 10)) risk.push(["warning", `${code(m.changed)} changed without ${code(m.partner)}; they change together in ${m.degree}% of their commits${m.imports ? "" : " with no import between them"}`, true]);
   if (k.staleClaims?.length) risk.push(["info", `${plural(k.staleClaims.length, "atlas claim")} cite lines this change edits: ${k.staleClaims.slice(0, 5).map((c) => `<span class="ui-chip">${esc(c.id)}</span>`).join(" ")}${k.staleClaims.length > 5 ? ` and ${k.staleClaims.length - 5} more` : ""}; <code>atlas refresh</code> sorts them`, true]);
   const risks = `<h2>Risks</h2>${risk.length ? `<ul class="risks">${risk.map(([tone, html, raw]) => `<li><span class="ui-status" data-tone="${tone}"></span><span>${raw ? html : esc(html)}</span></li>`).join("")}</ul>` : `<p class="ui-muted">No new cycles${k.rulesBroken ? ", no rules broken" : ""}${k.divergences ? ", no undeclared dependencies" : ""}, and no usual co-change partner left out.</p>`}`;
 
@@ -89,7 +89,7 @@ ${r.blast.entries.length ? `<ul class="entries">${r.blast.entries.slice(0, 15).m
   const review = `<h2>Review in this order</h2><p class="ui-muted">${story?.chapters.length ? "Chapters in the order the change builds up." : "Components the others depend on come first."}</p>${groups.map((g, i) => `<h3>${i + 1}. ${esc(g.title)}</h3>${g.text ? `<p>${prose(g.text)}</p>` : ""}${g.files.map((p) => {
     const f = r.files.find((x) => x.path === p)!;
     const ds = (declsBy.get(p) ?? []).map((d) => `<span class="ui-chip" data-change="${d.change}">${d.change === "added" ? "+" : d.change === "removed" ? "−" : "~"} ${esc(d.name)}</span>`).join(" ");
-    return `<details class="file"><summary><code>${esc(f.from ? `${f.from} → ${p}` : p)}</code> <span class="ui-num ui-muted">+${f.added} −${f.removed}</span> ${ds}</summary>${f.binary ? "<p class=\"ui-muted\">binary</p>" : hunkHtml(f)}</details>`;
+    return `<details class="file"><summary>${code(f.from ? `${f.from} → ${p}` : p)} <span class="ui-num ui-muted">+${f.added} −${f.removed}</span> ${ds}</summary>${f.binary ? "<p class=\"ui-muted\">binary</p>" : hunkHtml(f)}</details>`;
   }).join("")}`).join("")}`;
 
   const body = `<article class="prose change" style="max-width:none"><h1>${esc(r.subject)}</h1>${story?.intent ? `<p class="intent">${prose(story.intent)}</p>` : ""}

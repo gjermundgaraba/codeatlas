@@ -1,5 +1,5 @@
 import { esc, pluralWord, type CitedMap } from "./util.ts";
-import type { CiteChip } from "./html.ts";
+import { code, type CiteChip } from "./html.ts";
 import type { EvidenceRow } from "./facts.ts";
 import { ruleCounts, type RuleResult, type RulesResult, type Violation } from "./rules.ts";
 
@@ -34,13 +34,13 @@ export function invariantsPage(result: RulesResult, { render, cite }: { render: 
   const { html, ev } = render(out.join("\n"));
   const chip = (e: EvidenceRow) => cite(ev, { path: e.file, start: e.line, end: e.line }, "");
   const evList = (v: Violation) => v.evidence.map((e) => `${chip(e)} <span class="ui-muted">${esc(e.what)}</span>`).join("<br>");
-  const inline = (t: string) => esc(t).replace(/`([^`]+)`/g, "<code>$1</code>");
-  const item = (v: Violation) => `<li>${v.cycle ? v.cycle.map((x) => `<code>${esc(x)}</code>`).join(" → ") : `<code>${esc(v.from)}</code> → <code>${esc(v.to)}</code>`}${v.cycle ? ` <span class="ui-muted">(a group of ${v.members!.length} joined by ${v.count} edges: ${esc(v.members!.join(", "))})</span>` : v.count > 1 ? ` <span class="ui-muted">(${v.count} edges)</span>` : ""}<div>${evList(v)}</div></li>`;
+  const inline = (t: string) => t.split(/`([^`]+)`/).map((part, i) => (i % 2 ? code(part) : esc(part))).join("");
+  const item = (v: Violation) => `<li>${v.cycle ? v.cycle.map(code).join(" → ") : `${code(v.from)} → ${code(v.to)}`}${v.cycle ? ` <span class="ui-muted">(a group of ${v.members!.length} joined by ${v.count} edges: ${esc(v.members!.join(", "))})</span>` : v.count > 1 ? ` <span class="ui-muted">(${v.count} edges)</span>` : ""}<div>${evList(v)}</div></li>`;
   const items = (xs: Violation[]) => `<ul>${xs.slice(0, 60).map(item).join("")}${xs.length > 60 ? `<li>… ${xs.length - 60} more in build/rules.json</li>` : ""}</ul>`;
   const panel = (r: RuleResult) => {
     return `<div class="rule-panel"><pre style="white-space:pre-wrap"><code>${esc(r.block.trim())}</code></pre>
 <p class="ui-caption">${r.status === "invalid" ? "Not evaluated." : `${r.checked} ${r.type === "acyclic" ? "edges inside the scope" : "edges examined"} (${esc(r.edgesLabel ?? "")})${r.skippedTests ? `, ${r.skippedTests} from test files skipped` : ""}; ${r.violations.length} violations, ${r.exceptions.length} known exceptions.`}</p>
-${r.errors.length ? `<ul>${r.errors.map((e) => `<li class="marker">${esc(e)}</li>`).join("")}</ul>` : ""}${r.violations.length ? `<h4>Violations (${r.violations.length})</h4>${items(r.violations)}` : ""}${r.exceptions.length ? `<h4>Known exceptions (${r.exceptions.length})</h4>${r.exceptions.map((x) => `<p><code>${esc(x.from)}</code> → <code>${esc(x.to)}</code>, <em>allowed because:</em> ${inline(x.reason)}</p>${items(x.excused)}`).join("")}` : ""}${r.staleExceptions.length ? `<p class="marker">Stale exceptions: ${r.staleExceptions.map((x) => esc(`${x.from} -> ${x.to}`)).join(", ")}</p>` : ""}</div>`;
+${r.errors.length ? `<ul>${r.errors.map((e) => `<li class="marker">${esc(e)}</li>`).join("")}</ul>` : ""}${r.violations.length ? `<h4>Violations (${r.violations.length})</h4>${items(r.violations)}` : ""}${r.exceptions.length ? `<h4>Known exceptions (${r.exceptions.length})</h4>${r.exceptions.map((x) => `<p>${code(x.from)} → ${code(x.to)}, <em>allowed because:</em> ${inline(x.reason)}</p>${items(x.excused)}`).join("")}` : ""}${r.staleExceptions.length ? `<p class="marker">Stale exceptions: ${r.staleExceptions.map((x) => esc(`${x.from} -> ${x.to}`)).join(", ")}</p>` : ""}</div>`;
   };
   const s = result.summary;
   const tile = ([n, label]: [number, string]) => `<div class="stat"><div class="v">${n}</div><div class="l">${esc(label)}</div></div>`;

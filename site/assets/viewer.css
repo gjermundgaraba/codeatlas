@@ -10,3 +10,6 @@
 	}
 	.likec4-navigation-panel__root--panelPosition_left :has(.likec4-navigation-panel__breadcrumb) { max-width: 100%; }
 }
+@media (48rem <= width < 62rem) {
+	.likec4-navigation-panel__root button:has(> .tabler-icon-search) > div { display: none; }
+}

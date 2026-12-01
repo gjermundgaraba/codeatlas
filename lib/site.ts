@@ -1,7 +1,7 @@
 import path from "node:path";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
-import { marked } from "marked";
+import { Marked } from "marked";
 import { diffLines } from "diff";
 import { CITE_RE, ROOT, citation, citedRange, esc, plural, q, type CitedMap } from "./util.ts";
 import { copyFile, exists, listFiles, makeDirectory, readDirectory, readJSON, readText, remove, likec4, loadLines, writeText, type Atlas } from "./io.ts";
@@ -19,9 +19,10 @@ import { siteScript } from "./site-script.ts";
 import { flattenMarkdownOrString, type LayoutedView } from "likec4/core/types";
 import { drawFigure, layoutGraph, layoutSequence, themedBox, themedLine, type Graph, type Laid } from "./figure.ts";
 import { modelGraph, modelStyles, viewerLayout } from "./model-views.ts";
-import { bars, chip, commitChip, figure, island, type CiteChip } from "./html.ts";
+import { bars, chip, code, commitChip, figure, island, type CiteChip } from "./html.ts";
 
 const MAX_LINES = 160;
+const marked = new Marked({ renderer: { codespan: ({ text }) => code(text) } });
 
 const loadChartFacts = (atlas: Atlas) => Effect.all({ hot: readFact(atlas, "hotspots"), coup: readFact(atlas, "coupling"), clusters: readOptionalFact(atlas, "clusters"), modules: readFact(atlas, "modules"), gs: readFact(atlas, "git-summary") });
 type ChartFacts = Effect.Success<ReturnType<typeof loadChartFacts>>;
@@ -302,7 +303,7 @@ ${CHARTS.map((k) => `<h2>${CHART_VIEWS[k].title}</h2>${chart(k, facts)}`).join("
 
   if (agentFiles.length) {
     const body = `<article class="prose"><h1>Agent context files</h1><p>Drafted files for coding agents, compared with what the repository has today. They live in <code>content/agent-files/</code> at the paths they would have in the repo; nothing here is applied to the repository.</p>${bySlug.has("agents") ? `<p>Read the rationale on <a href="agents.html">${esc(bySlug.get("agents")!.title)}</a>.</p>` : ""}
-${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("")}</article>`;
+${agentFiles.map((f) => `<h2>${code(f)}</h2>${agentDiff(f)}`).join("")}</article>`;
     write("agent-files.html", shell("agent-files.html", "agent-files.html", "Agent context files", body));
   }
 

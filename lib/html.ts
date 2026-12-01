@@ -1,11 +1,14 @@
 import { esc, type CitedMap } from "./util.ts";
-import { chipLabel } from "./facts.ts";
+import { chipLabel, nameParts } from "./facts.ts";
 
 export const island = (data: unknown, id?: string) => `<script type="application/json"${id ? ` id="${id}"` : ""}>${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
 
 export const chip = (k: string, href: string, file: string, start: number, end = start) => `<a class="cite" tabindex="0" href="${esc(href)}" data-k="${esc(k)}">${esc(chipLabel(file, start, end))}</a>`;
 
 export type CiteChip = (ev: CitedMap, evidence: { path: string; start: number; end: number; sha256?: string | undefined }, claimText: string) => string;
+
+/** Inline code that wraps only at `nameParts`; site.css keeps it `nowrap`, since Chrome otherwise breaks after a hyphen. */
+export const code = (text: string) => `<code>${nameParts(text).map(esc).join("<wbr>")}</code>`;
 
 export const commitChip = (href: string, sha: string) => `<a class="commit" href="${esc(href)}" target="_blank" rel="noopener">${esc(sha.slice(0, 8))}</a>`;
 
