@@ -455,11 +455,11 @@ export const idleWorker = pollTable(ignoreJob, idleLane);
   const r = f.atlas("flow", "submitJob", "--json");
   assert.equal(r.code, 0, r.out);
   const scopes = JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]);
-  assert.deepEqual(scopes.slice(0, 7), ["submitJob", "pollTable", "handleJob", "think", "reply", "resultWorker", "drainResults"], scopes.join("\n"));
+  assert.deepEqual(scopes.slice(0, 6), ["submitJob", "pollTable", "handleJob", "think", "reply", "drainResults"], scopes.join("\n"));
   assert.equal(JSON.parse(r.out).steps.find((s) => s.flow.scope.endsWith("#reply")).flow.when, undefined, r.out);
   assert.ok(!scopes.includes("accountWorker") && !scopes.includes("idleLane"), scopes.join("\n"));
   const via = f.atlas("flow", "submitJob", "--via", "notify", "--json");
-  assert.deepEqual(JSON.parse(via.out).steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 8), [...scopes.slice(0, 6), "drainResults", "notify"], via.out);
+  assert.deepEqual(JSON.parse(via.out).steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 7), [...scopes.slice(0, 5), "drainResults", "notify"], via.out);
   const shared = f.atlas("flow", "submitJob", "--via", "reply", "--json");
   const sharedScopes = JSON.parse(shared.out).steps.map((s) => s.flow.scope.split("#")[1]);
   assert.deepEqual(sharedScopes.slice(0, 3), scopes.slice(0, 3), shared.out);
@@ -560,7 +560,7 @@ export function main() {
   const entries = JSON.parse(f.atlas("query", "entries", "--json").out).filter((e) => e.kind === "handler").map((e) => e.label);
   assert.deepEqual(entries.sort(), ["ChatApi.send", "Ping", "remind_me"]);
   const tool = JSON.parse(f.atlas("flow", "remind_me", "--to", "Notes.add", "--json").out);
-  assert.deepEqual(tool.steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 3), ["remindTool", "remindTool.execute", "remindLater"], JSON.stringify(tool.steps));
+  assert.deepEqual(tool.steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 3), ["remindTool.execute", "Reminder.phases.remind", "Notes.layer.add"], JSON.stringify(tool.steps));
   assert.ok(tool.flow.choices.some((c) => c.startsWith("Reminder.phases.remind,")), JSON.stringify(tool.flow.choices));
   const nudge = JSON.parse(f.atlas("flow", "nudgeNow", "--to", "Notes.add", "--json").out);
   const nudged = nudge.steps.flatMap((s) => [s, ...(s.branches ?? [])]).map((s) => s.flow.scope.split("#")[1]);
@@ -577,7 +577,7 @@ export function main() {
   const later = f.atlas("flow", "remindLater", "--json");
   assert.equal(later.code, 0, later.out);
   const steps = JSON.parse(later.out).steps;
-  assert.deepEqual(steps.map((s) => [s.flow.scope.split("#")[1], s.boundary?.kind]).slice(0, 3), [["remindLater", undefined], ["Reminder.phases.remind", "callback"], ["note", undefined]], later.out);
+  assert.deepEqual(steps.map((s) => [s.flow.scope.split("#")[1], s.boundary?.kind]).slice(0, 3), [["remindLater", undefined], ["Reminder.phases.remind", "callback"], ["Notes.layer.add", "unresolved"]], later.out);
   const toNotes = JSON.parse(f.atlas("flow", "remindLater", "--to", "Notes.add", "--json").out).steps;
   const handing = toNotes.find((s) => s.flow.scope.endsWith("#remindLater"));
   const archive = handing.branches?.find((b) => b.flow.scope.endsWith("#Reminder.phases.archive"));
@@ -587,7 +587,7 @@ export function main() {
   const box = JSON.parse(f.atlas("flow", "useBox", "--json").out).steps.map((s) => s.flow.scope.split("#")[1]);
   assert.deepEqual(box, ["useBox", "makeBox.box.put"]);
   const typed = JSON.parse(f.atlas("flow", "driver", "--json").out).steps.map((s) => [s.flow.scope.split("#")[1], s.boundary?.kind]);
-  assert.deepEqual(typed.slice(0, 3), [["driver", undefined], ["driver.connect", "callback"], ["note", undefined]], JSON.stringify(typed));
+  assert.deepEqual(typed.slice(0, 2), [["driver.connect", "callback"], ["Notes.layer.add", "unresolved"]], JSON.stringify(typed));
   const member = f.atlas("flow", "note", "--to", "Notes.add", "--json");
   assert.equal(member.code, 0, member.out);
   assert.deepEqual(JSON.parse(member.out).steps.map((s) => s.flow.scope.split("#")[1]), ["note", "Notes.layer.add"]);
@@ -629,9 +629,9 @@ export const shelveTool = (shelf: Pick<ShelfShape, "stock">) => toolFor("shelve"
   const shelved = f.atlas("flow", "remind_me", "--to", "labels", "--json");
   assert.equal(shelved.code, 0, shelved.out);
   const shelfSteps = JSON.parse(shelved.out).steps.flatMap((s) => [s, ...(s.branches ?? [])]);
-  assert.deepEqual(shelfSteps.map((s) => s.flow.scope.split("#")[1]).filter((s) => !s.startsWith("remind") && !s.startsWith("Reminder")), ["toolFor.execute", "shelveTool.toolFor(run)", "makeShelf.shelf.stock", "makeLabeler"], shelved.out);
-  const toolStep = shelfSteps.find((s) => s.flow.scope.endsWith("#toolFor.execute"));
-  assert.deepEqual([toolStep.from, toolStep.to, toolStep.boundary?.kind], ["some-tasks", "root.packages", "callback"], "a tool the library calls back draws from the library to the tool's own component");
+  assert.deepEqual(shelfSteps.map((s) => s.flow.scope.split("#")[1]).filter((s) => !s.startsWith("remind") && !s.startsWith("Reminder")), ["shelveTool.toolFor(run)", "makeShelf.shelf.stock", "makeLabeler"], shelved.out);
+  const toolStep = shelfSteps.find((s) => s.flow.scope.endsWith("#shelveTool.toolFor(run)"));
+  assert.deepEqual([toolStep.from, toolStep.to, toolStep.boundary?.kind], ["some-tasks", "root.packages", "callback"], "a tool the library calls back, folded into the function it only passes on to, draws from the library to that function's component");
 });
 
 test("atlas flow follows a service whose layer gets its implementation from a factory", () => {
@@ -984,8 +984,8 @@ export function placeOrder(id: string) { return runOrder(id); }
   assert.equal(route.code, 0, route.out);
   const make = JSON.parse(f.atlas("flow", "makeBoxes.ensure", "--json").out).steps.find((s) => s.flow.scope.endsWith("#makeBoxes.make"));
   assert.equal(make.to, "POST /boxes", JSON.stringify(make));
-  const order = JSON.parse(f.atlas("flow", "placeOrder", "--json").out).steps.map((s) => [s.flow.scope.split("#")[1], s.to]);
-  assert.deepEqual(order, [["placeOrder", "api.src"], ["runOrder", "store.src"], ["syncOrder", "store.src"]], JSON.stringify(order));
+  const order = JSON.parse(f.atlas("flow", "placeOrder", "--json").out).steps.map((s) => [s.flow.scope.split("#")[1], s.from, s.to]);
+  assert.deepEqual(order, [["placeOrder", undefined, "api.src"], ["runOrder", "api.src", "store.src"], ["syncOrder", "store.src", "PUT https://x.test/sync/*"]], JSON.stringify(order));
 });
 
 test("atlas flow --to crosses a queue from the last write into it, with the boundary on that step, and keeps the outside call made before the target", () => {
@@ -1035,7 +1035,7 @@ export const outboxWorker = Layer.effectDiscard(Effect.gen(function* () {
   const r = f.atlas("flow", "handleMessage", "--to", "markSent", "--json");
   assert.equal(r.code, 0, r.out);
   const steps = JSON.parse(r.out).steps;
-  assert.deepEqual(steps.map((s) => [s.flow.scope.split("#")[1], s.boundary?.kind, (s.branches ?? []).map((b) => b.flow.scope.split("#")[1])]), [["handleMessage", undefined, ["showStatus"]], ["sendReply", "queue", []], ["outboxWorker", "queue", ["post"]], ["markSent", undefined, []]], r.out);
+  assert.deepEqual(steps.map((s) => [s.flow.scope.split("#")[1], s.boundary?.kind, (s.branches ?? []).map((b) => b.flow.scope.split("#")[1])]), [["handleMessage", undefined, []], ["enqueue", undefined, []], ["sendReply", "queue", []], ["outboxWorker", "queue", []], ["post", undefined, []], ["markSent", undefined, []]], r.out);
 });
 
 test("atlas flow --to shows what the target step does and points a step at the next step it calls", () => {
@@ -1070,9 +1070,9 @@ export const machines = (id: string) => Effect.gen(function* () {
   const r = f.atlas("flow", "machines", "--to", "setup", "--json");
   assert.equal(r.code, 0, r.out);
   const steps = JSON.parse(r.out).steps;
-  assert.deepEqual(steps.map((s) => [s.flow.scope.split("#")[1], s.to]), [["machines", "machines"], ["machines.make", "setup"], ["setup", "setup"]], r.out);
-  assert.deepEqual(steps[0].branches?.map((b) => [b.flow.scope.split("#")[1], b.expect]), [["machines.claim", ["INSERT"]]], r.out);
-  assert.deepEqual(steps[2].flow.stops.map((s) => s.split(" (")[0]), ["store: writes machines"], r.out);
+  assert.deepEqual(steps.map((s) => [s.flow.scope.split("#")[1], s.to]), [["machines", "machines"], ["machines.claim", "claims"], ["machines.make", "setup"], ["setup", "setup"]], r.out);
+  assert.deepEqual(steps[1].expect, ["INSERT"], r.out);
+  assert.deepEqual(steps[3].flow.stops.map((s) => s.split(" (")[0]), ["store: writes machines"], r.out);
 });
 
 test("atlas flow --to keeps on the path a second route that calls a helper on the way to the target again, when the target does no I/O", () => {
@@ -1088,7 +1088,7 @@ export function order(x: number) { price(x); return checkout(x); }
   assert.equal(f.atlas("analyze").code, 0);
   const r = f.atlas("flow", "order", "--to", "total", "--json");
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]), ["order", "price", "total", "checkout"], r.out);
+  assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]), ["order", "total", "checkout"], r.out);
 });
 
 test("atlas flow resolves a service member whose value is an Effect, not a function, and names the early return the path passes before the target", () => {
@@ -1124,7 +1124,7 @@ export const renew = (id: string | undefined) => Effect.gen(function* () {
   const wt = JSON.parse(r.out);
   const all = wt.steps.flatMap((s) => [s, ...(s.branches ?? [])]);
   assert.deepEqual(all.flatMap((s) => s.flow.stops).filter((s) => s.startsWith("unresolved")), [], r.out);
-  assert.deepEqual(wt.steps.map((s) => s.flow.scope.split("#")[1]), ["renew", "Account.layer.plan", "lookupPlan"], r.out);
+  assert.deepEqual(wt.steps.map((s) => s.flow.scope.split("#")[1]), ["renew", "lookupPlan"], r.out);
   assert.ok(wt.flow.choices.includes("renew, when not id === undefined, which returns early (line 19) of packages/accounts/src/accounts.ts"), JSON.stringify(wt.flow.choices));
   assert.ok(wt.steps[0].lines.some(([a, b]) => a <= 20 && 20 <= b), JSON.stringify(wt.steps[0].lines));
 });

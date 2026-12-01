@@ -1,4 +1,4 @@
-import { declOf, entryId, entryNamed, findScopes, type Decl, type Def, type Entry, type FileEdge, type FileRecord, type Graph, type Layer, type Names, type Service, type Units } from "./facts.ts";
+import { declOf, entryId, entryNamed, findScopes, nearNameHint, type Decl, type Def, type Entry, type FileEdge, type FileRecord, type Graph, type Layer, type Names, type Service, type Units } from "./facts.ts";
 import { cycles, layerOrder, lift, pageRank } from "./digraph.ts";
 import { EDGES, EDGE_RANK, finestEdges, follows, importGraph, typeOnly, type EdgeKind } from "./edges.ts";
 
@@ -124,7 +124,7 @@ function must(ix: Index, question: string, q: unknown, what = "thing"): Extract<
   if (!String(q ?? "").trim()) return { q: question, error: `name a ${what}`, choices: [] };
   const r = resolveThing(ix, q);
   if (r.ambiguous) return { q: question, error: `"${q}" is ambiguous; use one of:\n  ${r.ambiguous.slice(0, 20).join("\n  ")}`, choices: r.ambiguous.slice(0, 20) };
-  if (!r.ids.length) return { q: question, error: `nothing in the graph matches "${q}" (try a declaration, Service.member, a file path, a module or a component, or say which with ${["file", ...levels(ix)].map((k) => `${k}:`).join(", ")})`, choices: [] };
+  if (!r.ids.length) return { q: question, error: `nothing in the graph matches "${q}"${nearNameHint(String(q), [...[...ix.nodes.values()].map((n) => n.label), ...ix.entries.map((e) => e.label), ...Object.values(ix.owner)])} (try a declaration, Service.member, a file path, a module or a component, or say which with ${["file", ...levels(ix)].map((k) => `${k}:`).join(", ")})`, choices: [] };
   return r as Extract<Resolved, { ids: string[] }>;
 }
 
