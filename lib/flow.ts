@@ -67,20 +67,21 @@ export const flow = (atlas: Atlas, entryArg: string, opts: FlowOpts = {}) => Eff
   if (!calls) return yield* new AtlasError({ message: "no facts/calls.json: call-level facts exist for TypeScript/JavaScript and Python; run `atlas analyze`, or trace this flow by hand with `atlas brief walkthrough`" });
   const units: Units = yield* readJSON(atlas.facts("units.json"), { framework: "", services: [], layers: [], externals: [], uses: [] });
   const head = (yield* readText(atlas.facts("head.txt"))).trim();
+  const owner: Record<string, string> = yield* readJSON(atlas.facts("model-map.json"));
   const route = {
     start: yield* resolveStart(calls, entryArg),
     then: yield* Effect.forEach(names(opts.then), (named) => Effect.map(resolveStart(calls, named), (s) => ({ ...s, named }))),
     target: opts.to ? yield* resolveTarget(calls, units, opts.to) : null,
     via: yield* Effect.forEach(names(opts.via), (v) => { const xs = findScopes(calls, v); return xs.length ? Effect.succeed({ v, xs }) : Effect.fail(new AtlasError({ message: `--via "${v}" matches no declaration` })); }),
   };
-  const traced = trace(calls, units, yield* readJSON(atlas.facts("files.json")), head, entryArg, opts, route);
+  const traced = trace(calls, units, yield* readJSON(atlas.facts("files.json")), owner, head, entryArg, opts, route);
   if (traced.error !== undefined) return yield* new AtlasError({ message: traced.error });
   return traced.skeleton(yield* loadLines(atlas.at(head), traced.files));
 });
 const names = (list = "") => list.split(",").map((x) => x.trim()).filter(Boolean);
 
 interface Route { start: Start; then: (Start & { named: string })[]; target: Target | null; via: { v: string; xs: string[] }[] }
-function trace(calls: Calls, units: Units, files: Files, head: string, entryArg: string, opts: FlowOpts, { start, then, target, via: viaNamed }: Route) {
+function trace(calls: Calls, units: Units, files: Files, owner: Record<string, string>, head: string, entryArg: string, opts: FlowOpts, { start, then, target, via: viaNamed }: Route) {
   const { scopes, sites, impls } = calls;
   const maxSteps = opts.max ?? 12, maxDepth = opts.depth ?? 16;
 
@@ -97,8 +98,9 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
   for (const [service, members] of Object.entries(impls)) for (const [member, xs] of Object.entries(members)) for (const x of xs) implOf.set(x, { service, member });
   const nameOf = (id: string) => { const im = implOf.get(id); return im ? `${shortId(im.service)}.${im.member}` : scopes[id]?.name ?? shortId(id); };
   const topOf = (id: string) => scopeChain(scopes, id).at(-1);
-  const partOf = (id: string) => { const im = implOf.get(id), top = topOf(id); return im ? shortId(im.service) : top ? scopes[top].name : path.posix.basename(id.split("#")[0]); };
   const services = new Map(units.services.map((s) => [s.id, s]));
+  const partOf = (id: string) => topOf(id) ?? id.split("#")[0];
+  const lane = (p: string) => { const file = scopes[p]?.file ?? (files[p] ? p : undefined); return (file && owner[file]) ?? scopes[p]?.name ?? (file ? path.posix.basename(file) : shortId(p)); };
   const layerOf = new Map(units.layers.map((l) => [l.id, l]));
   const sqlSites = sites.filter((s) => s.via === "sql"), defineSites = sites.filter((s) => s.via === "define");
   const registrations = Map.groupBy(sites.filter((s) => s.via === "register"), (s) => s.bind);
@@ -279,6 +281,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
       if (readers.length) n.stops.push({ kind: "queue", table: t, site, readers, note: `writes table \`${t}\`, which ${readers.slice(0, 3).map((r) => `${r.e.kind} ${r.e.label} (reads at ${r.at})`).join(", ")} picks up later; static tracing cannot follow the row, so the flow continues at the reader` });
     }
   };
+  const conditional = (n: TraceNode) => { for (let p: TraceNode | undefined = n; p; p = p.parent) if (p.cond) return true; return false; };
   const reached = (n: TraceNode): boolean => n.hit || n.kids.some((k) => !k.repeats && reached(k));
   const segments: TraceNode<Root>[] = [], reachingHops: TraceNode[] = [];
   const crossed = new Set<string>();
@@ -304,7 +307,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     const defined = defineSites.filter((d) => handedTo.has(d.system));
     const seen = w.visited;
     const tries: { n: TraceNode; scope: string; crossing: NonNullable<TraceNode["crossed"]>; via: Root }[] = [
-      ...queues.flatMap(({ n, st }) => st.readers.map((r) => ({ n, scope: r.e.unit, crossing: { kind: "queue" as const, to: st.table }, via: { kind: "queue" as const, table: st.table, entry: r.e, site: st.site, readAt: r.at, others: st.readers.filter((x) => x !== r).map((x) => `${x.e.kind} ${x.e.label}`) } }))),
+      ...queues.filter(({ n }) => target || viaScopes.size || !conditional(n)).flatMap(({ n, st }) => st.readers.map((r) => ({ n, scope: r.e.unit, crossing: { kind: "queue" as const, to: st.table }, via: { kind: "queue" as const, table: st.table, entry: r.e, site: st.site, readAt: r.at, others: st.readers.filter((x) => x !== r).map((x) => `${x.e.kind} ${x.e.label}`) } }))),
       ...defined.flatMap((d) => d.handlers.filter((h) => !seen.has(h) && rank(h)).map((h) => ({ n: handedTo.get(d.system)!, scope: h, crossing: { kind: "library" as const, to: d.system }, via: { kind: "library" as const, site: d, others: defined.filter((x) => x.system === d.system && x !== d).map((x) => x.name ?? nameOf(x.scope)) } }))),
     ].sort((a, b) => rank(b.scope) - rank(a.scope)).slice(0, target ? 8 : 1).filter((t, _, all) => rank(all[0].scope) < 2 || t === all[0]);
     let pick: { t: (typeof tries)[number]; tr: TraceNode<Root>; w: Walk } | null = null;
@@ -369,7 +372,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     walkNodes(seg, (n) => { if (n.hit) hits.push(n); else if (n.crossed || viaScopes.has(n.scope)) ends.push(n); });
     const viaHits = hits.filter(throughVia);
     ends.push(...(viaHits.length ? viaHits : hits));
-    if (!ends.length) { const last = runOrder(seg).findLast((n) => does(n).some(actsOn)); ends.push(last ? caller(last) : seg); }
+    if (!ends.length) { const acting = runOrder(seg).filter((n) => does(n).some(actsOn)), last = acting.findLast((n) => !conditional(n)) ?? acting.at(-1); ends.push(last ? caller(last) : seg); }
     for (const n of ends) for (let p: TraceNode | undefined = n; p; p = p.parent) spine.add(p);
     const toGoal = new Set<string>();
     walkNodes(seg, (n) => { if (n.hit) for (let p: TraceNode | undefined = n; p; p = p.parent) toGoal.add(p.scope); });
@@ -402,29 +405,29 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     if (!n.parent) return partOf(n.scope);
     switch (n.via.kind) {
       case "callback": case "dynamic": return partOf(n.scope);
-      case "service": return shortId(n.via.site.service);
+      case "service": return n.via.layer ?? topOf(n.scope) ?? n.via.site.service;
       case "define": return partOf(n.via.site.scope);
       case "call": case "next": return topOf(n.scope) === topOf(n.parent.scope) ? unitOf(n.parent) : partOf(n.scope);
       case "entry": case "then": case "queue": case "library": return unitOf(n.parent);
       default: return n.via satisfies never;
     }
   };
-  const handOff = (s: Stop) => s.kind === "callback" || s.kind === "register" ? s.site.system : actsOn(s);
+  const handOff = (s: Stop) => s.kind === "callback" || s.kind === "register" ? s.site.system : s.kind === "target" ? siteActs(s.site) : onlyReads(s) ? undefined : actsOn(s);
   const fromOf = (n: TraceNode) => n.via.kind === "queue" ? n.via.table : viaSystem(n.via) ?? (n.parent ? unitOf(n.parent) : undefined);
-  const handing = (n: TraceNode): { to: string; at?: Site } => {
+  const handing = (n: TraceNode, name = (x: string) => x): { to: string; at?: Site } => {
     if (n.crossed?.kind === "queue") return { to: n.crossed.to };
-    const from = fromOf(n), own = unitOf(n);
+    const from = name(fromOf(n) ?? ""), own = name(unitOf(n));
     if (own !== from) return { to: own };
-    const handOffs = [...n.stops.map((s) => ({ at: s.site, stops: [s] })), ...folded(n).map((k) => ({ at: k.via.site, stops: foldedStops(k) }))];
-    for (const { at, stops } of handOffs.sort((a, b) => order.get(a.at)! - order.get(b.at)!)) {
-      const to = stops.map(handOff).find((x) => x && x !== from);
-      if (to) return { to, at };
-    }
-    return { to: own };
+    const handOffs = [...n.stops.map((s) => ({ at: s.site, s, passed: unlessCount(s.site) })), ...folded(n).flatMap((k) => passing(k, unlessCount(k.via.site)).map((h) => ({ ...h, at: k.via.site })))]
+      .flatMap((h) => { const to = handOff(h.s); return to && name(to) !== from ? [{ ...h, to: name(to) }] : []; })
+      .sort((a, b) => a.passed - b.passed || order.get(a.at)! - order.get(b.at)! || order.get(a.s.site)! - order.get(b.s.site)!);
+    return handOffs[0] ? { to: handOffs[0].to, at: handOffs[0].at } : { to: own };
   };
   const below = (n: TraceNode): boolean => n.kids.some((k) => chosen.has(k) || below(k));
   const folded = (n: TraceNode) => n.kids.filter((k) => !k.cond && !chosen.has(k) && !below(k));
-  const foldedStops = (n: TraceNode): Stop[] => [...n.stops, ...folded(n).flatMap(foldedStops)];
+  const unlessCount = (s: Site) => s.unless?.length ?? 0;
+  const passing = (n: TraceNode, passed: number): { s: Stop; passed: number }[] => [...n.stops.map((s) => ({ s, passed: passed + unlessCount(s.site) })), ...folded(n).flatMap((k) => passing(k, passed + unlessCount(k.via.site)))];
+  const foldedStops = (n: TraceNode) => passing(n, 0).map((h) => h.s);
   const all: StepRec[] = [];
   const emit = (n: TraceNode, parentStep: StepRec | null, branchRec: StepRec | null, through: string[]): void => {
     const c = n.cond?.kind;
@@ -436,13 +439,16 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     n.through = through;
     if (branchRec) { branchRec.hops.push(n); n.kids.forEach((k) => emit(k, parentStep, branchRec, [])); return; }
     const rec: StepRec = { n, branch, parentStep, hops: [] };
-    const at = branch ? undefined : hand.at;
-    const before = at ? n.kids.filter((k) => order.get(k.via.site)! < order.get(at)!) : [];
+    const at = branch ? undefined : handing(n, lane).at;
+    const before = at ? n.kids.filter((k) => !k.cond && order.get(k.via.site)! < order.get(at)!) : [];
     before.forEach((k) => emit(k, rec, null, []));
     all.push(rec);
     n.kids.filter((k) => !before.includes(k)).forEach((k) => emit(k, branch ? parentStep : rec, branch ? rec : null, []));
   };
   for (const s of segments) emit(s, null, null, []);
+  const asStep = new Set(all.map((r) => r.n));
+  const stepUnder = (n: TraceNode): boolean => asStep.has(n) || n.kids.some(stepUnder);
+  const shownHop = (n: TraceNode, s: Stop) => { const hops = n.kids.filter((k) => k.via.site === s.site); return hops.length ? hops.some(stepUnder) : s.kind !== "dynamic"; };
   const omitted = cands.filter((n) => !chosen.has(n) && !!n.parent && chosen.has(n.parent) && n.stops.some((s) => isBound(s) || s.kind === "store")).slice(0, 15)
     .map((n) => ({ scope: n.scope, at: `${n.file}:${n.start}`, why: `not in the skeleton (--max ${maxSteps}): ${n.stops.filter((s) => s.kind !== "target").map((s) => s.kind).filter((k, i, a) => a.indexOf(k) === i).join(", ")}` }));
 
@@ -476,7 +482,7 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
     const expect: string[] = [];
     for (const s of [...(ent ? [{ line: ent.line, text: ent.label.split("(")[0].split(" ")[0] }] : []), ...ranked]) {
       const x = expectFor(s, L, lines);
-      if (x && !expect.includes(x)) expect.push(x);
+      if (x && !expect.some((e) => e.includes(x) || x.includes(e))) expect.push(x);
       if (expect.length >= 3) break;
     }
     if (!expect.length) { const t = (L[lines[0][0] - 1] ?? "").trim().slice(0, 40); if (t) expect.push(t); }
@@ -486,13 +492,13 @@ function trace(calls: Calls, units: Units, files: Files, head: string, entryArg:
       ? { kind: "callback", note: `nothing in the code calls this from the step before: ${n.via.site.system} runs it later, as a definition handed to it at ${n.via.site.file}:${n.via.site.line}${n.via.others.length ? `, one of ${n.via.others.length + 1} (also ${n.via.others.slice(0, 4).join(", ")}${n.via.others.length > 4 ? ", …" : ""})` : ""}` }
       : n.via.kind === "queue"
       ? { kind: "queue", note: `picks up rows of table \`${n.via.table}\` written at ${n.via.site.file}:${n.via.site.line}, reading them at ${n.via.readAt}; nothing in the code calls this from the step before${n.via.others.length ? `, and other readers exist (${n.via.others.slice(0, 3).join(", ")})` : ""}` }
-      : n.stops.find(isBound);
+      : n.stops.filter(isBound).find((s) => shownHop(n, s));
     const sc = scopeOf(n.scope);
     const out: Step = {
       id: idFor(r),
       label: "",
       sub: `${path.posix.basename(n.file)} · ${nameOf(n.scope)}`,
-      ...(r.branch ? {} : { ...(fromOf(n) ? { from: fromOf(n) } : {}), to: handing(n).to }),
+      ...(r.branch ? {} : { ...(fromOf(n) ? { from: lane(fromOf(n)!) } : {}), to: handing(n, lane).to }),
       path: n.file,
       lines,
       expect,
@@ -575,19 +581,20 @@ const resolveTarget = (calls: Calls, units: Units, q: string) => Effect.gen(func
   const table = q.replace(/^table:/, "");
   const call = (s: Site) => s.via !== "call" && (s.text === q || s.text.endsWith("." + q));
   const service = (s: Site) => s.via === "service" ? s.service : undefined;
-  const sitePred = (s: Site) => call(s) || (!!ext && (service(s) === `external:${ext.name}` || systemOf(s) === ext.name)) || (s.via === "sql" && (s.writes.includes(table) || s.reads.includes(table))) || (s.via === "external" && s.system === q) || (!!svc && service(s) === svc.id);
-  if (!scopesHit.size && !calls.sites.some(sitePred)) return yield* new AtlasError({ message: `--to "${q}" matches no declaration, service, external system or table` });
+  const sitePred = (s: Site) => call(s) || (!!ext && (service(s) === `external:${ext.name}` || systemOf(s) === ext.name)) || (s.via === "sql" && (s.writes.includes(table) || s.reads.includes(table))) || (s.via === "external" && (s.system === q || !!s.routes?.includes(q))) || (!!svc && service(s) === svc.id);
+  if (!scopesHit.size && !calls.sites.some(sitePred)) return yield* new AtlasError({ message: `--to "${q}" matches no declaration, service, external system, outside route or table` });
   return { scopes: scopesHit, sites: sitePred };
 });
 
+const siteActs = (s: Site) => s.via === "sql" ? s.writes[0] : s.via === "external" ? s.routes?.join(" or ") ?? s.system : undefined;
 const actsOn = (s: Stop): string | undefined => {
   switch (s.kind) {
-    case "store": return s.site.via === "sql" ? s.site.writes[0] : s.site.routes?.join(" or ") ?? s.site.system;
-    case "external": return s.site.routes?.join(" or ") ?? s.site.system;
+    case "store": case "external": return siteActs(s.site);
     case "target": case "queue": case "callback": case "register": case "dynamic": case "unresolved": return undefined;
     default: return s satisfies never;
   }
 };
+const onlyReads = (s: Stop) => s.site.via === "external" && !!s.site.routes?.every((r) => /^(GET|HEAD) /.test(r));
 const runOrder = (seg: TraceNode) => {
   const out: { n: TraceNode; later: number }[] = [];
   const walk = (n: TraceNode, later: number): void => {

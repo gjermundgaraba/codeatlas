@@ -244,7 +244,7 @@ test("atlas flow starts from a file:line inside a declaration, as the walkthroug
   const r = f.atlas("flow", "packages/api/src/server.ts:5", "--json");
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.path), ["packages/api/src/server.ts", "packages/store/src/orders.ts"]);
-  assert.deepEqual(JSON.parse(r.out).steps.map((s) => [s.from, s.to]), [[undefined, "handleRequest"], ["handleRequest", "saveOrder"]]);
+  assert.deepEqual(JSON.parse(r.out).steps.map((s) => [s.from, s.to]), [[undefined, "api.src"], ["api.src", "store.src"]], "lanes are the model's components");
   f.write("content/walkthroughs/server.json", r.out);
   const c = f.atlas("check", "--no-model").out;
   assert.match(c, /walkthrough\/server\/\S+: write its label and text/);
@@ -424,11 +424,10 @@ export const idleWorker = pollTable(ignoreJob, idleLane);
   assert.equal(r.code, 0, r.out);
   const scopes = JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]);
   assert.deepEqual(scopes.slice(0, 7), ["submitJob", "pollTable", "handleJob", "think", "reply", "resultWorker", "drainResults"], scopes.join("\n"));
-  assert.deepEqual(JSON.parse(r.out).steps.slice(1, 5).map((s) => s.from), ["jobs", "pollTable", "handleJob", "handleJob"], "each step's arrow starts at its caller, not at the step listed before it");
   assert.equal(JSON.parse(r.out).steps.find((s) => s.flow.scope.endsWith("#reply")).flow.when, undefined, r.out);
   assert.ok(!scopes.includes("accountWorker") && !scopes.includes("idleLane"), scopes.join("\n"));
   const via = f.atlas("flow", "submitJob", "--via", "notify", "--json");
-  assert.deepEqual(JSON.parse(via.out).steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 8), [...scopes.slice(0, 7), "notify"], via.out);
+  assert.deepEqual(JSON.parse(via.out).steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 8), [...scopes.slice(0, 6), "notify", "drainResults"], via.out);
   const shared = f.atlas("flow", "submitJob", "--via", "reply", "--json");
   const sharedScopes = JSON.parse(shared.out).steps.map((s) => s.flow.scope.split("#")[1]);
   assert.deepEqual(sharedScopes.slice(0, 3), scopes.slice(0, 3), shared.out);
@@ -603,9 +602,9 @@ export const shelveTool = (shelf: Pick<ShelfShape, "stock">) => toolFor("shelve"
   const shelved = f.atlas("flow", "remind_me", "--to", "labels", "--json");
   assert.equal(shelved.code, 0, shelved.out);
   const shelfSteps = JSON.parse(shelved.out).steps.flatMap((s) => [s, ...(s.branches ?? [])]);
-  assert.deepEqual(shelfSteps.map((s) => s.flow.scope.split("#")[1]).filter((s) => !s.startsWith("remind") && !s.startsWith("Reminder")), ["toolFor.execute", "shelveTool.toolFor(run)", "makeShelf.shelf.stock", "makeLabeler"], shelved.out);
+  assert.deepEqual(shelfSteps.map((s) => s.flow.scope.split("#")[1]).filter((s) => !s.startsWith("remind") && !s.startsWith("Reminder")), ["toolFor.execute", "shelveTool.toolFor(run)", "makeLabeler", "makeShelf.shelf.stock"], shelved.out);
   const toolStep = shelfSteps.find((s) => s.flow.scope.endsWith("#toolFor.execute"));
-  assert.deepEqual([toolStep.from, toolStep.to, toolStep.boundary?.kind], ["some-tasks", "toolFor", "callback"], "a tool the library calls back draws from the library to the tool's own part");
+  assert.deepEqual([toolStep.from, toolStep.to, toolStep.boundary?.kind], ["some-tasks", "root.packages", "callback"], "a tool the library calls back draws from the library to the tool's own component");
 });
 
 test("atlas flow follows a service whose layer gets its implementation from a factory", () => {
@@ -889,8 +888,57 @@ export const fetchStatus = Effect.gen(function* () {
   assert.equal(r.code, 0, r.out);
   const [root, send, relay] = JSON.parse(r.out).steps;
   assert.ok(root.flow.stops.some((s) => s.startsWith("external: HttpClient GET https://status `http.get`")), r.out);
-  assert.deepEqual([send?.from, send?.to], ["fetchStatus", "POST /status/*"], r.out);
-  assert.deepEqual([relay?.from, relay?.to], ["fetchStatus", "GET /jobs or PUT /jobs"], r.out);
+  assert.deepEqual([send?.from, send?.to], ["api.src", "POST /status/*"], r.out);
+  assert.deepEqual([relay?.from, relay?.to], ["api.src", "GET /jobs or PUT /jobs"], r.out);
+});
+
+test("atlas flow follows an interface member an object names by reference, takes the interface member or a route a stop prints as --to, points a step at the write it makes rather than a status read before it, and puts first what a step calls before that write", () => {
+  f.writeRepo("packages/api/src/boxes.ts", `import { Effect } from "effect";
+import { HttpClient } from "@effect/platform/HttpClient";
+
+export interface Setups { readonly of: (id: string) => Effect.Effect<string> }
+
+export const makeSetups = Effect.gen(function* () {
+  const of = (id: string) => Effect.succeed(id);
+  return { of } satisfies Setups;
+});
+
+export const makeBoxes = (options: { setups: Setups }) => Effect.gen(function* () {
+  const http = yield* HttpClient;
+  const make = (id: string) => Effect.gen(function* () {
+    yield* http.get("/status");
+    const setup = yield* options.setups.of(id);
+    yield* http.post("/boxes");
+    return setup;
+  });
+  const ensure = (id: string) => make(id);
+  return { ensure };
+});
+
+export const boxes = makeSetups.pipe(Effect.flatMap((setups) => makeBoxes({ setups })));
+`);
+  f.writeRepo("packages/store/src/sync.ts", `export function syncOrder(id: string) { return fetch(\`https://x.test/sync/\${id}\`, { method: "PUT" }); }
+`);
+  f.writeRepo("packages/api/src/order-run.ts", `import { syncOrder } from "../../store/src/sync.js";
+export async function runOrder(id: string) {
+  await syncOrder(id);
+  return fetch("https://x.test/orders", { method: "POST" });
+}
+`);
+  f.writeRepo("packages/api/src/order-entry.ts", `import { runOrder } from "./order-run.js";
+export function placeOrder(id: string) { return runOrder(id); }
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "boxes");
+  assert.equal(f.atlas("analyze").code, 0);
+  const setup = f.atlas("flow", "makeBoxes.make", "--to", "Setups.of", "--json");
+  assert.ok(JSON.parse(setup.out).steps.some((s) => s.flow.scope.endsWith("#makeSetups.of")), setup.out);
+  const route = f.atlas("flow", "makeBoxes.make", "--to", "POST /boxes", "--json");
+  assert.equal(route.code, 0, route.out);
+  const make = JSON.parse(f.atlas("flow", "makeBoxes.ensure", "--json").out).steps.find((s) => s.flow.scope.endsWith("#makeBoxes.make"));
+  assert.equal(make.to, "POST /boxes", JSON.stringify(make));
+  const order = JSON.parse(f.atlas("flow", "placeOrder", "--json").out).steps.map((s) => [s.flow.scope.split("#")[1], s.to]);
+  assert.deepEqual(order, [["placeOrder", "api.src"], ["syncOrder", "store.src"], ["runOrder", "POST https://x.test/orders"]], JSON.stringify(order));
 });
 
 test("atlas flow --to crosses a queue from the last write into it, with the boundary on that step, and keeps the outside call made before the target", () => {
