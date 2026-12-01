@@ -711,7 +711,8 @@ const resolveEnd = (calls: Calls, units: Units, q: string) => Effect.gen(functio
 });
 
 const writtenTo = (s: Site): readonly string[] => s.via === "sql" ? s.writes : s.via === "external" && !s.lookup ? s.routes ?? [s.system] : [];
-const siteActs = (s: Site) => s.via === "sql" ? s.writes[0] : s.via === "external" ? s.routes?.join(" or ") ?? s.system : undefined;
+const apiOf = (s: SiteVia<"external">) => s.routes?.[0]?.match(/^\S+ https?:\/\/([^/]+)/)?.[1] ?? (s.routes && s.bind?.match(/^(.+):\d+$/) ? `HTTP API in ${path.posix.basename(s.bind.replace(/:\d+$/, ""))}` : s.system);
+const siteActs = (s: Site) => s.via === "sql" ? s.writes[0] : s.via === "external" ? apiOf(s) : undefined;
 const actsOn = (s: Stop): string | undefined => {
   switch (s.kind) {
     case "store": case "external": return siteActs(s.site);
@@ -757,16 +758,13 @@ function merge(spans: Span[], gap: number) {
   for (const [a, b] of s) { const last = out.at(-1); if (last && a <= last[1] + gap) last[1] = Math.max(last[1], b); else out.push([a, b]); }
   return out;
 }
-function expectFor(s: Site | { line: number; text: string }, L: string[], ranges: Span[]) {
+function expectFor(s: { line: number; end?: number; text: string }, L: string[], ranges: Span[]) {
   const shown = (l: number) => ranges.some(([a, b]) => l >= a && l <= b);
-  if (!shown(s.line)) return null;
-  const lines = Array.from({ length: ("end" in s ? s.end : s.line) - s.line + 1 }, (_, i) => s.line + i).filter(shown).map((l) => L[l - 1] ?? "");
-  const file = L.join("\n");
-  const name = s.text.split(/[(\s]/)[0];
-  const last = name.split(".").pop();
-  const keyword = "via" in s && s.via === "sql" ? s.keyword : undefined;
-  const statement = lines.map((line) => line.trim().slice(0, 60));
-  return [name + "(", name, "." + last + "(", "." + last, last + "(", keyword, last, ...statement].find((c) => !!c && c.length > 3 && lines.some((line) => line.includes(c)) && pinsLines(file, c)) ?? null;
+  const file = L.join("\n"), name = s.text.split(/[(\s]/)[0].split(".").pop()!;
+  return Array.from({ length: (s.end ?? s.line) - s.line + 1 }, (_, i) => s.line + i).filter(shown)
+    .map((l) => (L[l - 1] ?? "").trim().slice(0, 60)).filter((c) => c.length > 3 && !/^(\/\/|\/\*|\*|#)/.test(c))
+    .sort((a, b) => +!a.includes(name) - +!b.includes(name) || b.length - a.length)
+    .find((c) => pinsLines(file, c)) ?? null;
 }
 function condText(c: Cond) {
   switch (c.kind) {
@@ -801,7 +799,7 @@ function describeVia(v: Via, through: string[] | undefined, nameOf: (id: string)
 function stopText(s: Stop): string {
   const at = `${s.site.file}:${s.site.line}`;
   switch (s.kind) {
-    case "target": return `--to: ${siteActs(s.site) ?? s.site.text} \`${s.site.text}\` (${at})`;
+    case "target": return `--to: ${(s.site.via === "external" ? s.site.routes?.join(" or ") : undefined) ?? siteActs(s.site) ?? s.site.text} \`${s.site.text}\` (${at})`;
     case "store": {
       if (s.site.via === "external") return `store: ${s.site.system} \`${s.site.text}\` (${at})`;
       const { writes, reads } = s.site;
