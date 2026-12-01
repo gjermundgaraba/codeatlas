@@ -389,9 +389,8 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     const viaHits = hits.filter(throughVia);
     ends.push(...(viaHits.length ? viaHits : hits));
     if (!ends.length) { const end = hopEnd(seg); ends.push(end); if (end !== seg) ended.add(seg); }
-    for (const n of ends) for (let p: TraceNode | undefined = n; p; p = p.parent) spine.add(p);
     const toGoal = new Set<string>();
-    walkNodes(seg, (n) => { if (n.hit) for (let p: TraceNode | undefined = n; p; p = p.parent) toGoal.add(p.scope); });
+    for (const n of ends) for (let p: TraceNode | undefined = n; p; p = p.parent) { spine.add(p); toGoal.add(p.scope); }
     walkNodes(seg, (n) => {
       if (!n.kids.some((k) => k.repeats && toGoal.has(k.repeats.scope) && acts(k))) return;
       const route: TraceNode[] = [];
@@ -472,9 +471,11 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     if (!("site" in via)) return false;
     return kids.some((k, i) => spine.has(k) && (order.get(k.via.site)! > order.get(via.site)! || (k.via.site === via.site && via.kind === "define" && i > at)));
   };
+  const wrapsPath = ({ via, parent }: TraceNode) => "site" in via && !!parent?.kids.some((k) => spine.has(k) && "passedTo" in k.via.site && k.via.site.scope === via.site.scope && k.via.site.passedTo?.line === via.site.line && k.via.site.passedTo.text === via.site.text);
   const sideStep = (n: TraceNode) => {
     if (target) { const off = branchOff(n); return !off.cond && pathGoesOn(off) && (writesOut(n) || runtimeBound(n)); }
-    return n.cond ? ALTERNATIVE.has(n.cond.kind) && below(n) : pathGoesOn(branchOff(n)) || !ended.has(rootOf(n));
+    const off = branchOff(n);
+    return n.cond ? ALTERNATIVE.has(n.cond.kind) && below(n) : pathGoesOn(off) || (!ended.has(rootOf(n)) && !wrapsPath(off));
   };
   segments.forEach((seg) => walkNodes(seg, (n) => { if (chosen.has(n) && passesOn(n)) chosen.delete(n); }));
   const all: StepRec[] = [];
@@ -559,7 +560,9 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     const passed = ahead(n).flatMap((s) => s.unless ?? []).map((g): Span => [g.line, Math.min(g.end, g.line + 3)]);
     const marks = [...handedOver, ...keyed, ...passed], reach = Math.max(first, ...marks.map(([, b]) => b));
     const firstMark = Math.min(reach, ...marks.map(([a]) => a));
-    const lines: Span[] = last - first < BODY_LINES ? [[first, last]] : merge([[first, first + 2], ...(reach - firstMark < BODY_LINES ? [[firstMark, reach]] satisfies Span[] : marks)], 12);
+    const naming = n.stops.flatMap(({ site }): Span[] => site.via === "next" && site.constant ? [[site.constant.line, Math.min(site.constant.end, site.constant.line + 6)]] : []);
+    const body: Span[] = last - first < BODY_LINES ? [[first, last]] : merge([[first, first + 2], ...(reach - firstMark < BODY_LINES ? [[firstMark, reach]] satisfies Span[] : marks)], 12);
+    const lines = merge([...body, ...naming], 0);
     const expect: string[] = [];
     for (const s of [...(ent ? [{ line: ent.line, text: ent.label.split("(")[0].split(" ")[0] }] : []), ...ranked]) {
       const x = expectFor(s, L, lines);

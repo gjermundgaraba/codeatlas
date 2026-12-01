@@ -1,6 +1,6 @@
 import type ts from "typescript";
 import type * as Types from "effect/Types";
-import { FUNCTION_PARAMETER_MEMBER, callTargets, paramTargets, type Bind, type CallEntry, type Calls, type Cond, type EarlyExit, type Guard, type Param, type Scope, type At, type PythonCalls, type Site, type SiteBody } from "../facts.ts";
+import { FUNCTION_PARAMETER_MEMBER, callTargets, paramTargets, type Bind, type CallEntry, type Calls, type Cond, type EarlyExit, type Guard, type Param, type Scope, type At, type PythonCalls, type Site, type SiteBody, type LineSpan } from "../facts.ts";
 import type { TsContext } from "./ts.ts";
 
 export type ServiceRef = { kind: "service"; id: string } | { kind: "external"; name: string; module: string };
@@ -128,7 +128,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
   const definedMembers = new Map<ts.Node, { key: string; scope: string; fn: ts.Node }[]>();
   const nextOf = (members: { key: string; scope: string; fn: ts.Node }[]) => {
     const scopeOfKey = new Map(members.map((m) => [m.key, m.scope]));
-    const next: { from: string; fn: ts.Node; at: ts.Node; to: string; when: Guard[]; with: string[] }[] = [];
+    const next: { from: string; fn: ts.Node; at: ts.Node; to: string; when: Guard[]; with: string[]; constant?: LineSpan }[] = [];
     for (const { fn, scope } of members) {
       if (!isFn(fn)) continue;
       const p = fn.parameters[0]?.name;
@@ -172,14 +172,15 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
           if (ts.isObjectLiteralExpression(up)) out.push(...up.properties.filter((x: ts.Node) => x !== c).map((x: ts.Node) => x.getText().replace(/\s+/g, " ").slice(0, 80)));
         return out;
       };
-      const pick = (lit: ts.Node, at: ts.Node) => {
+      const pick = (lit: ts.Node, at: ts.Node, constant?: ts.Node) => {
         const to = ts.isStringLiteralLike(lit) && handedOn(lit) ? scopeOfKey.get(lit.text) : undefined;
-        if (to && to !== scope && !next.some((x) => x.from === scope && x.to === to && x.at === at)) next.push({ from: scope, fn, at, to, when: guards(at), with: besides(lit) });
+        const span = constant && constant.getSourceFile() === fn.getSourceFile() ? { line: lineOf(constant.getSourceFile(), constant.getStart()), end: lineOf(constant.getSourceFile(), constant.getEnd()) } : undefined;
+        if (to && to !== scope && !next.some((x) => x.from === scope && x.to === to && x.at === at)) next.push({ from: scope, fn, at, to, when: guards(at), with: besides(lit), ...(span ? { constant: span } : {}) });
       };
-      const literals = (n: ts.Node, at: ts.Node): void => { pick(n, at); ts.forEachChild(n, (c) => literals(c, at)); };
+      const literals = (n: ts.Node, at: ts.Node, constant: ts.Node): void => { pick(n, at, constant); ts.forEachChild(n, (c) => literals(c, at, constant)); };
       const find = (n: ts.Node): void => {
         const d = ts.isIdentifier(n) ? sym(n)?.valueDeclaration : undefined;
-        if (d && ts.isVariableDeclaration(d) && (d.pos < fn.pos || d.end > fn.end) && d.initializer && !containsFn(d.initializer) && ctx.fileSet.has(rel(d.getSourceFile().fileName))) literals(d.initializer, n);
+        if (d && ts.isVariableDeclaration(d) && (d.pos < fn.pos || d.end > fn.end) && d.initializer && !containsFn(d.initializer) && ctx.fileSet.has(rel(d.getSourceFile().fileName))) literals(d.initializer, n, d);
         pick(n, n);
         ts.forEachChild(n, find);
       };
@@ -542,6 +543,11 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     }
     return undefined;
   };
+  const passedTo = (n: ts.Node) => {
+    for (let c: ts.Node = n, p: any = n.parent; p && !isFn(p); c = p, p = p.parent)
+      if ((ts.isCallExpression(p) || ts.isNewExpression(p)) && p.arguments?.includes(c as ts.Expression)) return { line: lineOf(p.getSourceFile(), p.expression.getStart()), text: p.expression.getText().split("\n")[0].trim().slice(0, 80) };
+    return undefined;
+  };
   for (const [f, sf] of sources) {
     if (isTest(f)) continue;
     const topLevel = topLevelOf(f);
@@ -552,6 +558,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
       if (unless.length) site.unless = unless;
       const decides = exitDecidedBy(n);
       if (decides) site.decides = decides;
+      if (site.via === "call" || site.via === "service" || site.via === "dynamic") { const into = passedTo(n); if (into) site.passedTo = into; }
       sites.push(site);
       const call = outer(n);
       if ((site.via === "call" || site.via === "service") && (ts.isCallExpression(call) || ts.isNewExpression(call)) && call.arguments?.includes(n as ts.Expression))
@@ -562,7 +569,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
       const definition = defined.get(handedTo)!;
       add(at, owner, scopeNode, { via: "define", ...definition });
       definitions.add(owner);
-      for (const x of nextOf(definedMembers.get(handedTo)!)) add(x.at, x.from, x.fn, { via: "next", to: x.to, system: definition.system, ...(x.when.length ? { when: x.when } : {}), ...(x.with.length ? { with: x.with } : {}) });
+      for (const x of nextOf(definedMembers.get(handedTo)!)) add(x.at, x.from, x.fn, { via: "next", to: x.to, system: definition.system, ...(x.when.length ? { when: x.when } : {}), ...(x.with.length ? { with: x.with } : {}), ...(x.constant ? { constant: x.constant } : {}) });
     };
     const visit = (n: any, scope: string | null, scopeNode: ts.Node) => {
       if (scopeOfNode.has(n)) { scope = scopeOfNode.get(n)!; scopeNode = n; }
