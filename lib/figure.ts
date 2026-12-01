@@ -40,12 +40,14 @@ const READABLE_SCALE = 0.85;
 const TITLE = { px: 12, char: 7, line: 16, max: 120 }, SMALL = { px: 11, char: 6.2, line: 14, max: 90 }, GROUP_CHAR = 7, PAD = 12, GROUP_TOP = 26, CLEAR = 4;
 const DASH = { solid: "", dashed: ` stroke-dasharray="5 3"`, dotted: ` stroke-dasharray="1 3"` } as const;
 
-const wrap = (text: string, { char, max }: typeof TITLE) => {
+type Font = { readonly char: number; readonly max: number };
+const words = (text: string) => text.split(/\s+/).filter(Boolean).flatMap((w) => w.split(/(?<=[^/]\/)(?=[^/])/).map((part, i) => ({ part, joint: i ? "" : " " })));
+const wrap = (text: string, { char, max }: Font) => {
   const lines: string[] = [];
-  for (const word of text.split(/\s+/).filter(Boolean)) {
+  for (const { part, joint } of words(text)) {
     const last = lines.at(-1);
-    if (last !== undefined && (last.length + 1 + word.length) * char <= max) lines[lines.length - 1] = `${last} ${word}`;
-    else lines.push(word);
+    if (last !== undefined && (last.length + joint.length + part.length) * char <= max) lines[lines.length - 1] = `${last}${joint}${part}`;
+    else lines.push(part);
   }
   return lines;
 };
@@ -119,30 +121,38 @@ const layoutPass = <R>(graph: Graph<R>, widen: ReadonlyMap<string, number>) => E
 });
 
 export const layoutSequence = <R>(graph: Graph<R>): Laid<R> => {
-  const GAP = 24, ROW = 36;
+  const GAP = 24, ROW = 22, INSET = 8, CUT = 2;
   const lanes = graph.boxes.map((box) => ({ box, ...size(box) }));
   const index = new Map(lanes.map((l, i) => [l.box.id, i]));
   const messages = graph.arrows.map((arrow, i) => {
-    const label = `${i + 1}. ${arrow.label ?? ""}`;
-    return { arrow, label, a: index.get(arrow.from)!, b: index.get(arrow.to)!, w: label.length * SMALL.char };
+    const a = index.get(arrow.from)!, b = index.get(arrow.to)!, num = `${i + 1}. `, parts = words(arrow.label ?? "").map((w) => w.part);
+    return { arrow, num, a, b, lo: Math.min(a, b), hi: Math.max(a, b), word: widthOf([num + (parts[0] ?? ""), ...parts.slice(1)], SMALL) };
   });
   const xs: number[] = [];
   lanes.forEach((l, i) => xs.push(i === 0 ? l.w / 2 : Math.max(
     xs[i - 1] + (lanes[i - 1].w + l.w) / 2 + GAP,
-    ...messages.filter((m) => Math.max(m.a, m.b) === i).map((m) => xs[Math.min(m.a, m.b)] + m.w + 16),
+    ...messages.filter((m) => m.hi === i).map((m) => xs[m.lo] + m.word + 2 * INSET),
   )));
-  const last = lanes.length - 1, h = Math.max(...lanes.map((l) => l.h)), top = h + 24, bottom = top + messages.length * ROW;
-  const out: Laid<R> = {
-    width: Math.ceil(xs[last] + lanes[last].w / 2),
-    height: bottom + 4,
-    boxes: lanes.map((l, i) => ({ box: l.box, x: xs[i] - l.w / 2, y: 0, w: l.w, h })),
-    wires: xs.map((x) => ({ points: [{ x, y: h }, { x, y: bottom }], arrow: null })),
-    labels: [],
-  };
-  messages.forEach((m, i) => {
-    const y = top + i * ROW + ROW / 2, a = xs[m.a], b = xs[m.b];
+  const last = lanes.length - 1, h = Math.max(...lanes.map((l) => l.h));
+  const out: Laid<R> = { width: Math.ceil(xs[last] + lanes[last].w / 2), height: 0, boxes: lanes.map((l, i) => ({ box: l.box, x: xs[i] - l.w / 2, y: 0, w: l.w, h })), wires: [], labels: [] };
+  const cuts = xs.map(() => [] as { y0: number; y1: number }[]);
+  let top = h + 24;
+  for (const m of messages) {
+    const [first = "", ...rest] = wrap(m.arrow.label ?? "", { char: SMALL.char, max: xs[m.hi] - xs[m.lo] - 2 * INSET - m.num.length * SMALL.char });
+    const lines = [m.num + first, ...rest];
+    const y = top + 4 + lines.length * SMALL.line, a = xs[m.a], b = xs[m.b], mid = (a + b) / 2, half = widthOf(lines, SMALL) / 2;
     out.wires.push({ points: [{ x: a, y }, { x: b + (b > a ? -2 : 2), y }], arrow: m.arrow });
-    out.labels.push({ x: (a + b) / 2, y: y - 5, lines: [m.label], anchor: "middle", arrow: m.arrow });
+    out.labels.push({ x: mid, y: y - 5 - (lines.length - 1) * SMALL.line, lines, anchor: "middle", arrow: m.arrow });
+    for (let k = m.lo + 1; k < m.hi; k++) if (Math.abs(xs[k] - mid) < half + CUT) cuts[k].push({ y0: y - 5 - lines.length * SMALL.line - CUT, y1: y - 2 });
+    top += ROW + lines.length * SMALL.line;
+  }
+  out.height = top + 4;
+  xs.forEach((x, k) => {
+    let y = h;
+    for (const c of [...cuts[k], { y0: top, y1: top }]) {
+      if (c.y0 > y) out.wires.push({ points: [{ x, y }, { x, y: c.y0 }], arrow: null });
+      y = c.y1;
+    }
   });
   return out;
 };
