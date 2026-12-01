@@ -193,7 +193,8 @@ test("a claim audited wrong or partial, then rewritten and marked fixed, passes 
   assert.equal(reaudited.code, 0, reaudited.out);
   assert.match(reaudited.out, /audits: 1 audited \(1 confirmed\)/, "a re-audit replaces the stale row it supersedes");
   for (const verdict of ["wrong", "partial"]) {
-    f.write("content/audits/v1.jsonl", JSON.stringify({ ...row, verdict, fixed: true }) + "\n");
+    f.write("content/audits/v1.jsonl", JSON.stringify({ ...row, verdict }) + "\n");
+    f.write("content/audits/fixes.jsonl", JSON.stringify({ key: row.key, fixed: true }) + "\n");
     const fixed = f.atlas("check");
     assert.equal(fixed.code, 0, fixed.out);
   }
@@ -201,6 +202,20 @@ test("a claim audited wrong or partial, then rewritten and marked fixed, passes 
   assert.match(built.out, /audits: 1 audited \(1 partial; 1 fixed\)/, "a fixed row whose claim changed still counts");
   assert.match(f.read("build/site/overview.html"), /<span>1 audited \(1 partial; 1 fixed\)<\/span>/, "the page counts the audits check counts");
   fs.rmSync(path.join(f.dir, "content/audits/v1.jsonl"));
+  fs.rmSync(path.join(f.dir, "content/audits/fixes.jsonl"));
+});
+
+test("a claim split mid-sentence is checked against every citation in its sentence", (t) => {
+  t.after(() => fs.rmSync(path.join(f.dir, "content/pages/overview.md")));
+  f.write("content/pages/overview.md", "# Overview\n\nThe API parses each body as JSON ⟦packages/api/src/server.ts#L4⟧, and the store keeps it ⟦packages/store/src/orders.ts#L4⟧. Health says ok ⟦packages/api/src/health.ts#L2⟧.\n");
+  const r = f.atlas("check", "--no-model");
+  assert.equal(r.code, 0, r.out);
+  const claims = f.read("build/claims.jsonl").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((c) => c.page === "overview");
+  assert.deepEqual(claims.map((c) => [c.id, c.evidence.map((e) => e.path)]), [
+    ["overview#1", ["packages/api/src/server.ts", "packages/store/src/orders.ts"]],
+    ["overview#2", ["packages/api/src/server.ts", "packages/store/src/orders.ts"]],
+    ["overview#3", ["packages/api/src/health.ts"]],
+  ]);
 });
 
 test("walkthrough size counts main steps, not branches, and a field of the wrong type or a misspelt key fails check by its path", () => {
@@ -739,7 +754,7 @@ export class ${name} extends Context.Service<${name}, { readonly run: () => numb
   const declared = f.atlas("check");
   assert.equal(declared.code, 0, declared.out);
   fs.rmSync(path.join(f.dir, "content/model/declared.c4"));
-  assert.doesNotMatch(r.out, /storeComponents/);
+  assert.doesNotMatch(r.out, /views\.c4:\d+ storeComponents/);
   f.write("content/model/views.c4", "views {\n  view containers {\n    include system, system.*\n    include system.api -> system.store with { title 'orders and stock' }\n  }\n}\n");
   const ok = f.atlas("check");
   assert.equal(ok.code, 0, ok.out);

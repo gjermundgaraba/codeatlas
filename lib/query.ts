@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import { loadFacts, type Atlas } from "./io.ts";
 import { AtlasError } from "./util.ts";
 import { QUESTION, answerText, ask, askQuestion, buildIndex, levels, matrix, matrixText, parseQueryEmbed, type Index, type IndexFacts, type Level, type Params, type QueryOpts, type QuestionArg } from "./query-core.ts";
-import { pageEmbeds, type Page } from "./content.ts";
+import { pageEmbeds, type Page, type Problem } from "./content.ts";
 
 export interface QueryFlags extends QueryOpts, Partial<Record<QuestionArg, string>> { level?: Level }
 
@@ -26,7 +26,7 @@ export const query = (atlas: Atlas, cmd: string, args: string[], opts: QueryFlag
 });
 
 export function checkQueryEmbeds(facts: IndexFacts, pages: Page[]) {
-  const problems: string[] = [];
+  const problems: Problem[] = [];
   let ix: Index | null = null;
   for (const page of pages) {
     for (const { kind, arg, li } of pageEmbeds(page.body)) {
@@ -34,14 +34,14 @@ export function checkQueryEmbeds(facts: IndexFacts, pages: Page[]) {
       const where = `${page.slug}:${li + 1 + page.bodyOffset}: query:${arg}`;
       const e = parseQueryEmbed(arg);
       const spec = QUESTION[e.q];
-      if (!spec) { problems.push(`${where}: unknown question ${e.q} (use ${Object.keys(QUESTION).join(", ")})`); continue; }
-      if (e.unknown.length) problems.push(`${where}: unknown parameter ${e.unknown.join(", ")}`);
+      if (!spec) { problems.push({ file: page.slug, text: `${where}: unknown question ${e.q} (use ${Object.keys(QUESTION).join(", ")})` }); continue; }
+      if (e.unknown.length) problems.push({ file: page.slug, text: `${where}: unknown parameter ${e.unknown.join(", ")}` });
       const missing = spec.args.filter((k) => !e[k]);
-      if (missing.length) { problems.push(`${where}: needs ${missing.join(" and ")}`); continue; }
+      if (missing.length) { problems.push({ file: page.slug, text: `${where}: needs ${missing.join(" and ")}` }); continue; }
       ix ??= buildIndex(facts);
       const a = askQuestion(ix, e);
-      if (a.error !== undefined) problems.push(`${where}: ${a.error.split("\n")[0]}`);
-      else if (a.empty) problems.push(`${where}: the pinned answer is empty (${a.summary || "nothing found"})`);
+      if (a.error !== undefined) problems.push({ file: page.slug, text: `${where}: ${a.error.split("\n")[0]}` });
+      else if (a.empty) problems.push({ file: page.slug, text: `${where}: the pinned answer is empty (${a.summary || "nothing found"})` });
     }
   }
   return problems;

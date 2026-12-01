@@ -51,4 +51,4 @@ Every factual sentence, bullet and table cell about the code ends with one or mo
 
 ## Done when
 
-`node <codeatlas>/bin/atlas.ts check --no-model` from {{ATLAS}} lists no problem for your pages; links to planned pages not yet written are the only acceptable leftovers. Your final message lists the pages you wrote with their word counts, and anything surprising or unverifiable, as a short list.
+`node <codeatlas>/bin/atlas.ts check --no-model` from {{ATLAS}} lists no problem for your pages. A pending one may stay only when it links a page the plan gives another writer; fix any other. Your final message lists the pages you wrote with their word counts, and anything surprising or unverifiable, as a short list.

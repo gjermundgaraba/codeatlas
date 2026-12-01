@@ -204,7 +204,12 @@ const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argu
 }))).pipe(described("what a change (<base>..<head>) does to the architecture, with no agent: touched components, new and removed dependencies, blast radius, new cycles, rules and divergences, missing co-change partners -> facts/changes/<id>.json and build/changes/<id>.html"));
 
 function report(r: CheckResult, warnings: boolean) {
-  console.log(`check @ ${r.head.slice(0, 8)}: ${plural(r.claims, "claim")}${r.sources.length ? `: ${r.sources.map((s) => `${s.claims} in ${s.at}`).join(", ")}` : ""}`);
+  console.log(`check @ ${r.head.slice(0, 8)}: ${plural(r.claims, "claim")}`);
+  const problems = r.problems.filter((p) => !p.pending), pending = r.problems.filter((p) => p.pending);
+  for (const at of new Set([...r.files.map((f) => f.at), ...r.problems.map((p) => p.file)])) {
+    const f = r.files.find((x) => x.at === at), mine = problems.filter((p) => p.file === at).length, waiting = pending.filter((p) => p.file === at).length;
+    console.log(`  ${at}: ${[f?.claims !== undefined && plural(f.claims, "claim"), f?.size, mine ? plural(mine, "problem") : "no problems", waiting && `${waiting} pending`].filter(Boolean).join("; ")}`);
+  }
   if (r.modelSkipped) console.log(`model: not checked (--no-model): model evidence, reflexion and ${r.modelSkipped.length} model: embeds${r.modelSkipped.length ? ` (${r.modelSkipped.join(", ")})` : ""}`);
   if (r.audits.length) console.log(`audits: ${describeAudits(r.audits)}`);
   if (r.unverified) console.log(`UNVERIFIED markers: ${r.unverified}`);
@@ -214,9 +219,11 @@ function report(r: CheckResult, warnings: boolean) {
   const found = rx && describeReflexion(rx);
   if (found) console.log(`reflexion: ${found}; \`atlas reflexion\` lists them`);
   if (warnings) for (const x of rx?.warnings ?? []) console.log("warning: " + x.text);
-  console.log(r.problems.length ? `${r.problems.length} problems:` : "no problems");
-  for (const p of r.problems.slice(0, 60)) console.log("  " + p);
-  if (r.problems.length > 60) console.log(`  … ${r.problems.length - 60} more`);
+  console.log(problems.length ? `${problems.length} problems:` : "no problems");
+  for (const p of problems.slice(0, 60)) console.log("  " + p.text);
+  if (problems.length > 60) console.log(`  … ${problems.length - 60} more`);
+  if (pending.length) console.log(`${pending.length} pending: they name content not written yet, and check fails until it exists:`);
+  for (const p of pending) console.log("  " + p.text);
 }
 
 const atlas = Command.make("atlas").pipe(
