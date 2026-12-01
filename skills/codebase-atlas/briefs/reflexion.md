@@ -14,7 +14,7 @@ You are comparing the architecture model of the repository at {{TARGET}} with it
   "model": { "externals": { "SqlClient.SqlClient": { "element": "system.ordersDb" } } }
   ```
 
-  `element` is the element's full id in the model: `paymentsApi` for a top-level element, `system.ordersDb` for one declared inside `system`. The Calibrate stage sets `model.externals`; you add `reflexion.bind`, editing `atlas.json` as text: no command writes it, and its layout doesn't matter.
+  `element` is the element's full id in the model: `paymentsApi` for a top-level element, `system.ordersDb` for one declared inside `system`. The Calibrate stage sets `model.externals`; you add `reflexion.bind`, editing `atlas.json` as text.
 
 - Actual: file imports, declaration references and, for Effect code, services: code that yields a service depends on the layer that provides it, even when no import connects them.
 
