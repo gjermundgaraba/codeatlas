@@ -26,7 +26,7 @@ metadata {
 
 ## Draw edges where the call is
 
-The most common error in generated diagrams is an edge to the service that seems responsible instead of the code that makes the call: a worker drawn calling the conversation service when it only writes a queue that another worker reads. For every edge between containers or external systems, open the call site and draw the edge from the element that holds it. When a queue or table sits between two parts, model the store and draw both edges through it.
+The most common error in generated diagrams is an edge to the service that seems responsible instead of the code that makes the call: a worker drawn calling the conversation service when it only writes a queue that another worker reads. For every edge between containers, external systems or deployment nodes, open the call site and draw the edge from the element that holds it. The edge ends where the request goes, not at the code that handles it: follow the address the call uses (a base URL, a host from config or an environment variable) through the config and deployment docs to the element in the model that serves that address. When that element forwards the request, as a web app whose nginx proxies `/api/` to a backend with no public address, draw the edge to it and a second edge from it to the handler, each citing its own lines; add an element for a proxy only where it is deployed on its own. When a queue or table sits between two parts, model the store and draw both edges through it.
 
 ## Views
 

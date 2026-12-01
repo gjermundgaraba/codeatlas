@@ -62,6 +62,10 @@ test("a divergence that is not weak fails check until it is declared or judged d
   assert.match(c.out, /reflexion divergence \(container\): system\.api -> system\.store is not declared.*reflexion\.drift.*reflexion\.undocumented/);
   setConfig((x) => { x.reflexion = { undocumented: [{ from: "system.api", to: "system.store" }] }; });
   assert.match(f.atlas("check").out, /^reflexion: container: 1 undocumented; component: 1 undocumented/m);
+  setConfig((x) => { x.reflexion = { undocumented: [{ from: "*", to: "system.store.src" }] }; });
+  const shared = f.atlas("check");
+  assert.match(shared.out, /^reflexion: container: 1 divergence; component: 1 undocumented;/m, "a * end judges the pairs below its named end");
+  assert.match(shared.out, /reflexion divergence \(container\): system\.api -> system\.store is not declared/, "and not the pair of their parents");
   const why = "the API should reach the store through a queue";
   setConfig((x) => { x.reflexion = { undocumented: [{ from: "system.api", to: "system.store" }], drift: [{ from: "system.api.src", to: "system.store.src", why }, { from: "system.store", to: "system.api", why: "gone" }, { from: "system", to: "system", why: "everything" }] }; });
   const listed = f.atlas("check");
