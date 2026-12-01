@@ -11,6 +11,7 @@ import { evidence, readIsland } from "./evidence.ts";
 import { Explore } from "./Explore.ts";
 import { loadExploreFacts, type ExploreFacts } from "./ExploreFacts.ts";
 import { Matrix } from "./Matrix.ts";
+import { frame, type ViewFrame } from "../../lib/view-frame.ts";
 
 Object.assign(evidence, readIsland<Record<string, Cited>>(document.getElementById("ev")));
 
@@ -28,7 +29,14 @@ const withFacts = (el: HTMLElement, mount: (facts: ExploreFacts) => Layer.Layer<
       return Layer.empty;
     })),
   ));
-for (const f of each("figure.model-view")) f.scrollLeft = (f.scrollWidth - f.clientWidth) / 2;
+const LIKEC4_EMBED_PADDING_PX = 16;
+for (const f of each("figure.model-view")) {
+  const view = readIsland<ViewFrame>(f.querySelector('script[type="application/json"]'));
+  if (!view) continue;
+  const { bounds } = view, w = f.scrollWidth, h = (w * bounds.height) / bounds.width;
+  const scale = Math.min((w - 2 * LIKEC4_EMBED_PADDING_PX) / bounds.width, (h - 2 * LIKEC4_EMBED_PADDING_PX) / bounds.height);
+  f.scrollLeft = w / 2 + (frame(view, f.clientWidth / scale, bounds.height).x - bounds.x - bounds.width / 2) * scale;
+}
 const popoverHost = document.body.appendChild(document.createElement("div"));
 
 addEventListener("message", (m: MessageEvent) => {
