@@ -25,7 +25,8 @@ interface ChartFacts { hot: any[]; coup: any[]; clusters: any; modules: Modules;
 interface ModelView { id: string; title: string; description: string; width: number | undefined }
 interface NavItem { group: string; href: string; title: string; order: number }
 
-export const buildSite = (atlas: Atlas, { model, audits }: { model: boolean; audits: Audit[] }) =>
+type Checked = { model: boolean; audits: Audit[]; rules: RulesResult | null; reflexion: Reflexion | null };
+export const buildSite = (atlas: Atlas, checked: Checked) =>
   Effect.gen(function* () {
     const out = atlas.build("site");
     yield* remove(out);
@@ -33,7 +34,7 @@ export const buildSite = (atlas: Atlas, { model, audits }: { model: boolean; aud
     for (const f of yield* readDirectory(path.join(ROOT, "site/assets"))) yield* copyFile(path.join(ROOT, "site/assets", f), path.join(out, "assets", f));
     yield* writeText(path.join(out, "assets", "site.js"), siteScript());
 
-    const input = yield* loadSite(atlas, out, model, audits);
+    const input = yield* loadSite(atlas, out, checked);
     const cited = input.claims.flatMap((c) => c.evidence.flatMap((e) => ("path" in e ? [e.path] : [])));
     const lines = yield* loadLines(atlas.at(input.head), [...Object.keys(input.graphFacts.files), ...cited, ...input.agentFiles.keys()]);
     const site = renderSite(atlas, input, lines);
@@ -42,7 +43,7 @@ export const buildSite = (atlas: Atlas, { model, audits }: { model: boolean; aud
     return { out, ...site.counts };
   });
 
-const loadSite = (atlas: Atlas, out: string, model: boolean, audits: Audit[]) =>
+const loadSite = (atlas: Atlas, out: string, { model, audits, rules, reflexion }: Checked) =>
   Effect.gen(function* () {
     const texts = (dir: string, ext?: string) => Effect.flatMap(listFiles(dir, ext), (files) => Effect.forEach(files, (f) => Effect.map(readText(f), (text) => ({ rel: path.relative(dir, f).replace(/\\/g, "/"), text }))));
     const mdir = atlas.content("model");
@@ -79,9 +80,9 @@ const loadSite = (atlas: Atlas, out: string, model: boolean, audits: Audit[]) =>
       likec4Model,
       viewerOk: yield* build(["build", src, "-o", path.join(out, "model"), "--base", "./", "--use-hash-history", "--customization", path.join(ROOT, "site/src/ModelViewer.ts"), "--title", `${atlas.config.name} architecture`], "likec4 build failed; the model page will list views without the viewer"),
       inlineOk: yield* build(["gen", "webcomponent", src, "-o", path.join(out, "assets", "likec4-views.js")], "likec4 gen webcomponent failed; model views render as links"),
-      rules: (yield* readJSON(atlas.build("rules.json"), null)) as RulesResult | null,
+      rules,
       changes: yield* Effect.forEach(changes, (c) => Effect.map(changePage(atlas, c), (page) => ({ ...c, page }))),
-      reflexion: (model ? yield* readJSON(atlas.build("reflexion.json")) : null) as Reflexion | null,
+      reflexion,
       summary: (yield* exists(atlas.facts("SUMMARY.md"))) ? yield* readText(atlas.facts("SUMMARY.md")) : "",
     };
   });
