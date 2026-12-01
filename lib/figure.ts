@@ -28,16 +28,16 @@ interface Point { x: number; y: number }
 export interface Laid<R> {
   width: number;
   height: number;
-  boxes: { box: Box<R>; x: number; y: number; w: number; h: number }[];
+  boxes: { box: Box<R>; x: number; y: number; w: number; h: number; titleX?: number }[];
   wires: { points: Point[]; arrow: Arrow<R> | null }[];
   labels: { x: number; y: number; lines: string[]; anchor: "start" | "middle"; arrow: Arrow<R> }[];
 }
 
-export const themedBox = (accent = false): Paint => ({ fill: "var(--background)", stroke: accent ? "var(--chart-1)" : "var(--border)", text: "var(--foreground)", sub: "var(--muted-foreground)" });
+export const themedBox = (accent = false): Paint => ({ fill: "var(--background)", stroke: accent ? "var(--chart-1)" : "var(--outline)", text: "var(--foreground)", sub: "var(--muted-foreground)" });
 export const themedLine = (accent = false) => (accent ? "var(--chart-1)" : "var(--muted-foreground)");
 
 const READABLE_SCALE = 0.85;
-const TITLE = { px: 12, char: 7, line: 16, max: 120 }, SMALL = { px: 11, char: 6.2, line: 14, max: 90 }, PAD = 12, GROUP_TOP = 26;
+const TITLE = { px: 12, char: 7, line: 16, max: 120 }, SMALL = { px: 11, char: 6.2, line: 14, max: 90 }, GROUP_CHAR = 7, PAD = 12, GROUP_TOP = 26, CLEAR = 4;
 const DASH = { solid: "", dashed: ` stroke-dasharray="5 3"`, dotted: ` stroke-dasharray="1 3"` } as const;
 
 const wrap = (text: string, { char, max }: typeof TITLE) => {
@@ -59,10 +59,15 @@ const size = (b: Box<unknown>) => {
 const elk = new ELK.default();
 
 export const layoutGraph = <R>(graph: Graph<R>) => Effect.gen(function* () {
+  const first = yield* layoutPass(graph, new Map());
+  return first.short.size ? (yield* layoutPass(graph, first.short)).out : first.out;
+});
+
+const layoutPass = <R>(graph: Graph<R>, widen: ReadonlyMap<string, number>) => Effect.gen(function* () {
   const byId = new Map<string, Box<R>>();
   const node = (b: Box<R>): ElkNode => {
     byId.set(b.id, b);
-    if (b.children?.length) return { id: b.id, layoutOptions: { "elk.padding": `[top=${GROUP_TOP},left=${PAD},bottom=${PAD},right=${PAD}]` }, children: b.children.map(node) };
+    if (b.children?.length) return { id: b.id, layoutOptions: { "elk.padding": `[top=${GROUP_TOP},left=${PAD + (widen.get(b.id) ?? 0)},bottom=${PAD},right=${PAD}]` }, children: b.children.map(node) };
     const { w, h } = size(b);
     return { id: b.id, width: w, height: h };
   };
@@ -99,7 +104,20 @@ export const layoutGraph = <R>(graph: Graph<R>) => Effect.gen(function* () {
     for (const s of e.sections ?? []) out.wires.push({ points: [s.startPoint, ...(s.bendPoints ?? []), s.endPoint], arrow });
     for (const l of (e.labels ?? []) as ElkLabel[]) out.labels.push({ x: l.x! + 2, y: l.y! + SMALL.px - 1, lines: labels[i], anchor: "start", arrow });
   }
-  return out;
+  const taken = [
+    ...out.wires.flatMap(({ points }) => points.slice(1).map((p, k) => ({ x0: Math.min(p.x, points[k].x), x1: Math.max(p.x, points[k].x), y0: Math.min(p.y, points[k].y), y1: Math.max(p.y, points[k].y) }))),
+    ...out.labels.map((l) => ({ x0: l.x, x1: l.x + widthOf(l.lines, SMALL), y0: l.y - SMALL.px, y1: l.y - SMALL.px + l.lines.length * SMALL.line })),
+  ];
+  const short = new Map<string, number>();
+  for (const b of out.boxes) {
+    if (!b.box.children?.length) continue;
+    const left = b.x + PAD, end = left + b.box.title.length * GROUP_CHAR, right = b.x + b.w - PAD;
+    const crossing = taken.filter((r) => r.y0 < b.y + GROUP_TOP && r.y1 > b.y && r.x1 > b.x && r.x0 < b.x + b.w);
+    const fits = (x: number) => x >= left && x + end - left <= right && crossing.every((r) => r.x1 + CLEAR <= x || r.x0 - CLEAR >= x + end - left);
+    b.titleX = [left, ...crossing.map((r) => r.x1 + CLEAR)].sort((p, q) => p - q).find(fits);
+    if (b.titleX === undefined) short.set(b.box.id, Math.max(end - right, end + CLEAR - Math.min(...crossing.filter((r) => r.x1 + CLEAR > left).map((r) => r.x0))));
+  }
+  return { out, short };
 });
 
 export const layoutSequence = <R>(graph: Graph<R>): Laid<R> => {
@@ -150,11 +168,12 @@ export const drawFigure = <R>(id: string, title: string, laid: Laid<R>, cite: (r
   const marker = (color: string) => `dg-${id.replace(/[^\w-]/g, "_")}-${colors.indexOf(color)}`;
   const cited = (ref: R | undefined, label: string, inner: string) =>
     ref === undefined ? `<g>${inner}</g>` : `<g class="cite dg-cite" tabindex="0" role="button" aria-label="${esc(label)}" data-k="${esc(cite(ref))}">${inner}</g>`;
-  const groups: string[] = [], boxes: string[] = [];
-  for (const { box: b, x, y, w, h } of laid.boxes) {
+  const groups: string[] = [], titles: string[] = [], boxes: string[] = [];
+  for (const { box: b, x, y, w, h, titleX = x + PAD } of laid.boxes) {
     const rect = `<rect x="${px(x)}" y="${px(y)}" width="${px(w)}" height="${px(h)}" rx="6" fill="${b.paint.fill}"${b.paint.opacity === undefined ? "" : ` fill-opacity="${b.paint.opacity}"`} stroke="${b.paint.stroke}"`;
     if (b.children?.length) {
-      groups.push(`<g>${rect} stroke-dasharray="4 3"/><text class="dg-group" x="${px(x + PAD)}" y="${px(y + 17)}" fill="${b.paint.text}">${esc(b.title)}</text></g>`);
+      groups.push(`${rect} stroke-dasharray="4 3"/>`);
+      titles.push(`<text class="dg-group" x="${px(titleX)}" y="${px(y + 17)}" fill="${b.paint.text}">${esc(b.title)}</text>`);
       continue;
     }
     const t = text(b);
@@ -169,5 +188,5 @@ export const drawFigure = <R>(id: string, title: string, laid: Laid<R>, cite: (r
   });
   const labels = laid.labels.map((l) => cited(l.arrow.ref, l.lines.join(" "), `<text class="dg-label" text-anchor="${l.anchor}">${tspans(l.lines, l.x, l.y, SMALL)}</text>`));
   const defs = colors.map((c) => `<marker id="${marker(c)}" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0L6,3L0,6z" fill="${c}"/></marker>`);
-  return `<svg class="dg" viewBox="0 0 ${laid.width} ${laid.height}" width="${laid.width}" style="min-width:${Math.ceil(laid.width * READABLE_SCALE)}px" role="group" aria-label="${esc(title)}"><defs>${defs.join("")}</defs>${groups.join("")}${wires.join("")}${boxes.join("")}${labels.join("")}</svg>`;
+  return `<svg class="dg" viewBox="0 0 ${laid.width} ${laid.height}" width="${laid.width}" style="min-width:${Math.ceil(laid.width * READABLE_SCALE)}px" role="group" aria-label="${esc(title)}"><defs>${defs.join("")}</defs>${groups.join("")}${wires.join("")}${titles.join("")}${boxes.join("")}${labels.join("")}</svg>`;
 };

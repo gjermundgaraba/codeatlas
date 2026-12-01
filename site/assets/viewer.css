@@ -1,0 +1,2 @@
+/* LikeC4's app fits each view 32px above the bottom edge; one row of 26px zoom buttons stays inside that margin. */
+.react-flow__panel.react-flow__controls { flex-direction: row; margin: 3px 15px; }
