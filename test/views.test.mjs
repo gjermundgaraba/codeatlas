@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import { frame } from "../lib/view-frame.ts";
 import { makeFixture } from "./fixture.mjs";
 
 let f;
@@ -102,6 +103,14 @@ test("pages draw diagrams and model views inline instead of linking them", () =>
   assert.match(html, /<likec4-view view-id="containers"/);
   assert.match(html, /assets\/likec4-views\.js/);
   assert.ok(fs.existsSync(path.join(f.dir, "build/site/assets/likec4-views.js")));
+});
+
+test("a model view opens on the most whole elements and relations between them, nearest the centre", () => {
+  const bounds = { x: 10, y: 20, width: 100, height: 120 };
+  const nodes = [{ id: "a", x: 51, y: 100, width: 20, height: 15 }, { id: "b", x: 60, y: 106, width: 12, height: 15 }];
+  assert.deepEqual(frame({ bounds, nodes, edges: [] }, 60, 70), { x: 30, y: 51 });
+  const row = ["a", "b", "c", "d"].map((id, i) => ({ id, x: [0, 15, 60, 75][i], y: 0, width: 10, height: 10 }));
+  assert.equal(frame({ bounds: { x: 0, y: 0, width: 100, height: 10 }, nodes: row, edges: [{ source: "a", target: "b" }] }, 40, 10).x, 0);
 });
 
 test("a model view with more relations than twice its elements fails check", () => {
