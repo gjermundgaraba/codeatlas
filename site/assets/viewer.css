@@ -8,6 +8,5 @@
 		--share-export-clearance: 266px;
 		max-width: calc(100% - var(--share-export-clearance));
 	}
-	.likec4-navigation-panel__root--panelPosition_left :has(.likec4-navigation-panel__breadcrumb) { min-width: 0; max-width: 100%; }
-	.likec4-navigation-panel__breadcrumb { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.likec4-navigation-panel__root--panelPosition_left :has(.likec4-navigation-panel__breadcrumb) { max-width: 100%; }
 }
