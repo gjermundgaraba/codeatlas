@@ -356,6 +356,11 @@ export function batchOrder(body: string) { return [auditOrder(), handleRequest(b
   const first = f.atlas("flow", "batchOrder", "--to", "auditOrder", "--then", "handleRequest", "--json");
   assert.equal(first.code, 0, first.out);
   assert.ok(JSON.parse(first.out).steps.some((s) => s.flow.scope.endsWith("#auditOrder")), first.out);
+  assert.match(f.atlas("flow", "batchOrder", "--to", "auditOrder", "--then", "handleRequest").out, /The hop from handleRequest reaches no --to/);
+  const each = f.atlas("flow", "batchOrder", "--to", "auditOrder,saveOrder", "--then", "handleRequest");
+  assert.doesNotMatch(each.out, /reaches no --to/, each.out);
+  const ends = JSON.parse(f.atlas("flow", "batchOrder", "--to", "auditOrder,saveOrder", "--then", "handleRequest", "--json").out).steps.map((s) => s.flow.scope.split("#")[1]);
+  assert.ok(ends.includes("auditOrder") && ends.at(-1) === "saveOrder", ends.join(" "));
   const past = f.atlas("flow", "batchOrder", "--to", "auditOrder", "--via", "saveOrder", "--max", "1", "--json");
   assert.equal(past.code, 0, past.out);
   assert.ok(JSON.parse(past.out).steps.some((s) => s.flow.scope.endsWith("#auditOrder")), past.out);
