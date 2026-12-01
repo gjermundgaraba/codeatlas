@@ -220,7 +220,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     const r = runRules(ruleFacts(loaded), loaded.head, parseRules(text));
     for (const p of r.problems) problem("rules.md", p);
     yield* writeJSON(atlas.build("rules.json"), r);
-    rules = r.summary;
+    rules = r;
   } else yield* remove(atlas.build("rules.json"));
 
   const byKey = new Map(claims.map((c) => [c.key, c]));

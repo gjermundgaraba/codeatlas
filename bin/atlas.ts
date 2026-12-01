@@ -93,7 +93,7 @@ const build = Command.make("build", { model, warnings, force: bool("force", "bui
     const r = yield* check(atlas, { model: c.model });
     report(r, c.warnings);
     if (r.problems.length && !c.force) return yield* new AtlasError({ message: `${r.problems.length} problems; fix them or pass --force to build anyway` });
-    const s = yield* buildSite(atlas, { model: r.model !== null, audits: r.audits });
+    const s = yield* buildSite(atlas, { model: r.model !== null, audits: r.audits, rules: r.rules, reflexion: r.model?.reflexion ?? null });
     console.log(`site: ${s.out} (${s.pages} pages, ${s.walkthroughs} walkthroughs, ${s.views} views, viewer ${s.viewer ? "ok" : "absent"}, ${s.claims} claims)`);
 }))).pipe(described("build/site (static); runs check first"));
 
@@ -222,7 +222,7 @@ function report(r: CheckResult, warnings: boolean) {
   if (r.audits.length) console.log(`audits: ${describeAudits(r.audits)}`);
   if (r.unverified) console.log(`UNVERIFIED markers: ${r.unverified}`);
   if (r.todos.length) console.log(`TODO markers: ${r.todos.length} (${r.todos.join(", ")})`);
-  if (r.rules) console.log(`rules: ${r.rules.rules} (${describeRules(r.rules)}); details in build/rules.json and \`atlas rules\``);
+  if (r.rules) console.log(`rules: ${r.rules.summary.rules} (${describeRules(r.rules.summary)}); details in build/rules.json and \`atlas rules\``);
   const rx = r.model?.reflexion;
   const found = rx && describeReflexion(rx);
   if (found) console.log(`reflexion: ${found}; \`atlas reflexion\` lists them`);

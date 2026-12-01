@@ -33,6 +33,13 @@ export const readJSON = (p: string, fallback?: unknown): Io<any> =>
   Effect.flatMap(exists(p), (has) =>
     has ? Effect.flatMap(readText(p), (t) => Effect.try({ try: () => JSON.parse(t), catch: (e) => new AtlasError({ message: (e as Error).message }) }))
     : fallback !== undefined ? Effect.succeed(fallback) : Effect.fail(new AtlasError({ message: `missing ${p}` })));
+export const readDecoded = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, p: string, fix?: string): Io<S["Type"] | null> =>
+  Effect.gen(function* () {
+    if (!(yield* exists(p))) return null;
+    const { value, problems } = decodeJSON(schema, yield* readText(p));
+    if (value === undefined) return yield* new AtlasError({ message: `${p}: ${problems.join("; ")}${fix ? `; ${fix}` : ""}` });
+    return value;
+  });
 export const writeJSON = (p: string, v: unknown) => writeText(p, JSON.stringify(v, null, 1) + "\n");
 export const writeJSONL = (p: string, rows: unknown[]) => writeText(p, rows.map((r) => JSON.stringify(r)).join("\n") + (rows.length ? "\n" : ""));
 
@@ -90,15 +97,12 @@ export const trackedFiles = (git: Git) => Effect.map(git("ls-files", "-z"), (t) 
 
 export const loadAtlas = (dir = ".") =>
   Effect.gen(function* () {
-    let d = path.resolve(dir);
-    while (!(yield* exists(path.join(d, "atlas.json")))) {
+    let d = path.resolve(dir), config: AtlasConfig | null;
+    while (!(config = yield* readDecoded(AtlasConfig, path.join(d, "atlas.json")))) {
       const up = path.dirname(d);
       if (up === d) return yield* new AtlasError({ message: `no atlas.json in ${path.resolve(dir)} or its parents; run \`atlas init <target>\` first or pass --atlas <dir>` });
       d = up;
     }
-    const file = path.join(d, "atlas.json");
-    const { value: config, problems } = decodeJSON(AtlasConfig, yield* readText(file));
-    if (!config) return yield* new AtlasError({ message: `${file}: ${problems.join("; ")}` });
     const target = path.resolve(d, config.target);
     if (!(yield* exists(path.join(target, ".git")))) return yield* new AtlasError({ message: `target ${target} is not a git checkout` });
     const p = (...a: string[]) => path.join(d, ...a);

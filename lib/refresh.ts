@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { exists, listFiles, readText, writeJSON, writeText, type Atlas } from "./io.ts";
-import { AtlasError, citation, decodeJSON, hash16 } from "./util.ts";
+import { exists, listFiles, readDecoded, readText, writeJSON, writeText, type Atlas } from "./io.ts";
+import { AtlasError, citation, hash16 } from "./util.ts";
 import { LineEvidence, loadClaims } from "./content.ts";
 
 const Move = Schema.Struct({ ...LineEvidence.fields, newStart: Schema.Number, newEnd: Schema.Number });
@@ -16,13 +16,7 @@ const RefreshResult = Schema.Struct({
 });
 type RefreshResult = typeof RefreshResult.Type;
 
-export const loadRefresh = (atlas: Atlas) => Effect.gen(function* () {
-  const file = atlas.build("refresh.json");
-  if (!(yield* exists(file))) return null;
-  const { value, problems } = decodeJSON(RefreshResult, yield* readText(file));
-  if (!value) return yield* new AtlasError({ message: `build/refresh.json: ${problems.join("; ")}; rerun \`atlas refresh\`` });
-  return value;
-});
+export const loadRefresh = (atlas: Atlas) => readDecoded(RefreshResult, atlas.build("refresh.json"), "rerun `atlas refresh`");
 
 export const refresh = (atlas: Atlas, rev = "HEAD", { relink = false } = {}) => Effect.gen(function* () {
   const claims = yield* loadClaims(atlas);
