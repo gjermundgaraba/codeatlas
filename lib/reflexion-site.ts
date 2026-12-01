@@ -12,7 +12,7 @@ export function reflexionPage(r: Reflexion, cite: CiteChip) {
   const short = (id: string) => id.replace(/^system\./, "");
   const evidenceItem = (i: ReflexionRow["items"][number]) => `<li>${cite(ev, { path: i.file, start: i.line, end: i.line }, i.detail)} ${esc(i.detail)}${i.target ? ` <span class="ui-muted">→ ${esc(i.target)}${i.targetLine ? `:${i.targetLine}` : ""}</span>` : ""}</li>`;
   const rowHtml = (row: ReflexionRow, n: number) => {
-    const kinds = Object.entries(row.byKind).map(([k, v]) => `${EDGES[k as EdgeKind]} ×${v}`).join(", ");
+    const kinds = Object.entries(row.byKind).map(([k, v]) => `${EDGES[k as EdgeKind]}\u00a0×${v}`).join(", ");
     const decl = row.declared.length
       ? row.declared.map((d) => `<div>'${esc(d.title)}' <span class="ui-muted">${esc(d.evidence.replace(CITE_RE, "").replace(/\s+/g, " ").trim())}</span> ${[...d.evidence.matchAll(CITE_RE)].flatMap((m) => (m[1] ? [cite(ev, citedRange(m), d.title)] : [])).join(" ")}</div>`).join("")
       : row.via.length ? `<div class="ui-muted">allowed by ${row.via.map((d) => `<code>${esc(d.declaredAs)}</code>`).join(", ")}</div>`

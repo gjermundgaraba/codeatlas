@@ -34,7 +34,8 @@ svg.focus .rx-arrow.on { opacity: 1; }
 .rx-class.undocumented { color: var(--muted-foreground); box-shadow: 0 0 0 1px var(--border); }
 .rx-class.absence { color: var(--warning); box-shadow: 0 0 0 1px color-mix(in srgb, var(--warning) 45%, transparent); }
 .rx-weak { font-size: 11px; padding: 0 5px; border-radius: 4px; background: var(--muted); color: var(--muted-foreground); }
-.rx-table details summary { cursor: pointer; }
+.rx-table details summary { cursor: pointer; white-space: nowrap; }
+.rx-table details summary .ui-caption { white-space: normal; }
 .rx-ev { margin: 6px 0; padding-left: 16px; max-height: 360px; overflow: auto; }
 .rx-ev li { margin: 2px 0; }
 .rx-caption { margin: 0 12px 10px; }
