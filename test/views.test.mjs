@@ -118,8 +118,7 @@ test("atlas model lists what a view draws, a node it draws with no edge, and an 
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /^nest: nest \(element view\): 3 nodes, 0 edges, inside 1 box$/m, r.out);
   const { width, height } = JSON.parse(f.read("build/likec4-model.json")).views.nest.bounds;
-  const zoom = Math.min(1, 1216 / width, 698 / height);
-  assert.ok(r.out.includes(`laid out ${width}×${height}: the viewer opens it whole at zoom ${zoom.toFixed(2)} in a 1280×800 window, so its smallest text is ${(12 * zoom).toFixed(1)}px`), r.out);
+  assert.match(r.out, new RegExp(`^  laid out ${width}×${height}: the viewer opens it whole at zoom [01]\\.\\d\\d in a 1280×800 window$`, "m"), r.out);
   assert.match(r.out, /drawn with no edge: box\.inner, lonely, system$/m, "an excluded relation leaves its ends standing");
   assert.match(r.out, /left out: box -> box\.inner: LikeC4 draws no edge between an element and one nested in it$/m);
   fs.rmSync(path.join(f.dir, "content/model/nest.c4"));

@@ -7,8 +7,8 @@ export interface DrawnView {
   leftOut: { source: string; target: string; why: string }[];
 }
 
-// On first open, LikeC4's static viewer fits the view with 70px of top padding, 32px on the other sides, and a 1× zoom cap.
-const WINDOW: Size = { width: 1280, height: 800 }, FIT_PADDING = { x: 64, y: 102 }, SMALLEST_TEXT_PX = 12;
+// likec4 1.61's static viewer opens a view fitted into the window inside 70px of top padding and 32px on the other sides, never above zoom 1.
+const WINDOW: Size = { width: 1280, height: 800 }, FIT_PADDING = { x: 64, y: 102 };
 const openingZoom = ({ width, height }: Size) => Math.min(1, (WINDOW.width - FIT_PADDING.x) / width, (WINDOW.height - FIT_PADDING.y) / height);
 
 export const within = (id: string, root: string) => id === root || id.startsWith(root + ".");
@@ -37,7 +37,7 @@ export function drawnView(view: any, parsed: any): DrawnView {
 
 export const drawnViewText = (v: DrawnView) => [
   `${v.id}: ${v.title} (${v.type} view): ${plural(v.nodes.length, "node")}, ${plural(v.edges.length, "edge")}${v.boxes.length ? `, inside ${plural(v.boxes.length, "box", "boxes")}` : ""}`,
-  `  laid out ${v.size.width}×${v.size.height}: the viewer opens it whole at zoom ${openingZoom(v.size).toFixed(2)} in a ${WINDOW.width}×${WINDOW.height} window, so its smallest text is ${(openingZoom(v.size) * SMALLEST_TEXT_PX).toFixed(1)}px`,
+  `  laid out ${v.size.width}×${v.size.height}: the viewer opens it whole at zoom ${openingZoom(v.size).toFixed(2)} in a ${WINDOW.width}×${WINDOW.height} window`,
   `  nodes: ${v.nodes.join(", ") || "none"}`,
   ...(v.boxes.length ? [`  boxes: ${v.boxes.join(", ")}`] : []),
   ...v.edges.map((e) => `  edge ${e.source} -> ${e.target}${e.label ? `: ${e.label.replace(/\s+/g, " ")}` : ""}`),
