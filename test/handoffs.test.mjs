@@ -196,7 +196,8 @@ test("a claim audited wrong or partial, then rewritten and marked fixed, passes 
   f.write("content/pages/overview.md", "# Overview\n\nThe API stores each order in a database table. ⟦packages/api/src/server.ts#L3-L6⟧\n");
   const first = f.atlas("check");
   assert.equal(first.code, 0, first.out);
-  const claim = fs.readFileSync(path.join(f.dir, "build/claims.jsonl"), "utf8").split("\n").map((l) => l && JSON.parse(l)).find((c) => c?.page === "overview");
+  const firstClaims = fs.readFileSync(path.join(f.dir, "build/claims.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  const claim = firstClaims.find((c) => c.page === "overview"), modelClaim = firstClaims.find((c) => c.kind === "model");
   const row = { id: claim.id, key: claim.key, text: claim.claim, verdict: "wrong", note: "it is an in-memory array", by: "v1" };
   f.write("content/audits/v1.jsonl", [row, { ...row, fixed: true }].map((r) => JSON.stringify(r)).join("\n") + "\n");
   const malformed = f.atlas("check");
@@ -223,11 +224,12 @@ test("a claim audited wrong or partial, then rewritten and marked fixed, passes 
     const fixed = f.atlas("check");
     assert.equal(fixed.code, 0, fixed.out);
   }
+  f.write("content/audits/v2.jsonl", JSON.stringify({ id: modelClaim.id, key: modelClaim.key, text: modelClaim.claim, verdict: "confirmed", note: "", by: "v2" }) + "\n");
   const built = f.atlas("build", "--no-model");
+  assert.equal(built.code, 0, `--no-model skips the model's audit rows with the model: ${built.out}`);
   assert.match(built.out, /audits: 1 audited \(1 partial; 1 fixed\)/, "a fixed row whose claim changed still counts");
   assert.match(f.read("build/site/overview.html"), /<span>1 audited \(1 partial; 1 fixed\)<\/span>/, "the page counts the audits check counts");
-  fs.rmSync(path.join(f.dir, "content/audits/v1.jsonl"));
-  fs.rmSync(path.join(f.dir, "content/audits/fixes.jsonl"));
+  for (const file of ["v1.jsonl", "v2.jsonl", "fixes.jsonl"]) fs.rmSync(path.join(f.dir, "content/audits", file));
 });
 
 test("a claim split mid-sentence is checked against every citation in its sentence", (t) => {

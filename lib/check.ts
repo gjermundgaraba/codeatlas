@@ -23,6 +23,8 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const problems: Problem[] = [];
   const problem = (file: string, text: string, pending?: true) => void problems.push({ file, text, ...(pending && { pending }) });
   const claims: Claim[] = [];
+  const titleClaim = (kind: "walkthrough" | "view", slug: string, title: string, before: number) =>
+    claims.push({ id: `${slug}#title`, key: hash16(`${slug}\ntitle\n${title}`), kind, page: slug, claim: title, evidence: claims.slice(before).flatMap((c) => c.evidence) });
   const files: { at: string; claims?: number; size?: string }[] = [];
   let unverified = 0;
   const todos: string[] = [];
@@ -113,7 +115,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       for (const x of node.expect) if (evs.every((e) => e.ok) && !text.includes(x)) problem(slug, `${slug}/${node.id}: expected ${JSON.stringify(x)} not in ${node.path} ${JSON.stringify(node.lines)}`);
       claims.push({ id: `${slug}#${node.id}`, key: hash16(slug + "\n" + node.id + "\n" + node.text), kind: "walkthrough", page: slug, line: i + 1, claim: node.text, evidence: evs });
     }
-    if (spec.title) claims.push({ id: `${slug}#title`, key: hash16(`${slug}\ntitle\n${spec.title}`), kind: "walkthrough", page: slug, claim: spec.title, evidence: claims.slice(before).flatMap((c) => c.evidence) });
+    if (spec.title) titleClaim("walkthrough", slug, spec.title, before);
     if (spec.omits) claims.push({ id: `${slug}#omits`, key: hash16(`${slug}\nomits\n${spec.omits}`), kind: "walkthrough", page: slug, claim: spec.omits, evidence: [] });
     files.push({ at: slug, claims: claims.length - before });
   }
@@ -129,6 +131,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const ev = yield* evidenceFor(slug, r.path, r.start, r.end, `${slug} ${r.where}`);
       claims.push({ id: `${slug}#${r.where}`, key: hash16(`${slug}\n${r.where}\n${r.text}`), kind: "view", page: slug, line: 0, claim: r.text, evidence: [ev] });
     }
+    if (dg.value?.title) titleClaim("view", slug, dg.value.title, before);
     files.push({ at: slug, claims: claims.length - before, ...(dg.value && { size: describeSize(dg.value.kind, dg.value.nodes.length, dg.value.edges.length) }) });
   }
 
@@ -252,6 +255,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const audited = new Set(verdicts.map(({ row }) => row.key));
   for (const { file, line, value } of rows.fixes) if (value && !audited.has(value.key)) problem(`audits/${file}`, `${file}:${line}: fix row ${value.key} matches no audit row; give it the key of the row it fixes`);
   for (const { file, row } of current.values()) {
+    if (!modelStats && row.id.startsWith("model/")) continue;
     const fixed = fixedKeys.has(row.key);
     const c = byKey.get(row.key);
     if (!c && !fixed) { problem(`audits/${file}`, `${file}: audit row ${row.id} matches no current claim; re-audit the claim with a row for its current text and "supersedes": "${row.key}", or append a fix row for it`); continue; }

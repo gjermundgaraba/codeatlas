@@ -25,7 +25,7 @@ test("a diagram edge is checked like a citation", () => {
   const ok = f.atlas("check", "--no-model");
   assert.equal(ok.code, 0, ok.out);
   const claims = f.read("build/claims.jsonl").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((c) => c.page === "view/order");
-  assert.deepEqual(claims.map((c) => c.claim).sort(), ["handleRequest", "handleRequest calls saveOrder"]);
+  assert.deepEqual(claims.map((c) => c.claim).sort(), ["An order reaches the store in one call", "handleRequest", "handleRequest calls saveOrder"], "the title is a claim the verifier audits, like each node and edge");
 
   f.write("content/views/order.json", diagram([{ from: "api", to: "store", label: "calls", evidence: "packages/api/src/server.ts#L50" }]));
   assert.match(f.atlas("check", "--no-model").out, /view\/order edge 1 api -> store: packages\/api\/src\/server\.ts#L50-L50 range outside 1-6/);
