@@ -357,9 +357,9 @@ export function batchOrder(body: string) { return [auditOrder(), handleRequest(b
   const first = f.atlas("flow", "batchOrder", "--to", "auditOrder", "--then", "handleRequest", "--json");
   assert.equal(first.code, 0, first.out);
   assert.ok(JSON.parse(first.out).steps.some((s) => s.flow.scope.endsWith("#auditOrder")), first.out);
-  assert.match(f.atlas("flow", "handleRequest", "--to", "auditOrder", "--then", "batchOrder").out, /The hop from handleRequest reaches no --to/);
+  assert.match(f.atlas("flow", "handleRequest", "--to", "auditOrder", "--then", "batchOrder").out, /The hop from handleRequest ends at the last write/);
   const each = f.atlas("flow", "batchOrder", "--to", "auditOrder,saveOrder", "--then", "handleRequest");
-  assert.doesNotMatch(each.out, /reaches no --to/, each.out);
+  assert.doesNotMatch(each.out, /The hop from/, each.out);
   const ends = JSON.parse(f.atlas("flow", "batchOrder", "--to", "auditOrder,saveOrder", "--then", "handleRequest", "--json").out).steps.map((s) => s.flow.scope.split("#")[1]);
   assert.ok(ends.includes("auditOrder") && ends.at(-1) === "saveOrder", ends.join(" "));
   const past = f.atlas("flow", "batchOrder", "--to", "auditOrder", "--via", "saveOrder", "--max", "1", "--json");
@@ -1079,6 +1079,9 @@ export const outboxWorker = Layer.effectDiscard(Effect.gen(function* () {
   assert.equal(r.code, 0, r.out);
   const steps = JSON.parse(r.out).steps;
   assert.deepEqual(steps.map((s) => [s.flow.scope.split("#")[1], s.boundary?.kind, (s.branches ?? []).map((b) => b.flow.scope.split("#")[1])]), [["handleMessage", undefined, []], ["enqueue", undefined, []], ["sendReply", "queue", []], ["outboxWorker", "queue", []], ["post", undefined, []], ["markSent", undefined, []]], r.out);
+  const plain = f.atlas("flow", "handleMessage", "--json");
+  const plainSteps = JSON.parse(plain.out).steps;
+  assert.deepEqual([plainSteps.at(-1).flow.scope.split("#")[1], plainSteps.flatMap((s) => (s.branches ?? []).map((b) => b.flow.scope.split("#")[1]))], ["post", ["markSent"]], plain.out);
 });
 
 test("atlas flow --to shows what the target step does and points a step at the next step it calls", () => {
