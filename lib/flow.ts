@@ -5,7 +5,7 @@ import { readFact, readOptionalFact } from "./load-facts.ts";
 import { AtlasError, sample } from "./util.ts";
 import type { CallEntry, Calls, Cond, Files, Scope, Site, SiteVia, Units } from "./facts.ts";
 import { CONTRACT_DISPATCH_PREFIX, FUNCTION_PARAMETER_MEMBER, boundTargets, entryNamed, callTargets, contradicts, findScopes, nearNameHint, paramTargets, scopeChain, tableName, type Bind } from "./facts.ts";
-import type { WalkthroughNode, WalkthroughStep } from "./content.ts";
+import { pinsLines, type WalkthroughNode, type WalkthroughStep } from "./content.ts";
 
 interface Reader { e: CallEntry; at: string; hops: number }
 type Stop =
@@ -444,7 +444,7 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     if (own !== from) return { to: own };
     const calls = n.kids.filter((k) => (!k.cond || spine.has(k)) && (chosen.has(k) || below(k))).map((k) => ({ at: k.via.site, site: k.via.site, passed: unlessCount(k.via.site), into: stepIn(k), to: lane(unitOf(stepIn(k))) })).filter((c) => c.to !== own);
     const next = [...handOffs(n, lane).map((h) => ({ ...h, into: undefined })), ...calls].sort((a, b) => a.passed - b.passed || order.get(a.at)! - order.get(b.at)! || order.get(a.site)! - order.get(b.site)!)[0];
-    return next ?? { to: own };
+    return next ?? { to: "" };
   };
   const below = (n: TraceNode): boolean => n.kids.some((k) => chosen.has(k) || below(k));
   const stepIn = (n: TraceNode): TraceNode => chosen.has(n) ? n : stepIn(n.kids.find((k) => chosen.has(k) || below(k))!);
@@ -574,7 +574,7 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     }
     if (!expect.length) {
       const shown = lines.flatMap(([a, b]) => L.slice(a - 1, b)).map((l) => l.trim().slice(0, 60)).filter((l) => l.length > 3);
-      const t = shown.find((l) => L.join("\n").split(l).length === 2) ?? shown[0];
+      const t = shown.find((l) => pinsLines(L.join("\n"), l));
       if (t) expect.push(t);
     }
     const rootBound = (v: Via) => v.kind === "then"
@@ -736,12 +736,12 @@ function expectFor(s: Site | { line: number; text: string }, L: string[], ranges
   const shown = (l: number) => ranges.some(([a, b]) => l >= a && l <= b);
   if (!shown(s.line)) return null;
   const lines = Array.from({ length: ("end" in s ? s.end : s.line) - s.line + 1 }, (_, i) => s.line + i).filter(shown).map((l) => L[l - 1] ?? "");
-  const file = L.join("\n"), once = (c: string) => file.indexOf(c) === file.lastIndexOf(c);
+  const file = L.join("\n");
   const name = s.text.split(/[(\s]/)[0];
   const last = name.split(".").pop();
   const keyword = "via" in s && s.via === "sql" ? s.keyword : undefined;
   const statement = lines.map((line) => line.trim().slice(0, 60));
-  return [name + "(", name, "." + last + "(", "." + last, last + "(", keyword, last, ...statement].find((c) => !!c && c.length > 3 && lines.some((line) => line.includes(c)) && once(c)) ?? null;
+  return [name + "(", name, "." + last + "(", "." + last, last + "(", keyword, last, ...statement].find((c) => !!c && c.length > 3 && lines.some((line) => line.includes(c)) && pinsLines(file, c)) ?? null;
 }
 function condText(c: Cond) {
   switch (c.kind) {

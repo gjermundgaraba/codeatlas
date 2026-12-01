@@ -4,7 +4,7 @@ import { exists, listFiles, readText, remove, trackedFiles, writeJSON, writeJSON
 import { loadFacts, readChange, type Facts } from "./load-facts.ts";
 import { CITE_RE, citedRange, describeSize, hash16, overBudget, sample } from "./util.ts";
 import { within } from "./model-views.ts";
-import { CHARTS, EMBED_RE, citationGroups, walkthroughLanes, uncitedEndings, loadAudits, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type Problem, type Evidence, type EvidenceRange, type LineEvidence, type ParsedDiagram } from "./content.ts";
+import { CHARTS, EMBED_RE, citationGroups, pinsLines, walkthroughLanes, uncitedEndings, loadAudits, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type Problem, type Evidence, type EvidenceRange, type LineEvidence, type ParsedDiagram } from "./content.ts";
 import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
 import { parseRules, ruleFacts, runRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./query.ts";
@@ -101,7 +101,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     if (steps < 3 || steps > 12) problem(slug, `${slug}: ${steps} main steps (3-12; branches do not count)`);
     for (const s of spec.steps) {
       if (!s.from || !s.to) problem(slug, `${slug}/${s.id}: name its from and to, the parts of the system its arrow in the diagram joins`);
-      else if (s.from === s.to) problem(slug, `${slug}/${s.id}: its arrow starts and ends at ${s.from}; point to at what it hands work to, or make it a branch of the step that calls it`);
+      else if (s.from === s.to) problem(slug, `${slug}/${s.id}: its arrow starts and ends at ${s.from}; point its to at what it hands work to, or make it a branch of the step that calls it`);
     }
     const lanes = walkthroughLanes(spec);
     if (lanes.length > 8) problem(slug, `${slug}: ${lanes.length} lanes (${lanes.join(", ")}), at most 8; merge parts a reader need not tell apart`);
@@ -118,12 +118,9 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const evs = yield* Effect.forEach(node.lines, ([a, b]) => evidenceFor(slug, node.path, a, b ?? a, `${slug}/${node.id}`));
       const L = (yield* lines(node.path)) ?? [];
       const text = evs.filter((e) => e.ok).flatMap((e) => L.slice(e.start - 1, e.end)).join("\n");
-      const file = L.join("\n");
       if (evs.every((e) => e.ok)) for (const x of node.expect) {
         if (!text.includes(x)) problem(slug, `${slug}/${node.id}: expected ${JSON.stringify(x)} not in ${node.path} ${JSON.stringify(node.lines)}`);
-        else if (file.indexOf(x) !== file.lastIndexOf(x)) problem(slug, `${slug}/${node.id}: expect ${JSON.stringify(x)} occurs more than once in ${node.path}, so it would still match if the lines moved; expect text only these lines have`);
-        const wider = node.expect.find((y) => y !== x && y.includes(x));
-        if (wider) problem(slug, `${slug}/${node.id}: expect ${JSON.stringify(x)} is part of expect ${JSON.stringify(wider)}; drop it or expect other text these lines have`);
+        else if (!pinsLines(L.join("\n"), x)) problem(slug, `${slug}/${node.id}: expect ${JSON.stringify(x)} occurs more than once in ${node.path}, so it would still match if the lines moved; expect text only these lines have`);
       }
       claims.push({ id: `${slug}#${node.id}`, key: hash16(slug + "\n" + node.id + "\n" + node.text), kind: "walkthrough", page: slug, line: i + 1, claim: node.text, evidence: evs });
     }

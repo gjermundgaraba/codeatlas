@@ -9,7 +9,7 @@ import { loadFacts, readChange, readFact, readOptionalFact } from "./load-facts.
 import type { Reflexion } from "./reflexion.ts";
 import { clustered, linker, type WalkthroughSpec } from "./facts.ts";
 import { describeRules, type RulesResult } from "./rules.ts";
-import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, auditTally, citationGroups, describeAudits, loadClaims, loadDiagrams, loadEvals, loadWalkthroughs, markdownLines, loadPages, pageEmbeds, type Audit, type Chart, type Claim, type EvidenceRange, type EvalFile, type ParsedDiagram, type WalkthroughFile, type WalkthroughNode, walkthroughLanes } from "./content.ts";
+import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, auditTally, citationGroups, describeAudits, loadClaims, loadDiagrams, loadEvals, loadWalkthroughs, markdownLines, loadPages, pageEmbeds, type Audit, type Chart, type Claim, type EvidenceRange, type EvalFile, type ParsedDiagram, walkthroughLanes, type WalkthroughFile, type WalkthroughNode } from "./content.ts";
 import { invariantsPage } from "./rules-site.ts";
 import { loadRefresh } from "./refresh.ts";
 import { exploreSite } from "./explore.ts";
