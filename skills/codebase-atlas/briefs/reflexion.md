@@ -35,7 +35,7 @@ Each pair of elements is a convergence (declared and present), a divergence (pre
    ```
 
    An apostrophe inside a single-quoted string is written `\'`.
-5. List each divergence you judged drift in `atlas.json`, editing it as text, with the elements' full ids and one sentence on why it is drift that names the guidance it breaks. An entry also covers the pairs between the elements' parents and children, so one entry between two components covers their containers' pair too. `atlas check` fails an entry that matches no divergence, so remove it once the code no longer has that dependency:
+5. List each divergence you judged drift in `atlas.json`, editing it as text, with the elements' full ids and one sentence on why it is drift that names the guidance it breaks. An entry also covers the pairs below its two elements, as a declared relation does, so list drift between two components in different containers at the containers' level. `atlas check` fails an entry that matches no divergence, so remove it once the code no longer has that dependency:
 
    ```json
    "reflexion": { "drift": [{ "from": "system.server.github", "to": "system.server.conversations", "why": "closes a cycle with conversations -> github, which .agents/skills/architecture/SKILL.md forbids" }] }

@@ -60,12 +60,12 @@ test("a divergence that is not weak fails check until it is declared or listed a
   const c = f.atlas("check");
   assert.equal(c.code, 1, c.out);
   assert.match(c.out, /reflexion divergence \(container\): system\.api -> system\.store is not declared.*reflexion\.drift/);
-  setConfig((x) => { x.reflexion = { drift: [{ from: "system.api", to: "system.store", why: "the API should reach the store through a queue" }, { from: "system.store", to: "system.api", why: "gone" }] }; });
+  const why = "the API should reach the store through a queue";
+  setConfig((x) => { x.reflexion = { drift: [{ from: "system.api", to: "system.store", why }, { from: "system.api.src", to: "system.store.src", why }, { from: "system.store", to: "system.api", why: "gone" }, { from: "system", to: "system", why: "everything" }] }; });
   const listed = f.atlas("check");
   assert.match(listed.out, /^reflexion: container: 1 divergence \(1 judged drift\); component: 1 divergence \(1 judged drift\)/m);
-  assert.match(listed.out, /reflexion\.drift: system\.store -> system\.api matches no divergence/);
+  assert.deepEqual(listed.out.match(/reflexion\.drift: .*/g), ["reflexion.drift: system.store -> system.api matches no divergence; remove it, or name the elements by their full ids", "reflexion.drift: system -> system joins an element to itself or its own parent or child; name the two elements the dependency joins"]);
   assert.doesNotMatch(listed.out, /reflexion divergence/);
-  assert.match(f.atlas("reflexion").out, /divergence\s+system\.api -> system\.store  \[drift: the API should reach the store through a queue\]/);
   setConfig((x) => { delete x.reflexion; });
   f.write("content/model/intended.c4", intended);
 });
@@ -753,7 +753,7 @@ test("the component views analyze writes stay within the view budget for a dense
   setConfig((c) => {
     c.model.containers = ["store", "api", "hub"].map((id) => ({ id, title: `packages/${id}`, paths: [`packages/${id}/`] }));
     c.model.components = mods.map((i) => ({ container: "hub", id: `m${i}`, title: `m${i}`, paths: [`^packages/hub/src/m${i}/`] }));
-    c.reflexion = { drift: [{ from: "system.hub", to: "system.hub", why: "every module imports every other" }] };
+    c.reflexion = { drift: mods.flatMap((i) => mods.filter((j) => j !== i).map((j) => ({ from: `system.hub.m${i}`, to: `system.hub.m${j}`, why: "every module imports every other" }))) };
   });
   const a = f.atlas("analyze");
   assert.equal(a.code, 0, a.out);

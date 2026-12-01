@@ -170,7 +170,6 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     return { total: items.length, byKind, files: new Set(items.map((i) => i.file)).size, filePairs, typeOnly: types, weak: items.length > 0 && types && filePairs <= 1, items: sorted.slice(0, MAX_ITEMS) };
   };
   const drift = cfg.drift ?? [], driftUsed = new Set<(typeof drift)[number]>();
-  const related = (a: string, b: string) => covers(a, b) || covers(b, a);
   const rank = (k: string) => (unitKeys.has(k) ? 2 : components.has(k) ? 1 : 0);
   const levels = {} as Record<ReflexionLevelId, ReflexionRow[]>;
   for (const level of REFLEXION_LEVELS) {
@@ -198,9 +197,9 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     const rows = [...found.values()].map(({ from, to, items, declared: decl }): ReflexionRow => {
       const via = decl.length ? [] : declared.filter((d) => covers(d.from, from) && covers(d.to, to));
       const cls: ReflexionClass = decl.length ? (items.length ? "convergence" : "absence") : via.length ? "convergence" : "divergence";
-      const judged = cls === "divergence" ? drift.find((d) => related(d.from, from) && related(d.to, to)) : undefined;
-      if (judged) driftUsed.add(judged);
-      return { level, from, to, declared: decl, via, ...summarize(items), class: cls, fromTitle: title(from), toTitle: title(to), ...(judged && { drift: judged.why }) };
+      const judged = cls === "divergence" ? drift.filter((d) => covers(d.from, from) && covers(d.to, to)) : [];
+      for (const d of judged) driftUsed.add(d);
+      return { level, from, to, declared: decl, via, ...summarize(items), class: cls, fromTitle: title(from), toTitle: title(to), ...(judged.length && { drift: judged.map((d) => d.why).join("; ") }) };
     });
     levels[level] = rows.sort((a, b) => REFLEXION_CLASSES.indexOf(a.class) - REFLEXION_CLASSES.indexOf(b.class) || b.total - a.total || a.from.localeCompare(b.from));
   }
@@ -213,11 +212,14 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     const msg = row.class === "divergence"
       ? `reflexion divergence (${row.level}): ${row.from} -> ${row.to} is not declared; ${row.total} dependencies${row.typeOnly ? " (types only)" : ""}, e.g. ${ex.file}:${ex.line} ${ex.detail}`
       : `reflexion absence (${row.level}): declared ${row.from} -> ${row.to}${row.declared[0].title ? ` '${row.declared[0].title}'` : ""} has no dependency in the code`;
-    if (row.class === "divergence" && !row.weak) problems.push(`${msg}; declare it in content/model/intended.c4 with the guidance that states it, or, judged drift, list it in atlas.json reflexion.drift with why`);
+    if (row.class === "divergence" && !row.weak) problems.push(`${msg}; declare it in content/model with the guidance that states it, or list it in atlas.json reflexion.drift`);
     else if (row.class === "absence" && strict) problems.push(msg);
     else warnings.push({ class: row.class, level: row.level, from: row.from, to: row.to, text: msg });
   }
-  for (const d of drift) if (!driftUsed.has(d)) problems.push(`atlas.json reflexion.drift: ${d.from} -> ${d.to} matches no divergence; remove it, or name the elements by their full ids`);
+  for (const d of drift) {
+    if (covers(d.from, d.to) || covers(d.to, d.from)) problems.push(`atlas.json reflexion.drift: ${d.from} -> ${d.to} joins an element to itself or its own parent or child; name the two elements the dependency joins`);
+    else if (!driftUsed.has(d)) problems.push(`atlas.json reflexion.drift: ${d.from} -> ${d.to} matches no divergence; remove it, or name the elements by their full ids`);
+  }
   const counts = Object.fromEntries(REFLEXION_LEVELS.map((l) => [l, { ...Object.fromEntries(REFLEXION_CLASSES.map((c) => [c, levels[l].filter((r) => r.class === c).length])), weakDivergence: levels[l].filter((r) => r.class === "divergence" && r.weak).length }])) as Record<ReflexionLevelId, Record<ReflexionClass | "weakDivergence", number>>;
   unchecked.sort((a, b) => UNCHECKED_ORDER.indexOf(a.why[0]!) - UNCHECKED_ORDER.indexOf(b.why[0]!));
   const allowsOnly = (d: Declared) => covers(d.from, d.to) || covers(d.to, d.from);

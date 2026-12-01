@@ -38,7 +38,7 @@ ${r.unchecked.length ? `<p class="ui-muted"><a href="#rx-unchecked">Not checkabl
 <div data-mount="rx-filter"></div>
 ${sections.join("")}
 ${r.unchecked.length ? `<h2 id="rx-unchecked">Declared but not checkable</h2><p class="ui-muted" style="max-width:76ch">The code's dependencies can't show these relations. Where the target is neither mapped to code nor bound, bind it in <code>atlas.json</code> under <code>reflexion.bind</code> to check it.</p><ul>${r.unchecked.map((u) => `<li><code>${esc(u.declaredAs)}</code> '${esc(u.title)}'<div class="ui-caption">${esc(uncheckedReason(u))}</div></li>`).join("")}</ul>` : ""}
-<p class="ui-caption">Weak edges ${r.weakRule === "allow" ? "count as present, and weak divergences do not warn" : "warn like any other divergence"}. atlas check fails on every divergence that is neither weak nor judged drift in <code>atlas.json</code> <code>reflexion.drift</code>, and ${r.strict ? "on every absence" : "reports absences as warnings"}.</p></article>
+<p class="ui-caption">Weak edges ${r.weakRule === "allow" ? "count as present, and weak divergences do not warn" : "warn"}. atlas check fails on every divergence that is neither weak nor judged drift in <code>atlas.json</code> <code>reflexion.drift</code>, and ${r.strict ? "on every absence" : "reports absences as warnings"}.</p></article>
 ${island(data, "rx-data")}`;
   return { body, ev };
 }
