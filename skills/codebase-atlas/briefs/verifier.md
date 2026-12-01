@@ -6,13 +6,11 @@ Work read-only on the target and on `content/pages`. Write only your audit file.
 
 ## Sample
 
-Your claims are given at the end of this brief, or take them from `{{ATLAS}}/build/claims.jsonl` (run `node <codeatlas>/bin/atlas.ts check` first if it is missing): about 50 rows: every claim in the guide, every model relation between containers, every model view's title and the edge titles it sets (`model/view/…`), and every walkthrough's `title` and `omits` sentence, then a random sample of walkthrough steps and diagram edges to make up the rest, at least 20 of them even when that takes you past 50. Each row has `id`, `key`, `page`, `claim` and `evidence` (paths and line ranges). Claims handed to you later, or that appear in `claims.jsonl` while you work, are audited the same way as the first ones.
+Your claims are given at the end of this brief, or take them from `{{ATLAS}}/build/claims.jsonl` (run `node <codeatlas>/bin/atlas.ts check` first if it is missing): about 50 rows: every claim in the guide, every model relation between containers, every model view's title and the edge titles it sets (`model/view/…`), and every walkthrough's `title` and `omits` sentence, then a random sample of walkthrough steps and diagram edges to make up the rest, at least 20 of them even when that takes you past 50. Each row has `id`, `key`, `page`, `claim` and `evidence` (paths and line ranges).
 
 ## For each claim
 
-Open the cited lines with `nl -ba <file> | sed -n '<a>,<b>p'`, then search beyond them (`rg`) for anything that contradicts the claim. A claim with empty `evidence`, such as a view title, a walkthrough title or an `omits` sentence, has nothing to open: find the code it names with `rg` and read that, and for a walkthrough title read its steps' code too.
-
-A verdict reports what you read. Write a row only for a claim whose code you opened, and leave any other claim without a row: the site shows a row as checked whether or not anyone read the code. Judge:
+Open the cited lines with `nl -ba <file> | sed -n '<a>,<b>p'`, then search beyond them (`rg`) for anything that contradicts the claim. A claim with empty `evidence`, such as an `omits` sentence, has nothing to open: find the code it names with `rg` and read that. Write a row only for a claim whose code you opened; the site shows every row as checked. Judge:
 
 - `confirmed`: the lines you read show every part of the claim.
 - `partial`: the main point holds, but a detail is outside the cited lines, slightly off, or a count is rounded. Say which detail.
