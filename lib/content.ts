@@ -15,6 +15,7 @@ export interface Claim {
   id: string; key: string; kind: ClaimKind; page: string; line?: number; claim: string;
   evidence: Evidence[]; head?: string;
 }
+export interface Problem { file: string; text: string; pending?: true }
 export interface Audit { page: string; claim?: string; verdict: Verdict; note?: string; by: string; fixed?: boolean }
 
 export const auditTally = (audits: readonly Audit[]) => ({
@@ -147,7 +148,8 @@ export function markdownLines(text: string) {
 interface CitationGroup { textStart: number; index: number; end: number; items: RegExpExecArray[] }
 /** Splits one Markdown line into claims: each claim is the text before a run of citations that are
  *  separated only by spaces, commas, semicolons or parentheses. Shared by `atlas check` and the site,
- *  so the claim ids (<slug>#<n>) the verifier audits are the ones the site badges. */
+ *  so the claim ids (<slug>#<n>) the verifier audits are the ones the site badges. `sentence` holds the
+ *  citations of every claim in the same sentence, the evidence a claim split mid-sentence is read with. */
 export function citationGroups(line: string) {
   const groups: CitationGroup[] = [];
   let cur: CitationGroup | null = null, last = 0;
@@ -158,12 +160,22 @@ export function citationGroups(line: string) {
     cur.end = m.index + m[0].length;
   }
   if (cur) groups.push(cur);
-  return groups.map((g) => ({ ...g, claim: line.slice(g.textStart, g.index).replace(CITE_RE, "").replace(/^[\s|*\->#\d.]+/, "").replace(/\s+/g, " ").trim() }));
+  const sentences: CitationGroup[][] = [];
+  for (const [i, g] of groups.entries()) {
+    const prev = groups[i - 1];
+    const continues = prev && !/[.!?]\s*$/.test(line.slice(prev.textStart, prev.index)) && !/[.!?](\s|$)|\|/.test(line.slice(g.textStart, g.index));
+    if (continues) sentences.at(-1)!.push(g);
+    else sentences.push([g]);
+  }
+  return sentences.flatMap((s) => {
+    const sentence = s.flatMap((g) => g.items);
+    return s.map((g) => ({ ...g, sentence, claim: line.slice(g.textStart, g.index).replace(CITE_RE, "").replace(/^[\s|*\->#\d.]+/, "").replace(/\s+/g, " ").trim() }));
+  });
 }
 
 const FACTS_RE = /\(facts:[^)]*\)/g;
 
-const embedOnly = (t: Token | undefined) => t?.type === "paragraph" && !t.raw.replace(EMBED_RE, "").trim();
+const embedOnly = (t: Token | undefined) => (t?.type === "paragraph" || t?.type === "text") && !t.raw.replace(EMBED_RE, "").trim();
 const EMBED_AT_END_RE = new RegExp(`:\\s*${EMBED_RE.source}\\s*$`);
 
 function uncitedEnding(text: string, beforeEmbed: boolean) {
@@ -179,16 +191,17 @@ const lineCount = (raw: string) => raw.replace(/\n+$/, "").split("\n").length;
 export function uncitedEndings(markdown: string) {
   const out: { line: number; text: string }[] = [];
   const judge = (line: number, text: string, beforeEmbed = false) => { const tail = uncitedEnding(text, beforeEmbed); if (tail) out.push({ line, text: tail }); };
-  const walk = (tokens: readonly Token[], line: number) => {
+  const walk = (tokens: readonly Token[], line: number, after: Token | undefined) => {
     for (const [i, t] of tokens.entries()) {
-      if (t.type === "paragraph" || t.type === "text") judge(line + lineCount(t.raw) - 1, t.raw, embedOnly(tokens.slice(i + 1).find((x) => x.type !== "space")));
-      else if (t.type === "list") walk((t as Tokens.List).items, line);
-      else if (t.type === "list_item" || t.type === "blockquote") walk((t as Tokens.ListItem | Tokens.Blockquote).tokens, line);
+      const next = tokens.slice(i + 1).find((x) => x.type !== "space") ?? after;
+      if (t.type === "paragraph" || t.type === "text") judge(line + lineCount(t.raw) - 1, t.raw, embedOnly(next));
+      else if (t.type === "list") walk((t as Tokens.List).items, line, next);
+      else if (t.type === "list_item" || t.type === "blockquote") walk((t as Tokens.ListItem | Tokens.Blockquote).tokens, line, next);
       else if (t.type === "table") (t as Tokens.Table).rows.forEach((row, i) => judge(line + 2 + i, row.map((c) => c.text).join(" | ")));
       line += t.raw.split("\n").length - 1;
     }
   };
-  walk(marked.lexer(markdown), 1);
+  walk(marked.lexer(markdown), 1, undefined);
   return out;
 }
 

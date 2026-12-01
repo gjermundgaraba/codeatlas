@@ -56,11 +56,18 @@ export const CITE_RE = /⟦([^⟧#]+)#L(\d+)(?:-L(\d+))?⟧|commit:([0-9a-f]{7,4
 
 export const GRAPH_BUDGET = { nodes: 12, edgesPerNode: 2 };
 const STEP_BUDGET: Record<string, { nodes: number; steps: number }> = { sequence: { nodes: 8, steps: 30 } };
-export function overBudget(kind: string, nodes: number, edges: number): string | null {
+const budget = (kind: string, nodes: number) => {
   const s = STEP_BUDGET[kind];
-  if (s) return nodes > s.nodes || edges > s.steps ? `${nodes} nodes and ${edges} steps; keep it to ${s.nodes} nodes and ${s.steps} steps` : null;
-  const max = GRAPH_BUDGET.edgesPerNode * nodes;
-  return nodes > GRAPH_BUDGET.nodes || edges > max ? `${nodes} nodes and ${edges} edges; keep it to ${GRAPH_BUDGET.nodes} nodes and ${GRAPH_BUDGET.edgesPerNode} edges per node (${max} for ${nodes} nodes)` : null;
+  return s ? { nodes: s.nodes, edges: s.steps, edge: "steps" } : { nodes: GRAPH_BUDGET.nodes, edges: GRAPH_BUDGET.edgesPerNode * nodes, edge: "edges" };
+};
+export const describeSize = (kind: string, nodes: number, edges: number) => {
+  const b = budget(kind, nodes);
+  return `${nodes} nodes and ${edges} ${b.edge} (at most ${b.nodes} and ${b.edges})`;
+};
+export function overBudget(kind: string, nodes: number, edges: number): string | null {
+  const b = budget(kind, nodes);
+  if (nodes <= b.nodes && edges <= b.edges) return null;
+  return STEP_BUDGET[kind] ? `${nodes} nodes and ${edges} steps; keep it to ${b.nodes} nodes and ${b.edges} steps` : `${nodes} nodes and ${edges} edges; keep it to ${GRAPH_BUDGET.nodes} nodes and ${GRAPH_BUDGET.edgesPerNode} edges per node (${b.edges} for ${nodes} nodes)`;
 }
 
 export const plural = (n: number, word: string, many = word + "s") => `${n} ${n === 1 ? word : many}`;

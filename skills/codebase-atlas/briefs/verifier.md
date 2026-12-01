@@ -21,12 +21,12 @@ Watch for these patterns, which caused most errors before: a claim copied from a
 
 ## Output
 
-Append one JSON object per line to `{{ATLAS}}/content/audits/<your-name>.jsonl`:
+Append one JSON object per line to `{{ATLAS}}/content/audits/<your-name>.jsonl`, adding each batch of rows in one write (`cat >> <file> <<'EOF'`) and never rewriting the file:
 
 ```
 {"id": "wiki/billing#12", "key": "<key from claims.jsonl>", "text": "<the claim text>", "verdict": "partial", "note": "Five handlers are registered (refund is the fifth); the doc comment says four.", "by": "<your-name>"}
 ```
 
-Leave `note` empty only for `confirmed`. Do not fix pages yourself; the orchestrator fixes each `wrong` and `partial` claim and then adds `"fixed": true` to its row, and `atlas check` fails while a `wrong` row is not fixed. To re-audit a claim whose text changed, append a new row for its current text with `"supersedes"` set to the old row's `key`; `atlas check` then drops the old row.
+Leave `note` empty only for `confirmed`. Do not fix pages yourself; the orchestrator fixes each `wrong` and `partial` claim and then marks your row fixed with a row in its own file, and `atlas check` fails while a `wrong` row is not fixed. To re-audit a claim whose text changed, append a new row for its current text with `"supersedes"` set to the old row's `key`; `atlas check` then drops the old row.
 
 Your final message gives the counts per verdict and quotes each wrong claim with its correction.

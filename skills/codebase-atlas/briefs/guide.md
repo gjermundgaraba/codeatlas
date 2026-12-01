@@ -53,4 +53,4 @@ Draw your own diagram only for a mechanism no walkthrough or model view shows, s
 
 ## Done when
 
-`node <codeatlas>/bin/atlas.ts check --no-model` from {{ATLAS}} prints no problem in `guide.md` or your diagrams except `walkthrough:` embeds whose writers have not finished. The orchestrator builds the site and looks at it once every writer is done. Your final message lists the reader questions from the plan that the guide answers and those it leaves to the walkthroughs or the model views.
+`node <codeatlas>/bin/atlas.ts check --no-model` from {{ATLAS}} prints no problem in `guide.md` or your diagrams. A pending one may stay only when it names a walkthrough the plan gives another writer; fix any other. The orchestrator builds the site and looks at it once every writer is done. Your final message lists the reader questions from the plan that the guide answers and those it leaves to the walkthroughs or the model views.
