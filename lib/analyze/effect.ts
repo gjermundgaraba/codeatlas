@@ -1,4 +1,5 @@
 import type ts from "typescript";
+import type * as Types from "effect/Types";
 import type { CallEntry, Use } from "../facts.ts";
 import type { Framework, ServiceRef } from "./calls.ts";
 import type { TsContext } from "./ts.ts";
@@ -39,7 +40,7 @@ export function serviceLookup(ctx: TsContext, services: ReadonlySet<string>) {
 
 export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) => boolean | undefined }) {
   const { ts, checker, sources, decls, declOfNode, topNode, topOf, symbolTarget, lineOf, sym, aliased, text, calleeText, isFn, unwrap, outer, returnedBy, stringOf } = ctx;
-  const services: Record<string, ServiceBuild> = {}, layers: Record<string, LayerBuild> = {}, externals: Record<string, { name: string; module: string; requiredBy: Set<string> }> = {}, entries: CallEntry[] = [], uses = new Map<string, Use>();
+  const services: Record<string, ServiceBuild> = {}, layers: Record<string, LayerBuild> = {}, externals: Record<string, { name: string; module: string; requiredBy: Set<string> }> = {}, entries: CallEntry[] = [], uses = new Map<string, Types.Mutable<Use>>();
 
   const effectServiceClasses = new Set<ts.Node>();
   for (const [f, sf] of sources) {
@@ -135,8 +136,9 @@ export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) =>
         if (s) {
           const from = ownerOf(n);
           const k = `${from}\t${s}`;
-          const u = uses.get(k);
-          uses.set(k, { from, to: s, file: f, line: lineOf(sf, n.getStart(sf)), ...u, count: (u?.count ?? 0) + 1 });
+          const u = uses.get(k) ?? { from, to: s, count: 0, file: f, line: lineOf(sf, n.getStart(sf)) };
+          u.count++;
+          uses.set(k, u);
         }
       }
       if (ts.isCallExpression(n)) {

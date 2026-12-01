@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import { readDecoded, readText, type Atlas, type Io } from "./io.ts";
 import { AtlasError } from "./util.ts";
-import { Calls, Clusters, Coupling, FileEdges, Files, GitSummary, Graph, Hotspots, Inventory, ModuleEdges, Modules, Owners, Units } from "./facts.ts";
+import { Calls, Change, Clusters, Coupling, FileEdges, Files, GitSummary, Graph, Hotspots, Inventory, ModuleEdges, Modules, Owners, Units } from "./facts.ts";
 
 const REQUIRED = { files: Files, edges: FileEdges, graph: Graph, modules: Modules, "module-edges": ModuleEdges, inventory: Inventory, hotspots: Hotspots, coupling: Coupling, "git-summary": GitSummary, "model-map": Owners };
 const OPTIONAL = { calls: Calls, units: Units, clusters: Clusters, "unit-map": Owners };
@@ -16,6 +16,8 @@ export const readFact = <K extends keyof Required>(atlas: Atlas, name: K): Io<Re
 
 export const readOptionalFact = <K extends keyof Optional>(atlas: Atlas, name: K): Io<Optional[K]["Type"] | null> =>
   readDecoded(OPTIONAL[name], atlas.facts(`${name}.json`), RERUN);
+
+export const readChange = (atlas: Atlas, id: string) => readDecoded(Change, atlas.facts("changes", `${id}.json`), "rerun `atlas diff`");
 
 export type Facts = Effect.Success<ReturnType<typeof loadFacts>>;
 export const loadFacts = (atlas: Atlas) =>

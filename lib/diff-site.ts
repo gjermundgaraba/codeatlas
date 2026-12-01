@@ -1,10 +1,10 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { CITE_RE, GRAPH_BUDGET, ROOT, esc, plural, type CitedMap } from "./util.ts";
-import { linker, type DiagramSpec } from "./facts.ts";
+import { linker, type Change, type DiagramSpec } from "./facts.ts";
 import { loadLines, readText, type Atlas } from "./io.ts";
 import { loadChangeNarration, type ChangeNarration } from "./content.ts";
-import { lineTotals, type Change } from "./diff.ts";
+import { lineTotals } from "./diff.ts";
 import { siteScript } from "./site-script.ts";
 import { bars, chip, commitChip, figure, island } from "./html.ts";
 

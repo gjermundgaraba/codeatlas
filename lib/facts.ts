@@ -171,6 +171,28 @@ export type Clusters = typeof Clusters.Type;
 export const clustered = (c: typeof Clustering.Type) => ("skipped" in c ? null : c);
 export const Owners = Lookup;
 
+export const EvidenceRow = Schema.Struct({ file: Str, line: Num, kind: Str, what: Str });
+export type EvidenceRow = typeof EvidenceRow.Type;
+const Span = Schema.Tuple([Num, Num]);
+const CompEdge = Schema.Struct({ from: Str, to: Str, file: Str, line: Num, detail: Str, count: Num });
+export const Change = Schema.Struct({
+  id: Str, base: Str, head: Str, subject: Str, date: Str, commits: Num,
+  files: Schema.Array(Schema.Struct({ path: Str, from: opt(Str), added: Num, removed: Num, binary: Schema.Boolean, hunks: Schema.Array(Schema.Struct({ old: Span, new: Span })) })),
+  decls: Schema.Array(Schema.Struct({ id: Str, file: Str, name: Str, kind: Str, change: Str, start: Num, end: Num, headFile: opt(Str) })),
+  components: Schema.Array(Schema.Struct({ id: Str, files: Num, added: Num, removed: Num, change: Str })),
+  neighbors: Strings, edgesAdded: Schema.Array(CompEdge), edgesRemoved: Schema.Array(CompEdge), context: Schema.Array(CompEdge),
+  blast: Schema.Struct({ files: Num, components: Schema.Record(Str, Num), entries: Schema.Array(Schema.Struct({ kind: Str, label: Str, file: Str, line: Num })) }),
+  risks: Schema.Struct({
+    newCycles: Schema.Array(Strings),
+    rulesBroken: Schema.NullOr(Schema.Array(Schema.Struct({ rule: Str, statement: Str, what: Str, evidence: Schema.Array(EvidenceRow) }))),
+    divergences: Schema.NullOr(Schema.Array(Schema.Struct({ level: Str, from: Str, to: Str, evidence: Schema.Array(Schema.Struct({ file: Str, line: Num, detail: Str })) }))),
+    missingPartners: Schema.Array(Schema.Struct({ changed: Str, partner: Str, degree: Num, shared: Num, imports: Schema.Boolean })),
+    staleClaims: Schema.NullOr(Schema.Array(Schema.Struct({ id: Str, page: Str, claim: Str }))),
+  }),
+  review: Schema.Array(Schema.Struct({ component: Str, files: Strings })),
+});
+export type Change = typeof Change.Type;
+
 
 export interface Cited { path: string; start: number; end: number; lines: string[]; cut: number; gh: string; claims: string[]; sha: string; hl?: number }
 

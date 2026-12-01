@@ -16,9 +16,10 @@ export const writeSummary = (atlas: Atlas) => Effect.gen(function* () {
   L.push("", `Tracked files: ${inv.files}; in scope: ${inv.inScope}; analysed as code: ${inv.analysedFiles}.`);
   const noEdges = Object.keys(inv.langs).filter((l) => !IMPORT_LANGS.includes(l));
   if (noEdges.length) L.push(`No import adapter for: ${noEdges.join(", ")}. Their dependencies must come from LSP, grep or build files, and the model cites the lines that show them.`);
-  const { typescript, python } = inv.adapters;
-  if (typescript?.parseErrors) L.push(`Adapter typescript: ${typescript.parseErrors} parse errors.`);
-  if (python?.parseErrors || python?.error) L.push(`Adapter python: ${python.parseErrors ?? 0} parse errors${python.error ? `, error: ${python.error}` : ""}.`);
+  for (const [k, v] of Object.entries(inv.adapters)) {
+    const parseErrors = v && "parseErrors" in v ? v.parseErrors : 0, error = v && "error" in v ? v.error : undefined;
+    if (parseErrors || error) L.push(`Adapter ${k}: ${parseErrors ?? 0} parse errors${error ? `, error: ${error}` : ""}.`);
+  }
   L.push("", "## Where to start reading", "");
   const list = (title: string, arr: readonly string[]) => arr.length && L.push(`**${title}:** ${arr.map((x) => `\`${x}\``).join(", ")}`, "");
   list("Manifests", inv.manifests);
@@ -52,7 +53,7 @@ export const writeSummary = (atlas: Atlas) => Effect.gen(function* () {
     const split = imports.split_modules.slice(0, 10);
     if (split.length) L.push("", "Modules whose files fall into several import clusters (explain these):", "", ...split.map((s) => `- \`${s.module}\` across ${s.clusters} clusters (${s.sizes.join("/")})`));
     const mixed = imports.detail.filter((d) => d.purity < 0.7).slice(0, 8);
-    if (mixed.length) L.push("", "Clusters that mix modules:", "", ...mixed.map((d: any) => `- ${d.size} files, main \`${d.main_module}\` (${Math.round(d.purity * 100)}%), also ${Object.keys(d.modules).filter((m) => m !== d.main_module).slice(0, 5).map((m) => `\`${m}\``).join(", ")}`));
+    if (mixed.length) L.push("", "Clusters that mix modules:", "", ...mixed.map((d) => `- ${d.size} files, main \`${d.main_module}\` (${Math.round(d.purity * 100)}%), also ${Object.keys(d.modules).filter((m) => m !== d.main_module).slice(0, 5).map((m) => `\`${m}\``).join(", ")}`));
   }
   yield* writeText(atlas.facts("SUMMARY.md"), L.join("\n") + "\n");
 });

@@ -1,6 +1,7 @@
 import { esc, pluralWord, type CitedMap } from "./util.ts";
 import type { CiteChip } from "./html.ts";
-import { ruleCounts, type EvidenceRow, type RuleResult, type RulesResult, type Violation } from "./rules.ts";
+import type { EvidenceRow } from "./facts.ts";
+import { ruleCounts, type RuleResult, type RulesResult, type Violation } from "./rules.ts";
 
 const STATUS_BADGE: Record<string, string> = { holds: "confirmed", "holds with exceptions": "partial", violated: "wrong", invalid: "unsupported" };
 

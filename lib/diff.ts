@@ -1,9 +1,8 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import type * as Types from "effect/Types";
 import { plural } from "./util.ts";
-import { exec, exists, gitIn, makeDirectory, makeTempDirectory, readDecoded, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
+import { exec, exists, gitIn, makeDirectory, makeTempDirectory, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
 import { loadFacts } from "./load-facts.ts";
 import { loadClaims } from "./content.ts";
 import { analyzeGraph } from "./analyze/graph.ts";
@@ -11,8 +10,8 @@ import { gitSignals } from "./analyze/git-signals.ts";
 import { writeOwners } from "./analyze/model.ts";
 import { cycles, layerOrder, lift } from "./digraph.ts";
 import { EDGES, depEdges, follows, importGraph } from "./edges.ts";
-import { EvidenceRow, parseRules, ruleFacts, runRules, violationLabel } from "./rules.ts";
-import type { FileEdge } from "./facts.ts";
+import { parseRules, ruleFacts, runRules, violationLabel } from "./rules.ts";
+import type { Change, FileEdge } from "./facts.ts";
 import { reflexion } from "./reflexion.ts";
 
 const COUPLING_MIN = 50;
@@ -20,30 +19,8 @@ const LIMIT = 40;
 
 type Snapshot = Effect.Success<ReturnType<typeof snapshot>>;
 type Range = readonly [number, number];
-const Str = Schema.String, Num = Schema.Number, Strings = Schema.Array(Str), opt = Schema.optionalKey;
-const Span = Schema.Tuple([Num, Num]);
-const CompEdge = Schema.Struct({ from: Str, to: Str, file: Str, line: Num, detail: Str, count: Num });
-const Change = Schema.Struct({
-  id: Str, base: Str, head: Str, subject: Str, date: Str, commits: Num,
-  files: Schema.Array(Schema.Struct({ path: Str, from: opt(Str), added: Num, removed: Num, binary: Schema.Boolean, hunks: Schema.Array(Schema.Struct({ old: Span, new: Span })) })),
-  decls: Schema.Array(Schema.Struct({ id: Str, file: Str, name: Str, kind: Str, change: Str, start: Num, end: Num, headFile: opt(Str) })),
-  components: Schema.Array(Schema.Struct({ id: Str, files: Num, added: Num, removed: Num, change: Str })),
-  neighbors: Strings, edgesAdded: Schema.Array(CompEdge), edgesRemoved: Schema.Array(CompEdge), context: Schema.Array(CompEdge),
-  blast: Schema.Struct({ files: Num, components: Schema.Record(Str, Num), entries: Schema.Array(Schema.Struct({ kind: Str, label: Str, file: Str, line: Num })) }),
-  risks: Schema.Struct({
-    newCycles: Schema.Array(Strings),
-    rulesBroken: Schema.NullOr(Schema.Array(Schema.Struct({ rule: Str, statement: Str, what: Str, evidence: Schema.Array(EvidenceRow) }))),
-    divergences: Schema.NullOr(Schema.Array(Schema.Struct({ level: Str, from: Str, to: Str, evidence: Schema.Array(Schema.Struct({ file: Str, line: Num, detail: Str })) }))),
-    missingPartners: Schema.Array(Schema.Struct({ changed: Str, partner: Str, degree: Num, shared: Num, imports: Schema.Boolean })),
-    staleClaims: Schema.NullOr(Schema.Array(Schema.Struct({ id: Str, page: Str, claim: Str }))),
-  }),
-  review: Schema.Array(Schema.Struct({ component: Str, files: Strings })),
-});
-export type Change = typeof Change.Type;
 type ChangedFile = Types.DeepMutable<Change["files"][number]>;
 type CompChange = Types.Mutable<Change["components"][number]>;
-
-export const readChange = (atlas: Atlas, id: string) => readDecoded(Change, atlas.facts("changes", `${id}.json`), "rerun `atlas diff`");
 
 export const diff = (atlas: Atlas, range: string, { id }: { id?: string } = {}) => Effect.scoped(Effect.gen(function* () {
   const [baseArg, headArg] = range.includes("..") ? range.split(/\.\.\.?/) : [range, "HEAD"];
