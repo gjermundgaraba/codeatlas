@@ -36,20 +36,20 @@ Every factual sentence ends with ⟦path#La-Lb⟧ citations: open the lines firs
 Write each embed on its own line:
 
 - `![Containers](model:containers)` opens a LikeC4 view by its id.
-- `![Gate flow](view:seq-gate)` draws the checked diagram `content/views/seq-gate.json` inline.
-- `![Gate walkthrough](walkthrough:gate)` draws the walkthrough `content/walkthroughs/gate.json` as a sequence diagram, one lane per part of the system its steps name in `from` and `to` and one arrow per step, each opening the step's code, with a link to step through it. The walkthrough writers work alongside you, so `atlas check` reports a `walkthrough:` embed as missing until they finish; take the ids from the plan.
+- `![Gate retries](view:gate-retry)` draws the checked diagram `content/views/gate-retry.json` inline.
+- `![Gate walkthrough](walkthrough:gate)` draws the walkthrough `content/walkthroughs/gate.json` as a sequence diagram, one lane per part of the system its steps name in `from` and `to` and one arrow per step, each opening the step's code, with a link to step through it. It is the atlas's only sequence diagram, kept to about 8 lanes because more are hard to follow across the page. The walkthrough writers work alongside you, so `atlas check` reports a `walkthrough:` embed as missing until they finish; take the ids from the plan.
 - `![Hotspots](chart:hotspots)` (also `coupling`, `clusters`, `modules`) renders a chart from `facts/`.
 - `![Who provides the outbox](query:who-provides?thing=Outbox)` pins one `atlas query` answer, with its `file:line` evidence, rendered at build time. Parameters are `thing`, `to` and `focus`, plus `types`, `tests`, `depth` and `limit` (for example `query:path?thing=handleRequest&to=SqlClient`, `query:uses?thing=module:apps/api/src/billing`). `atlas check` reports a pinned answer that no longer resolves, is ambiguous or comes back empty, so run the query on the command line first and pin only answers that hold. Use one where a reader would otherwise ask "who provides this?" or "how does A reach B?"; it stays correct as the code changes because the build recomputes it.
 
 Draw your own diagram only for a mechanism no walkthrough or model view shows, such as a retry loop or a state machine. It is a JSON file `content/views/<name>.json` that the site draws inline and `atlas check` verifies:
 
 ```json
-{"title": "<the one sentence the diagram proves>", "kind": "flow",
+{"title": "<the one sentence the diagram proves>",
  "nodes": [{"id": "api", "label": "handleRequest", "sub": "api/src/server.ts", "evidence": "packages/api/src/server.ts#L3-L6", "highlight": true}],
  "edges": [{"from": "api", "to": "store", "label": "saveOrder(order)", "evidence": "packages/api/src/server.ts#L5", "highlight": true}]}
 ```
 
-`kind` is `flow` (boxes laid out along the arrows) or `sequence` (one lane per node, messages numbered in order, at most 8 lanes). Every edge needs a label saying what it carries or does and `evidence` (`path#La-Lb`) pointing at the line that makes the call, write or read, drawn from the node that makes it; `check` fails an edge whose range does not exist, and an edge whose target node is labelled with a declaration (`saveOrder`, `Billing.charge`) that no call in its range reaches. A node's evidence is optional. Mark the path the title is about with `highlight: true`, and responses or async hops with `dashed: true`. Keep a flow diagram to 12 nodes and at most twice as many edges as nodes (a sequence diagram to 8 lanes and 30 messages); draw the mechanism the title names, not an inventory.
+The site lays it out as a flow, boxes placed along the arrows; for calls in order between parts of the system, embed the walkthrough that traces them instead, whose steps `atlas check` holds to the code's call path. Every edge needs a label saying what it carries or does and `evidence` (`path#La-Lb`) pointing at the line that makes the call, write or read, drawn from the node that makes it; `check` fails an edge whose range does not exist, and an edge whose target node is labelled with a declaration (`saveOrder`, `Billing.charge`) that no call in its range reaches. A node's evidence is optional. Mark the path the title is about with `highlight: true`, and responses or async hops with `dashed: true`. Keep it to 12 nodes and at most twice as many edges as nodes; draw the mechanism the title names, not an inventory.
 
 ## Done when
 

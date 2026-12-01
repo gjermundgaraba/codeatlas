@@ -120,7 +120,7 @@ const EVIDENCE_RE = /^(.+?)#L(\d+)(?:-L(\d+))?$/;
 const DiagramEvidence = Schema.String.check(Schema.isPattern(EVIDENCE_RE, { message: "evidence must be path#La-Lb" }));
 export const DiagramFile = Schema.Struct({
   title: Schema.String,
-  kind: Schema.Literals(["flow", "sequence"]).pipe(Schema.withDecodingDefault(Effect.succeed("flow" as const))),
+  kind: Schema.optionalKey(Schema.Never.annotate({ message: "drop kind: every view is drawn as a flow; write a sequence as a walkthrough in content/walkthroughs/ and embed it with walkthrough:<id>" })),
   caption: Schema.optionalKey(Schema.String),
   nodes: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String, sub: Schema.optionalKey(Schema.String), evidence: Schema.optionalKey(DiagramEvidence), highlight: Schema.optionalKey(Schema.Boolean) })),
   edges: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String, label: Schema.String, evidence: DiagramEvidence, highlight: Schema.optionalKey(Schema.Boolean), dashed: Schema.optionalKey(Schema.Boolean) })),
@@ -231,7 +231,7 @@ export function parseDiagram(raw: string): { value?: ParsedDiagram; problems: st
     labels.set(n.id, n.label);
   }
   if (!d.edges.length) problems.push("has no edges; a diagram without arrows is a list");
-  const over = overBudget(d.kind, d.nodes.length, d.edges.length);
+  const over = overBudget(d.nodes.length, d.edges.length);
   if (over) problems.push(`${over}, or split it`);
   const refs: DiagramRef[] = [];
   const ref = (where: string, ev: string, text: string) => {

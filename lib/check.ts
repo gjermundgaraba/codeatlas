@@ -131,7 +131,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       claims.push({ id: `${slug}#${r.where}`, key: hash16(`${slug}\n${r.where}\n${r.text}`), kind: "view", page: slug, line: 0, claim: r.text, evidence: [ev] });
     }
     if (dg.value?.title) titleClaim("view", slug, dg.value.title, before);
-    files.push({ at: slug, claims: claims.length - before, ...(dg.value && { size: describeSize(dg.value.kind, dg.value.nodes.length, dg.value.edges.length) }) });
+    files.push({ at: slug, claims: claims.length - before, ...(dg.value && { size: describeSize(dg.value.nodes.length, dg.value.edges.length) }) });
   }
 
   for (const f of yield* listFiles(atlas.content("changes"), ".json")) {
@@ -187,8 +187,8 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       if (!v.sourcePath) continue;
       const where = `${at[`view ${v.id}`]}: model view ${v.id}`;
       const nodes = (v.nodes ?? []).filter((n: any) => !n.children?.length).length, edges = (v.edges ?? []).length;
-      views.push({ at: `model view ${v.id}`, size: describeSize(v._type, nodes, edges) });
-      const over = overBudget(v._type, nodes, edges);
+      views.push({ at: `model view ${v.id}`, size: describeSize(nodes, edges) });
+      const over = overBudget(nodes, edges);
       if (over) problem("model", `${where}: ${over}, not counting the parent boxes LikeC4 draws around included elements (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
       for (const e of v.edges ?? []) if (e.label === "[...]") merged.push({ where: `${at[`view ${v.id}`]} ${v.id}`, e });
       if (generated(v)) continue;
