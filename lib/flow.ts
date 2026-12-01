@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import { loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
 import { AtlasError } from "./util.ts";
 import type { CallEntry, Calls, Cond, Files, Scope, Site, SiteVia, Units } from "./facts.ts";
-import { FUNCTION_PARAMETER_MEMBER, boundTargets, entryNamed, callTargets, contradicts, findScopes, paramTargets, scopeChain, type Bind } from "./facts.ts";
+import { FUNCTION_PARAMETER_MEMBER, boundTargets, closeTo, entryNamed, callTargets, contradicts, findScopes, paramTargets, scopeChain, type Bind } from "./facts.ts";
 import type { WalkthroughNode, WalkthroughStep } from "./content.ts";
 
 interface Reader { e: CallEntry; at: string; hops: number }
@@ -52,12 +52,13 @@ const isBound = (st: Stop): st is Extract<Stop, { kind: "queue" | "callback" | "
 };
 interface Start { scope: string; entry?: CallEntry | undefined }
 type Span = [number, number];
-interface StepRec { n: TraceNode; branch: boolean; parentStep: StepRec | null; hops: TraceNode[]; json?: Step }
+interface StepRec { n: TraceNode; branch: boolean; parentStep: StepRec | null; hops: TraceNode[]; lead: TraceNode<Root> | undefined; json?: Step; into?: TraceNode }
 interface Traced { flow: { scope: string; via: string; when?: string; calls: string[]; stops: string[]; hops?: string[] } }
 type Branch = typeof WalkthroughNode.Encoded & Traced;
 type Step = Omit<typeof WalkthroughStep.Encoded, "branches"> & Traced & { branches?: Branch[] };
 
 const ERROR_BRANCH = new Set(["handler", "catch"]);
+const BODY_LINES = 60;
 const condRank = (c: Cond | undefined) => !c ? 0 : ERROR_BRANCH.has(c.kind) ? 3 : c.kind === "guard" ? 2 : 1;
 
 interface FlowOpts { to?: string; via?: string; then?: string; max?: number; depth?: number; noCross?: boolean; id?: string; tree?: boolean }
@@ -72,12 +73,13 @@ export const flow = (atlas: Atlas, entryArg: string, opts: FlowOpts = {}) => Eff
     start: yield* resolveStart(calls, entryArg),
     then: yield* Effect.forEach(names(opts.then), (named) => Effect.map(resolveStart(calls, named), (s) => ({ ...s, named }))),
     target: opts.to ? yield* resolveTarget(calls, units, opts.to) : null,
-    via: yield* Effect.forEach(names(opts.via), (v) => { const xs = findScopes(calls, v); return xs.length ? Effect.succeed({ v, xs }) : Effect.fail(new AtlasError({ message: `--via "${v}" matches no declaration` })); }),
+    via: yield* Effect.forEach(names(opts.via), (v) => { const xs = findScopes(calls, v); return xs.length ? Effect.succeed({ v, xs }) : Effect.fail(new AtlasError({ message: `--via "${v}" matches no declaration${closeTo(v, declared(calls))}` })); }),
   };
   const traced = trace(calls, units, yield* readJSON(atlas.facts("files.json")), owner, head, entryArg, opts, route);
   if (traced.error !== undefined) return yield* new AtlasError({ message: traced.error });
   return traced.skeleton(yield* loadLines(atlas.at(head), traced.files));
 });
+const declared = (calls: Calls) => [...Object.values(calls.scopes).map((s) => s.name), ...calls.sites.flatMap((s) => s.via === "define" && s.name ? [s.name] : [])];
 const names = (list = "") => list.split(",").map((x) => x.trim()).filter(Boolean);
 
 interface Route { start: Start; then: (Start & { named: string })[]; target: Target | null; via: { v: string; xs: string[] }[] }
@@ -419,13 +421,13 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
   const fromOf = (n: TraceNode) => n.via.kind === "queue" ? n.via.table : viaSystem(n.via) ?? (n.parent ? unitOf(n.parent) : undefined);
   const handOffs = (n: TraceNode, name: (x: string) => string = (x) => x) => [...n.stops.map((s) => ({ at: s.site, site: s.site, passed: unlessCount(s.site), to: handOff(s) })), ...folded(n).flatMap((k) => passing(k, unlessCount(k.via.site)).map((h) => ({ at: k.via.site, site: h.s.site, passed: h.passed, to: handOff(h.s) })))]
     .flatMap((h) => h.to && name(h.to) !== name(fromOf(n) ?? "") ? [{ ...h, to: name(h.to) }] : []);
-  const handing = (n: TraceNode, name: (x: string) => string): string => {
-    if (n.crossed?.kind === "queue") return n.crossed.to;
-    const own = name(unitOf(n));
-    if (own !== name(fromOf(n) ?? "")) return own;
-    const calls = n.kids.filter((k) => (!k.cond || spine.has(k)) && (chosen.has(k) || below(k))).map((k) => ({ at: k.via.site, site: k.via.site, passed: unlessCount(k.via.site), to: name(unitOf(stepIn(k))) }));
-    const next = [...handOffs(n, name), ...calls].sort((a, b) => a.passed - b.passed || order.get(a.at)! - order.get(b.at)! || order.get(a.site)! - order.get(b.site)!)[0];
-    return next?.to ?? own;
+  const handing = (n: TraceNode, from: string | undefined): { to: string; into?: TraceNode } => {
+    const own = lane(unitOf(n));
+    if (n.crossed?.kind === "queue") return { to: n.crossed.to };
+    if (own !== from) return { to: own };
+    const calls = n.kids.filter((k) => (!k.cond || spine.has(k)) && (chosen.has(k) || below(k))).map((k) => ({ at: k.via.site, site: k.via.site, passed: unlessCount(k.via.site), into: stepIn(k), to: lane(unitOf(stepIn(k))) }));
+    const next = [...handOffs(n, lane).map((h) => ({ ...h, into: undefined })), ...calls].sort((a, b) => a.passed - b.passed || order.get(a.at)! - order.get(b.at)! || order.get(a.site)! - order.get(b.site)!)[0];
+    return next ?? { to: own };
   };
   const below = (n: TraceNode): boolean => n.kids.some((k) => chosen.has(k) || below(k));
   const stepIn = (n: TraceNode): TraceNode => chosen.has(n) ? n : stepIn(n.kids.find((k) => chosen.has(k) || below(k))!);
@@ -433,20 +435,37 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
   const unlessCount = (s: Site) => s.unless?.length ?? 0;
   const passing = (n: TraceNode, passed: number): { s: Stop; passed: number }[] => [...n.stops.map((s) => ({ s, passed: passed + unlessCount(s.site) })), ...folded(n).flatMap((k) => passing(k, passed + unlessCount(k.via.site)))];
   const foldedStops = (n: TraceNode) => passing(n, 0).map((h) => h.s);
-  const all: StepRec[] = [];
-  const emit = (n: TraceNode, parentStep: StepRec | null, branchRec: StepRec | null, through: string[]): void => {
-    const c = n.cond?.kind;
-    const end = n.hit || !!n.crossed || viaScopes.has(n.scope) || n.stops.some(isBound);
-    const loop = !branchRec && !!parentStep && !end && fromOf(n) === unitOf(n) && !handOffs(n).length;
-    const branch = !!parentStep && (loop || (!spine.has(n) && (!!target || (!!c && (ERROR_BRANCH.has(c) || !below(n))))));
-    if (!chosen.has(n) || (loop && below(n))) { n.kids.forEach((k) => emit(k, parentStep, branchRec, [...through, n.scope])); return; }
-    n.through = through;
-    if (branchRec) { branchRec.hops.push(n); n.kids.forEach((k) => emit(k, parentStep, branchRec, [])); return; }
-    const rec: StepRec = { n, branch, parentStep, hops: [] };
-    all.push(rec);
-    n.kids.forEach((k) => emit(k, branch ? parentStep : rec, branch ? rec : null, []));
+  const goal = (n: TraceNode) => n.hit || !!n.crossed || viaScopes.has(n.scope);
+  const onward = (n: TraceNode) => n.kids.filter((k) => chosen.has(k) || below(k));
+  const stepAbove = (n: TraceNode) => { for (let p = n.parent; p; p = p.parent) if (chosen.has(p)) return true; return false; };
+  const passesOn = (n: TraceNode) => {
+    const kept = onward(n), [next, ...more] = kept.filter((k) => spine.has(k) || !k.cond);
+    const registers = (n.via.kind === "entry" || n.via.kind === "then") && (next?.via.kind === "define" || (!!n.via.entry && (n.via.entry.line > n.start || n.via.entry.end < n.end)));
+    const entered = registers || n.via.kind === "queue" || n.via.kind === "library" || n.via.kind === "call" || n.via.kind === "service";
+    return entered && !goal(n) && !!next && !more.length && !next.via.site.unless?.length
+      && (kept.length === 1 || stepAbove(n))
+      && n.keys.every((s) => kept.some((k) => s.line === k.via.site.line && s.text === k.via.site.text));
   };
-  for (const s of segments) emit(s, null, null, []);
+  const handsOutFirst = (n: TraceNode) => {
+    let off = n;
+    while (off.parent && !spine.has(off.parent) && !off.cond) off = off.parent;
+    const at = "site" in off.via ? off.via.site.line : Infinity;
+    return !off.cond && handOffs(n).length > 0 && !!off.parent?.kids.some((k) => spine.has(k) && k.via.site.line > at);
+  };
+  segments.forEach((seg) => walkNodes(seg, (n) => { if (chosen.has(n) && passesOn(n)) chosen.delete(n); }));
+  const all: StepRec[] = [];
+  const emit = (n: TraceNode, parentStep: StepRec | null, branchRec: StepRec | null, through: string[], lead: TraceNode<Root> | undefined): void => {
+    const end = goal(n) || n.stops.some(isBound);
+    const loop = !branchRec && !!parentStep && !end && fromOf(n) === unitOf(n) && !handOffs(n).length;
+    const branch = !!parentStep && (loop || (!spine.has(n) && (target ? !handsOutFirst(n) : !!n.cond && (ERROR_BRANCH.has(n.cond.kind) || !below(n)))));
+    if (!chosen.has(n) || (loop && below(n))) { n.kids.forEach((k) => emit(k, parentStep, branchRec, [...through, n.scope], lead ?? (n.parent ? undefined : n as TraceNode<Root>))); return; }
+    n.through = through;
+    if (branchRec) { branchRec.hops.push(n); n.kids.forEach((k) => emit(k, parentStep, branchRec, [], undefined)); return; }
+    const rec: StepRec = { n, branch, parentStep, hops: [], lead };
+    all.push(rec);
+    n.kids.forEach((k) => emit(k, branch ? parentStep : rec, branch ? rec : null, [], undefined));
+  };
+  for (const s of segments) emit(s, null, null, [], undefined);
   const asStep = new Set(all.map((r) => r.n));
   const stepUnder = (n: TraceNode): boolean => asStep.has(n) || n.kids.some(stepUnder);
   const boundsOf = (r: StepRec) => {
@@ -458,8 +477,11 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     }
     const hops = (s: Stop) => n.kids.filter((k) => k.via.site === s.site);
     bounds.push(...n.stops.filter(isBound).filter((s) => !hops(s).some(stepUnder) && (hops(s).length > 0 || s.kind !== "dynamic")));
-    return bounds.length ? { kind: bounds.at(-1)!.kind, note: bounds.map((s) => s.note).join("; then ") } : undefined;
+    return bounds.length ? { kind: bounds.at(-1)!.kind, note: [...new Set(bounds.map((s) => s.note))].join("; then ") } : undefined;
   };
+  const handedTo = new Set<string>();
+  segments.forEach((seg) => walkNodes(seg, (n) => { for (const st of n.stops) if (st.site.via === "define") handedTo.add(st.site.system); }));
+  const later = target ? [] : [...handedTo].map((system) => ({ system, names: [...new Set(defineSites.filter((d) => d.system === system && !d.handlers.some((h) => traced.has(h))).map((d) => d.name ?? nameOf(d.scope)))] })).filter((x) => x.names.length);
   const omitted = cands.filter((n) => !chosen.has(n) && !!n.parent && chosen.has(n.parent) && n.stops.some((s) => isBound(s) || s.kind === "store")).slice(0, 15)
     .map((n) => ({ scope: n.scope, at: `${n.file}:${n.start}`, why: `not in the skeleton (--max ${maxSteps}): ${n.stops.filter((s) => s.kind !== "target").map((s) => s.kind).filter((k, i, a) => a.indexOf(k) === i).join(", ")}` }));
 
@@ -480,16 +502,14 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     const n = r.n;
     const L = read(n.file) ?? [];
     const ent = n.via.kind === "entry" || n.via.kind === "then" || n.via.kind === "queue" ? n.via.entry : undefined;
-    const entrySpan: Span[] = ent ? [[ent.line, Math.min(ent.end, ent.line + 2)]] : [];
-    const whole = !ent && n.end - n.start <= 24 && n.keys.length < 3;
-    const head: Span[] = entrySpan.length ? [] : whole ? [[n.start, n.end]] : [[n.start, n.keys.length ? n.start : Math.min(n.end, n.start + 6)]];
+    const [first, last] = ent ? [ent.line, ent.end] : [n.start, n.end];
     const handedOver = n.stops.flatMap((s) => s.site.via === "register" || s.site.via === "define" ? s.site.handlers : []).map((h) => scopes[h]).filter((h) => h?.file === n.file).map((h): Span => [h.start, h.start]);
-    const onward = new Set<Site>(n.kids.filter((k) => chosen.has(k) || below(k)).map((k) => k.via.site));
-    const ranked = n.keys.toSorted((a, b) => +!onward.has(a) - +!onward.has(b) || condRank(a.cond) - condRank(b.cond));
+    const next = new Set<Site>(onward(n).map((k) => k.via.site));
+    const ranked = n.keys.toSorted((a, b) => +!next.has(a) - +!next.has(b) || condRank(a.cond) - condRank(b.cond));
     const keyed = ranked.filter((s) => s.file === n.file).slice(0, 5).map((s): Span => [s.line, Math.min(s.end, s.line + 6)]);
     const passed = ahead(n).flatMap((s) => s.unless ?? []).map((g): Span => [g.line, Math.min(g.end, g.line + 3)]);
-    const spans: Span[] = [...entrySpan, ...head, ...handedOver, ...keyed, ...passed];
-    const lines = merge(spans, 3);
+    const marks = [...handedOver, ...keyed, ...passed], reach = Math.max(first, ...marks.map(([, b]) => b));
+    const lines: Span[] = last - first < BODY_LINES ? [[first, last]] : reach - first < BODY_LINES ? [[first, reach]] : merge([[first, first + 2], ...marks], 12);
     const expect: string[] = [];
     for (const s of [...(ent ? [{ line: ent.line, text: ent.label.split("(")[0].split(" ")[0] }] : []), ...ranked]) {
       const x = expectFor(s, L, lines);
@@ -497,19 +517,25 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
       if (expect.length >= 3) break;
     }
     if (!expect.length) { const t = (L[lines[0][0] - 1] ?? "").trim().slice(0, 40); if (t) expect.push(t); }
-    const bound = n.via.kind === "then"
-      ? { kind: "handoff", note: `nothing traced reaches ${n.via.named} from the step before; it was named with --then, so explain what hands control over here (another process, a scheduler, a person, an outside system)` }
-      : n.via.kind === "library"
-      ? { kind: "callback", note: `nothing in the code calls this from the step before: ${n.via.site.system} runs it later, as a definition handed to it at ${n.via.site.file}:${n.via.site.line}${n.via.others.length ? `, one of ${n.via.others.length + 1} (also ${also(n.via.others)})` : ""}` }
-      : n.via.kind === "queue"
-      ? { kind: "queue", note: `picks up rows of table \`${n.via.table}\` written at ${n.via.site.file}:${n.via.site.line}, reading them at ${n.via.readAt}; nothing in the code calls this from the step before${n.via.others.length ? `, and other readers exist (${n.via.others.slice(0, 3).join(", ")})` : ""}` }
-      : boundsOf(r);
+    const crossedInto = (v: Via) => v.kind === "then"
+      ? { kind: "handoff", note: `nothing traced reaches ${v.named} from the step before; it was named with --then, so explain what hands control over here (another process, a scheduler, a person, an outside system)` }
+      : v.kind === "library"
+      ? { kind: "callback", note: `nothing in the code calls this from the step before: ${v.site.system} runs it later, as a definition handed to it at ${v.site.file}:${v.site.line}${v.others.length ? `, one of ${v.others.length + 1} (also ${also(v.others)})` : ""}` }
+      : v.kind === "queue"
+      ? { kind: "queue", note: `picks up rows of table \`${v.table}\` written at ${v.site.file}:${v.site.line}, reading them at ${v.readAt}; nothing in the code calls this from the step before${v.others.length ? `, and other readers exist (${v.others.slice(0, 3).join(", ")})` : ""}` }
+      : undefined;
+    const own = crossedInto(n.via), parts = own ? [own] : [r.lead && crossedInto(r.lead.via), boundsOf(r)].filter((b) => !!b);
+    const bound = parts.length ? { kind: parts[0].kind, note: parts.map((b) => b.note).join("; then ") } : undefined;
+    const caller = fromOf(r.lead ?? n);
+    const from = r.parentStep?.into === n ? r.parentStep.json!.to : caller && lane(caller);
+    const arrow = r.branch ? undefined : handing(n, from);
+    r.into = arrow?.into;
     const sc = scopeOf(n.scope);
     const out: Step = {
       id: idFor(r),
       label: "",
       sub: `${path.posix.basename(n.file)} · ${nameOf(n.scope)}`,
-      ...(r.branch ? {} : { ...(fromOf(n) ? { from: lane(fromOf(n)!) } : {}), to: handing(n, lane) }),
+      ...(arrow ? { ...(from ? { from } : {}), to: arrow.to } : {}),
       path: n.file,
       lines,
       expect,
@@ -554,7 +580,7 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
       note: "Derived from facts/calls.json. Fill in every empty label, text and out, the title, sub, background, intuition, omits and quiz; explain each step with a boundary. Keep path, lines and expect unless the code says otherwise; delete the flow fields when done.",
     },
   };
-  return { id, walkthrough: wt, boundaries, text: render(segments, start, boundaries, omitted, steps, opts.tree, [...choices], nameOf) };
+  return { id, walkthrough: wt, boundaries, text: render(segments, start, boundaries, omitted, steps, opts.tree, [...choices], later, nameOf) };
   };
   return { files: [...new Set(all.map((r) => r.n.file))], skeleton };
 }
@@ -581,7 +607,7 @@ const resolveStart = (calls: Calls, q: string) => Effect.gen(function* () {
   const sc = findScopes(calls, q);
   if (sc.length === 1) return { scope: sc[0] };
   if (sc.length > 1) return yield* new AtlasError({ message: `"${q}" is ambiguous; use one of:\n  ${sc.slice(0, 20).join("\n  ")}` });
-  return yield* new AtlasError({ message: `no entry point or declaration matches "${q}"; see \`atlas query entries\`` });
+  return yield* new AtlasError({ message: `no entry point or declaration matches "${q}"${closeTo(q, [...es.map((e) => e.label), ...declared(calls)])}; see \`atlas query entries\`` });
 });
 type Target = Effect.Success<ReturnType<typeof resolveTarget>>;
 const resolveTarget = (calls: Calls, units: Units, q: string) => Effect.gen(function* () {
@@ -593,7 +619,10 @@ const resolveTarget = (calls: Calls, units: Units, q: string) => Effect.gen(func
   const call = (s: Site) => s.via !== "call" && (s.text === q || s.text.endsWith("." + q));
   const service = (s: Site) => s.via === "service" ? s.service : undefined;
   const sitePred = (s: Site) => call(s) || (!!ext && (service(s) === `external:${ext.name}` || systemOf(s) === ext.name)) || (s.via === "sql" && (s.writes.includes(table) || s.reads.includes(table))) || (s.via === "external" && (s.system === q || !!s.routes?.includes(q))) || (!!svc && service(s) === svc.id);
-  if (!scopesHit.size && !calls.sites.some(sitePred)) return yield* new AtlasError({ message: `--to "${q}" matches no declaration, service, external system, outside route or table` });
+  if (!scopesHit.size && !calls.sites.some(sitePred)) {
+    const outside = calls.sites.flatMap((s) => s.via === "sql" ? [...s.writes, ...s.reads] : s.via === "external" ? [s.system, ...s.routes ?? []] : []);
+    return yield* new AtlasError({ message: `--to "${q}" matches no declaration, service, external system, outside route or table${closeTo(q, [...declared(calls), ...calls.entries.map((e) => e.label), ...units.services.map((s) => s.name), ...units.externals.map((x) => x.name), ...outside])}` });
+  }
   return { scopes: scopesHit, sites: sitePred };
 });
 
@@ -638,12 +667,12 @@ function expectFor(s: Site | { line: number; text: string }, L: string[], ranges
   const shown = (l: number) => ranges.some(([a, b]) => l >= a && l <= b);
   if (!shown(s.line)) return null;
   const lines = Array.from({ length: ("end" in s ? s.end : s.line) - s.line + 1 }, (_, i) => s.line + i).filter(shown).map((l) => L[l - 1] ?? "");
+  const file = L.join("\n"), once = (c: string) => file.indexOf(c) === file.lastIndexOf(c);
   const name = s.text.split(/[(\s]/)[0];
   const last = name.split(".").pop();
   const keyword = "via" in s && s.via === "sql" ? s.keyword : undefined;
-  for (const c of [name + "(", name, "." + last + "(", "." + last, last + "(", keyword, last]) if (c && c.length > 2 && lines.some((line) => line.includes(c))) return c;
-  const t = lines[0].trim();
-  return t.length > 3 ? t.slice(0, 50) : null;
+  const statement = lines.map((line) => line.trim().slice(0, 60));
+  return [name + "(", name, "." + last + "(", "." + last, last + "(", keyword, last, ...statement].find((c) => !!c && c.length > 3 && lines.some((line) => line.includes(c)) && once(c)) ?? null;
 }
 function condText(c: Cond) {
   switch (c.kind) {
@@ -697,7 +726,7 @@ function crossedInto(v: Root, nameOf: (id: string) => string, scope: string) {
     default: return v satisfies never;
   }
 }
-function render(segments: TraceNode<Root>[], start: Start, boundaries: { step: string; kind: string; note: string | undefined }[], omitted: { scope: string; at: string; why: string }[], steps: Step[], tree: unknown, choices: string[], nameOf: (id: string) => string) {
+function render(segments: TraceNode<Root>[], start: Start, boundaries: { step: string; kind: string; note: string | undefined }[], omitted: { scope: string; at: string; why: string }[], steps: Step[], tree: unknown, choices: string[], later: { system: string; names: string[] }[], nameOf: (id: string) => string) {
   const out = [`Flow from ${start.entry ? `${start.entry.kind} ${start.entry.label} (${start.entry.file}:${start.entry.line})` : start.scope}`];
   const walk = (n: TraceNode, ind: string): void => {
     const v = n.via.kind === "service" ? `  [${shortId(n.via.site.service)}.${n.via.site.member} → ${n.via.layer ? shortId(n.via.layer) : "impl"}]` : n.via.kind === "callback" || n.via.kind === "define" ? `  [callback from ${n.via.site.system}]` : n.via.kind === "queue" ? `  [reads table ${n.via.table}]` : "";
@@ -718,6 +747,7 @@ function render(segments: TraceNode<Root>[], start: Start, boundaries: { step: s
   }
   if (boundaries.length && tree) { out.push("", "Boundaries static tracing cannot cross (the writer must explain these):"); for (const b of boundaries) out.push(`  ${b.step}: ${b.kind}: ${b.note}`); }
   if (choices.length) { out.push("", "The path to --to takes these conditions as given; check each against the input, and name another branch with --via:"); for (const c of choices) out.push(`  ${c}`); }
+  for (const { system, names } of later) out.push("", `${system} runs ${names.length} more definitions handed to it later, which it or a model picks at runtime and nothing here calls: ${names.join(", ")}. Follow one with --then, or name where the flow ends with --to.`);
   if (omitted.length) { out.push("", `Hops with stores or boundaries left out of the skeleton (${omitted.length}); raise --max or start a flow there:`); for (const o of omitted) out.push(`  ${o.scope} (${o.at}): ${o.why}`); }
   return out.join("\n");
 }
