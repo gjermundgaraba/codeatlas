@@ -161,7 +161,7 @@ ${item("system.api.src -> system.store.src.orders 'queues orders'", "⟦packages
 
 test("the guide needs at least three diagrams, a walkthrough is drawn as one with an arrow from each step's from to its to, and an embed must name what exists", () => {
   const step = (id, from, to, p, a, b, expect) => ({ id, label: `step ${id}`, from, to, text: "Handles the order.", path: p, lines: [[a, b]], expect: [expect] });
-  const order = (to) => JSON.stringify({ label: "Order", title: "An order is parsed, then stored", steps: [step("parse", "Client", "API", "packages/api/src/server.ts", 3, 6, "saveOrder(order)"), step("keep", "API", "orders table", "packages/store/src/db.ts", 1, 1, "export const db"), step("reply", "API", to, "packages/api/src/server.ts", 5, 5, "return saveOrder")] });
+  const order = (to) => JSON.stringify({ label: "Order", title: "An order is parsed, then stored", omits: "Left out: refunds, covered nowhere yet.", steps: [step("parse", "Client", "API", "packages/api/src/server.ts", 3, 6, "saveOrder(order)"), step("keep", "API", "orders table", "packages/store/src/db.ts", 1, 1, "export const db"), step("reply", "API", to, "packages/api/src/server.ts", 5, 5, "return saveOrder")] });
   f.write("content/walkthroughs/order.json", order("Client"));
   const guide = "content/pages/guide.md";
   const intro = "# Guide\n\nThe API hands each order to the store and returns its id. ⟦packages/api/src/server.ts#L3-L6⟧\n\n![Order flow](walkthrough:order)\n";
@@ -173,6 +173,7 @@ test("the guide needs at least three diagrams, a walkthrough is drawn as one wit
   assert.deepEqual(drawn.edges.map((e) => e.label), ["step parse", "step keep", "step reply"]);
   assert.deepEqual(drawn.nodes.map((n) => n.id), ["Client", "API", "orders table"]);
   assert.deepEqual(drawn.edges.map((e) => `${e.from}>${e.to}`), ["Client>API", "API>orders table", "API>Client"]);
+  assert.ok(f.read("build/claims.jsonl").includes('"id":"walkthrough/order#omits"'), "a walkthrough's omits sentence is a claim the verifier audits");
 
   f.write(guide, `${intro.replace("![Order flow](walkthrough:order)", "")}\n![Lost](model:nosuch)\n\n![Gone](walkthrough:nosuch)\n`);
   f.write("content/walkthroughs/order.json", order(""));

@@ -792,6 +792,9 @@ export class ${name} extends Context.Service<${name}, { readonly run: () => numb
   f.write("content/model/views.c4", "views {\n  view containers {\n    include system, system.*\n    include system.api -> system.store with { title 'orders and stock' }\n  }\n}\n");
   const ok = f.atlas("check");
   assert.equal(ok.code, 0, ok.out);
+  const viewClaims = f.read("build/claims.jsonl").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((c) => c.id.startsWith("model/view/"));
+  assert.deepEqual(viewClaims.map((c) => [c.id, c.claim]), [["model/view/containers", "containers"], ["model/view/containers/system.api -> system.store", "system.api -> system.store: orders and stock"]], "a hand-owned view's title and the edge titles it sets are claims; generated views are not");
+  assert.ok(viewClaims[1].evidence.length && viewClaims[1].evidence.every((e) => e.ok), "an edge title cites the relations it draws");
   fs.rmSync(path.join(f.dir, "content/model/views.c4"));
   f.write("atlas.json", original);
   assert.equal(f.atlas("analyze").code, 0);
