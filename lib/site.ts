@@ -39,6 +39,10 @@ export const buildSite = (atlas: Atlas, checked: Checked) =>
     yield* writeText(path.join(out, "assets", "site.js"), siteScript());
 
     const input = yield* loadSite(atlas, out, checked);
+    if (input.viewerOk) {
+      const viewer = path.join(out, "model", "index.html");
+      yield* writeText(viewer, (yield* readText(viewer)).replace("</head>", `<link rel="stylesheet" href="../assets/viewer.css"></head>`));
+    }
     const cited = input.claims.flatMap((c) => c.evidence.flatMap((e) => ("path" in e ? [e.path] : [])));
     const lines = yield* loadLines(atlas.at(input.head), [...Object.keys(input.graphFacts.files), ...cited, ...input.agentFiles.keys()]);
     const site = renderSite(atlas, input, lines);
@@ -398,7 +402,7 @@ const modelGraph = (view: LayoutedView, styles: LikeC4Styles): Graph<never> => {
     const { elements } = styles.colors(n.color);
     if (!n.children.length) return { id: n.id, title: n.title, sub: n.technology ?? undefined, tip: flattenMarkdownOrString(n.description) ?? undefined, paint: { fill: elements.fill, stroke: elements.stroke, text: elements.hiContrast, sub: elements.loContrast } };
     const c = styles.colorsForCompounds(elements)[depth]!;
-    return { id: n.id, title: n.title, paint: { fill: c.fill, stroke: c.stroke, text: c.stroke, sub: c.stroke, opacity: (n.style.opacity ?? styles.defaults.group.opacity) / 100 }, children: n.children.map((id) => box(byId.get(id)!, depth + 1)) };
+    return { id: n.id, title: n.title, paint: { fill: c.fill, stroke: c.stroke, text: `color-mix(in srgb, ${c.stroke}, var(--foreground))`, sub: c.stroke, opacity: (n.style.opacity ?? styles.defaults.group.opacity) / 100 }, children: n.children.map((id) => box(byId.get(id)!, depth + 1)) };
   };
   return {
     boxes: view.nodes.filter((n) => !n.parent).map((n) => box(n, 0)),

@@ -93,7 +93,8 @@ nav.side .meta a { display: inline; padding: 0; color: var(--muted-foreground); 
 .diagram svg { display: block; max-width: 100%; height: auto; font-family: var(--font-sans); }
 .diagram .dg-name { font-size: 12px; font-weight: 500; }
 .diagram .dg-sub, .diagram .dg-group, .diagram .dg-label { font-size: 11px; }
-.diagram .dg-label { fill: var(--muted-foreground); paint-order: stroke; stroke: var(--background); stroke-width: 3px; }
+.diagram .dg-label { fill: var(--muted-foreground); }
+.diagram .dg-label, .diagram .dg-group { paint-order: stroke; stroke: var(--background); stroke-width: 3px; }
 .diagram .dg-edge { fill: none; }
 .diagram .dg-life { fill: none; stroke: var(--border); }
 .diagram .dg-cite { cursor: pointer; outline: none; }

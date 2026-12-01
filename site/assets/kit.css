@@ -4,6 +4,7 @@
 	--chart-1: #2563eb; --chart-2: #d97706; --chart-3: #7c3aed; --chart-4: #059669; --chart-5: #db2777; --chart-6: #0891b2;
 	--chart-context: #a1a1aa; --success: #16a34a; --warning: #d97706; --destructive: #dc2626;
 	--link: #2563eb; --radius: 8px;
+	--outline: color-mix(in srgb, var(--foreground) 40%, var(--background));
 	--series-1: #2563eb; --series-2: #d97706; --series-3: #7c3aed; --series-4: #059669; --series-5: #db2777;
 	--series-6: #0891b2; --series-7: #65a30d; --series-8: #ea580c; --series-9: #4f46e5; --series-10: #0d9488;
 	--font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;

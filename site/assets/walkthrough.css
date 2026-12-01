@@ -10,7 +10,7 @@
 .step { display: grid; grid-template-columns: minmax(0, 280px) minmax(0, 230px); column-gap: 48px; align-items: start; }
 .branches { display: grid; gap: 8px; }
 .gap { height: 30px; padding-left: 30px; font-size: 11px; line-height: 30px; color: var(--muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.node { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; background: var(--background); border: 0; border-radius: 6px; padding: 7px 10px; box-shadow: 0 0 0 1px var(--border); position: relative; }
+.node { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; background: var(--background); border: 0; border-radius: 6px; padding: 7px 10px; box-shadow: 0 0 0 1px var(--outline); position: relative; }
 .node .n { display: block; font-size: 12px; line-height: 16px; }
 .node .s { display: block; font-size: 11px; line-height: 16px; color: var(--muted-foreground); }
 .node .k { color: var(--muted-foreground); font-size: 11px; margin-right: 6px; font-variant-numeric: tabular-nums; }
