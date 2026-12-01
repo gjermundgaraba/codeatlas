@@ -57,6 +57,7 @@ const size = (b: Box<unknown>) => {
 };
 
 const elk = new ELK.default();
+const SPACING = { "elk.spacing.nodeNode": "24", "elk.layered.spacing.nodeNodeBetweenLayers": "32", "elk.spacing.edgeLabel": "10" };
 
 export const layoutGraph = <R>(graph: Graph<R>) => Effect.gen(function* () {
   const first = yield* layoutPass(graph, new Map());
@@ -67,7 +68,7 @@ const layoutPass = <R>(graph: Graph<R>, widen: ReadonlyMap<string, number>) => E
   const byId = new Map<string, Box<R>>();
   const node = (b: Box<R>): ElkNode => {
     byId.set(b.id, b);
-    if (b.children?.length) return { id: b.id, layoutOptions: { "elk.padding": `[top=${GROUP_TOP},left=${PAD + (widen.get(b.id) ?? 0)},bottom=${PAD},right=${PAD}]` }, children: b.children.map(node) };
+    if (b.children?.length) return { id: b.id, layoutOptions: { ...SPACING, "elk.padding": `[top=${GROUP_TOP},left=${PAD + (widen.get(b.id) ?? 0)},bottom=${PAD},right=${PAD}]` }, children: b.children.map(node) };
     const { w, h } = size(b);
     return { id: b.id, width: w, height: h };
   };
@@ -79,17 +80,14 @@ const layoutPass = <R>(graph: Graph<R>, widen: ReadonlyMap<string, number>) => E
       "elk.direction": "DOWN",
       "elk.hierarchyHandling": "INCLUDE_CHILDREN",
       "elk.json.edgeCoords": "ROOT",
-      "elk.spacing.nodeNode": "24",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "32",
-      "elk.spacing.edgeLabel": "4",
-      "elk.layered.mergeEdges": "true",
+      ...SPACING,
     },
     children: graph.boxes.map(node),
     edges: graph.arrows.map((a, i): ElkExtendedEdge => ({
       id: String(i),
       sources: [a.from],
       targets: [a.to],
-      labels: labels[i].length ? [{ text: a.label!, width: widthOf(labels[i], SMALL) + 4, height: labels[i].length * SMALL.line }] : [],
+      labels: labels[i].length ? [{ text: a.label!, width: widthOf(labels[i], SMALL), height: labels[i].length * SMALL.line }] : [],
     })),
   };
   const laid = yield* Effect.promise(() => elk.layout(root));
@@ -102,7 +100,7 @@ const layoutPass = <R>(graph: Graph<R>, widen: ReadonlyMap<string, number>) => E
   for (const e of (laid.edges ?? []) as ElkExtendedEdge[]) {
     const i = +e.id, arrow = graph.arrows[i];
     for (const s of e.sections ?? []) out.wires.push({ points: [s.startPoint, ...(s.bendPoints ?? []), s.endPoint], arrow });
-    for (const l of (e.labels ?? []) as ElkLabel[]) out.labels.push({ x: l.x! + 2, y: l.y! + SMALL.px - 1, lines: labels[i], anchor: "start", arrow });
+    for (const l of (e.labels ?? []) as ElkLabel[]) out.labels.push({ x: l.x!, y: l.y! + SMALL.px - 1, lines: labels[i], anchor: "start", arrow });
   }
   const taken = [
     ...out.wires.flatMap(({ points }) => points.slice(1).map((p, k) => ({ x0: Math.min(p.x, points[k].x), x1: Math.max(p.x, points[k].x), y0: Math.min(p.y, points[k].y), y1: Math.max(p.y, points[k].y) }))),
