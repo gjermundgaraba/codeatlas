@@ -394,7 +394,7 @@ test("atlas flow --to tries each queue reader on its own, whichever order the re
   f.write("facts/calls.json", analyzed);
 });
 
-test("atlas flow follows the handler nearest the flow that a worker factory is given, in run order and main path first, and every queue after it, even one written only on some inputs, but no table its reader only looks up, with tables named by schema and the check an early return depends on as a branch, without steering flags", () => {
+test("atlas flow follows the handler nearest the flow that a worker factory is given, in run order and main path first, and every queue after it, even one written only on some inputs, but no table its reader only looks up, with tables named by schema and the check an early return depends on and a call handed the path as branches, without steering flags", () => {
   f.writeRepo("packages/jobs/src/jobs.ts", `import { Effect, Layer } from "effect";
 import { sql } from "some-db";
 import { createWorker } from "some-queue";
@@ -409,7 +409,7 @@ export const pollTable = (handle: (row: string) => Effect.Effect<void>, laneOf: 
     const rows = yield* sql\`\${waiting} ORDER BY id\`;
     for (const row of rows) {
       yield* Effect.log(laneOf(row));
-      yield* Effect.andThen(handle(row), sql\`UPDATE jobs SET done = 1 WHERE body = \${row}\`);
+      yield* Effect.andThen(counted(row, handle(row)), sql\`UPDATE jobs SET done = 1 WHERE body = \${row}\`);
     }
   }));
 
@@ -459,6 +459,7 @@ export const accountWorker = Layer.effectDiscard(Effect.gen(function* () {
 
 const valid = (row: string) => row !== "";
 const insertJob = (body: string) => sql\`INSERT INTO app.jobs (body) VALUES (\${body})\`;
+const counted = (row: string, run: Effect.Effect<void>) => Effect.andThen(sql\`UPDATE app.jobs SET tries = tries + 1 WHERE body = \${row}\`, run);
 `);
   f.writeRepo("packages/archive/src/idle.ts", `import { Effect } from "effect";
 import { pollTable, reply } from "../../jobs/src/jobs.js";
@@ -483,6 +484,7 @@ export const idleWorker = pollTable(ignoreJob, idleLane);
   assert.deepEqual(scopes.slice(0, 7), ["submitJob", "insertJob", "pollTable", "handleJob", "think", "reply", "drainResults"], scopes.join("\n"));
   assert.equal(JSON.parse(r.out).steps.find((s) => s.flow.scope.endsWith("#reply")).flow.when, undefined, r.out);
   assert.deepEqual(JSON.parse(r.out).steps.find((s) => s.flow.scope.endsWith("#handleJob")).branches?.map((b) => b.flow.scope.split("#")[1]), ["valid"], r.out);
+  assert.deepEqual(JSON.parse(r.out).steps.find((s) => s.flow.scope.endsWith("#pollTable")).branches?.map((b) => b.flow.scope.split("#")[1]), ["counted"], r.out);
   assert.ok(!scopes.includes("accountWorker") && !scopes.includes("idleLane"), scopes.join("\n"));
   const via = f.atlas("flow", "submitJob", "--via", "notify", "--json");
   assert.deepEqual(JSON.parse(via.out).steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 8), [...scopes.slice(0, 6), "drainResults", "notify"], via.out);
@@ -592,8 +594,11 @@ export function main() {
   const nudged = nudge.steps.flatMap((s) => [s, ...(s.branches ?? [])]).map((s) => s.flow.scope.split("#")[1]);
   assert.ok(nudged.includes("Nudge.phases.send") && !nudged.includes("Nudge.phases.wait"), nudged.join("\n"));
   assert.ok(!nudge.flow.choices.some((c) => c.startsWith("Nudge.phases.")), JSON.stringify(nudge.flow.choices));
-  const later2 = JSON.parse(f.atlas("flow", "nudgeLater", "--to", "Notes.add", "--json").out).steps.flatMap((s) => [s, ...(s.branches ?? [])]).map((s) => s.flow.scope.split("#")[1]);
+  const laterSteps = JSON.parse(f.atlas("flow", "nudgeLater", "--to", "Notes.add", "--json").out).steps.flatMap((s) => [s, ...(s.branches ?? [])]);
+  const later2 = laterSteps.map((s) => s.flow.scope.split("#")[1]);
   assert.deepEqual(later2.filter((s) => s.startsWith("Nudge.")), ["Nudge.phases.wait", "Nudge.phases.send"], later2.join("\n"));
+  const sendLater = fs.readFileSync(path.join(f.repo, "packages/chat/src/chat.ts"), "utf8").split("\n").findIndex((l) => l.startsWith("const sendLater")) + 1;
+  assert.ok(laterSteps.find((s) => s.flow.scope.endsWith("#Nudge.phases.wait")).lines.some(([a, b]) => a <= sendLater && sendLater <= b), JSON.stringify(laterSteps));
   const crossed = JSON.parse(f.atlas("flow", "nudgeLater", "--via", "remindTool.execute", "--json").out).steps.map((s) => s.flow.scope.split("#")[1]);
   assert.deepEqual(crossed.filter((s) => ["Nudge.phases.wait", "remindTool.execute", "Nudge.phases.send"].includes(s)), ["Nudge.phases.wait", "remindTool.execute", "Nudge.phases.send"], crossed.join("\n"));
   const r = f.atlas("flow", "ChatApi.send", "--to", "chat.postMessage", "--json");

@@ -542,6 +542,11 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     }
     return undefined;
   };
+  const passedTo = (n: ts.Node): number | undefined => {
+    for (let c: ts.Node = n, p: any = n.parent; p && !isFn(p); c = p, p = p.parent)
+      if ((ts.isCallExpression(p) || ts.isNewExpression(p)) && p.arguments?.includes(c as ts.Expression)) return lineOf(p.getSourceFile(), p.getStart());
+    return undefined;
+  };
   for (const [f, sf] of sources) {
     if (isTest(f)) continue;
     const topLevel = topLevelOf(f);
@@ -552,6 +557,8 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
       if (unless.length) site.unless = unless;
       const decides = exitDecidedBy(n);
       if (decides) site.decides = decides;
+      const into = passedTo(n);
+      if (into) site.passedTo = into;
       sites.push(site);
       const call = outer(n);
       if ((site.via === "call" || site.via === "service") && (ts.isCallExpression(call) || ts.isNewExpression(call)) && call.arguments?.includes(n as ts.Expression))
