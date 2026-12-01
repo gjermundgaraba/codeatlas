@@ -57,6 +57,7 @@ const size = (b: Box<unknown>) => {
 };
 
 const elk = new ELK.default();
+const SPACING = { "elk.spacing.nodeNode": "24", "elk.layered.spacing.nodeNodeBetweenLayers": "32", "elk.spacing.edgeLabel": "8" };
 
 export const layoutGraph = <R>(graph: Graph<R>) => Effect.gen(function* () {
   const first = yield* layoutPass(graph, new Map());
@@ -67,7 +68,7 @@ const layoutPass = <R>(graph: Graph<R>, widen: ReadonlyMap<string, number>) => E
   const byId = new Map<string, Box<R>>();
   const node = (b: Box<R>): ElkNode => {
     byId.set(b.id, b);
-    if (b.children?.length) return { id: b.id, layoutOptions: { "elk.padding": `[top=${GROUP_TOP},left=${PAD + (widen.get(b.id) ?? 0)},bottom=${PAD},right=${PAD}]` }, children: b.children.map(node) };
+    if (b.children?.length) return { id: b.id, layoutOptions: { ...SPACING, "elk.padding": `[top=${GROUP_TOP},left=${PAD + (widen.get(b.id) ?? 0)},bottom=${PAD},right=${PAD}]` }, children: b.children.map(node) };
     const { w, h } = size(b);
     return { id: b.id, width: w, height: h };
   };
@@ -79,10 +80,7 @@ const layoutPass = <R>(graph: Graph<R>, widen: ReadonlyMap<string, number>) => E
       "elk.direction": "DOWN",
       "elk.hierarchyHandling": "INCLUDE_CHILDREN",
       "elk.json.edgeCoords": "ROOT",
-      "elk.spacing.nodeNode": "24",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "32",
-      "elk.spacing.edgeLabel": "4",
-      "elk.layered.mergeEdges": "true",
+      ...SPACING,
     },
     children: graph.boxes.map(node),
     edges: graph.arrows.map((a, i): ElkExtendedEdge => ({
