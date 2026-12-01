@@ -35,6 +35,7 @@ test("a fresh atlas builds before any agent stage and analyze preserves hand edi
   const cli = f.atlas("query", "path", "handleRequest", "saveOrder", "--json");
   assert.equal(cli.code, 0, cli.out);
   assert.deepEqual(answer.json, JSON.parse(cli.out));
+  assert.match(f.atlas("query", "why", "handleRequest", "db").out, /no direct edge; the shortest path is 2 steps:\n\s+handleRequest .*\n\s+uses → saveOrder .*\n\s+uses → db /);
   const owners = Object.values(JSON.parse(f.read("facts/model-map.json")));
   const m = f.atlas("query", "matrix", "--level", "component", "--json");
   assert.equal(m.code, 0, m.out);
@@ -186,6 +187,7 @@ test("a relation tagged #fromParent or #toParent is declared between an element 
   for (const level of ["container", "component"]) assert.deepEqual(r.levels[level].filter((x) => x.class !== "convergence"), [], `${level}: the api's dependency on the store is allowed`);
   const allowedBy = (level) => r.levels[level].find((x) => x.from.endsWith("api") || x.from.endsWith("api.src"))?.via.map((d) => `${d.from} -> ${d.to}`).sort();
   for (const level of ["container", "component"]) assert.deepEqual(allowedBy(level), ["system -> system.store", "system.api -> system"]);
+  assert.match(f.atlas("reflexion", "--class", "convergence").out, /allowed by system\.api -> system\.store #(from|to)Parent/, "a row names the relation as intent.c4 declares it");
   fs.rmSync(path.join(f.dir, "content/model/intent.c4"));
 });
 

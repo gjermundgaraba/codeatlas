@@ -10,7 +10,7 @@ import { REFLEXION_CLASSES, REFLEXION_LEVELS, declOf, type ReflexionLevelId } fr
 import { EDGES, EDGE_RANK, declName, finestEdges, packageEdges, typeOnly, type Edge, type EdgeKind } from "./edges.ts";
 
 interface Item { kind: EdgeKind; file: string; line: number; target?: string; targetLine?: number; detail: string }
-interface Declared { id: string; from: string; to: string; title: string; evidence: string; declaredAs?: string }
+interface Declared { id: string; from: string; to: string; title: string; evidence: string; declaredAs: string }
 export interface ReflexionRow {
   level: ReflexionLevelId; from: string; to: string; declared: Declared[]; via: Declared[]; total: number; byKind: Partial<Record<EdgeKind, number>>; files: number; filePairs: number;
   typeOnly: boolean; weak: boolean; items: Item[]; class: ReflexionClass; fromTitle: string; toTitle: string;
@@ -121,8 +121,8 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     if (r.tags?.includes("generated")) continue;
     const from = r.tags?.includes("fromParent") ? parentOf(r.target.model) : r.source.model, to = r.tags?.includes("toParent") ? parentOf(r.source.model) : r.target.model;
     const asCode = (e: string) => (checkable(e) ? e : [...components].filter((k) => e.startsWith(k + ".")).sort((x, y) => y.length - x.length)[0] ?? e);
-    const d: Declared = { id, from: asCode(from), to: asCode(to), title: r.title ?? "", evidence: r.metadata?.evidence ?? "" };
-    if (d.from !== r.source.model || d.to !== r.target.model) d.declaredAs = `${r.source.model} -> ${r.target.model}`;
+    const parentTags = ["fromParent", "toParent"].filter((t) => r.tags?.includes(t)).map((t) => ` #${t}`).join("");
+    const d: Declared = { id, from: asCode(from), to: asCode(to), title: r.title ?? "", evidence: r.metadata?.evidence ?? "", declaredAs: `${r.source.model} -> ${r.target.model}${parentTags}` };
     const why: UncheckedWhy[] = d.from === d.to ? ["inside"] : [...(mapped(d.from) ? [] : ["outside" as const]), ...(checkable(d.to) ? [] : ["unbound" as const])];
     if (!why.length && r.tags?.includes("runtime") && ![...deps.values()].some((p) => covers(d.from, p.from) && covers(d.to, p.to))) why.push("runtime");
     if (why.length) unchecked.push({ ...d, from, to, why });
@@ -216,7 +216,7 @@ export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { leve
     if (rows.length) L.push(`\n${l} level:`);
     for (const row of rows) {
       const kinds = Object.entries(row.byKind).map(([k, n]) => `${EDGES[k as EdgeKind]} ×${n}`).join(", ");
-      const why = row.declared.length ? `declared '${row.declared[0].title}'` : row.via.length ? `allowed by ${row.via[0].from} -> ${row.via[0].to}` : "not declared";
+      const why = row.declared.length ? `declared '${row.declared[0].title}'` : row.via.length ? `allowed by ${row.via[0].declaredAs}` : "not declared";
       L.push(`  ${row.class.padEnd(11)} ${row.from} -> ${row.to}  [${why}]${row.total ? `  ${kinds}${row.weak ? "  WEAK" : ""}` : ""}`);
       for (const i of row.items.slice(0, evidence)) L.push(`      ${i.file}:${i.line}  ${i.detail}`);
       if (row.total > evidence && evidence) L.push(`      … ${row.total - evidence} more`);
@@ -224,7 +224,7 @@ export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { leve
   }
   if (r.unchecked.length && !cls) {
     L.push(`\nnot checkable:`);
-    for (const u of r.unchecked) L.push(`  ${u.why[0]!.padEnd(8)} ${u.from} -> ${u.to} '${u.title}': ${uncheckedReason(u)}`);
+    for (const u of r.unchecked) L.push(`  ${u.why[0]!.padEnd(8)} ${u.declaredAs} '${u.title}': ${uncheckedReason(u)}`);
   }
   return L.join("\n");
 }
