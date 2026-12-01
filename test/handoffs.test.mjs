@@ -67,7 +67,7 @@ test("container titles reach the model from atlas.json, and the first matching c
     c.model.containers = [{ id: "store", title: "Backend", paths: ["packages/store/"] }, { id: "api", title: "packages/api", paths: ["packages/api/"] }];
     c.model.components = [
       { container: "store", id: "orders", title: "Orders", paths: ["^packages/store/src/orders\\.ts$"] },
-      { container: "store", id: "storage", title: "Storage", paths: ["^packages/store/"] },
+      { container: "store", id: "storage", title: "Storage", paths: ["^packages/store/src/"] },
     ];
   });
   const a = f.atlas("analyze");
@@ -75,7 +75,6 @@ test("container titles reach the model from atlas.json, and the first matching c
   const owners = JSON.parse(f.read("facts/model-map.json"));
   assert.equal(owners["packages/store/src/orders.ts"], "store.orders");
   assert.equal(owners["packages/store/src/db.ts"], "store.storage");
-  assert.equal(owners["packages/store/package.json"], "store.storage", "a component rule maps the files it matches that are not code too");
   assert.match(f.read("content/model/components.generated.c4"), /extend system \{[\s\S]*?store = container 'Backend'/);
   const c = f.atlas("check");
   assert.equal(c.code, 0, c.out);

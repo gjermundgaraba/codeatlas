@@ -111,10 +111,14 @@ export function resolveThing(ix: Index, raw: unknown): Resolved {
   const entries = ix.entries.filter((e) => entryNamed(e, q)).map(entryId);
   if (entries.length > 1) return { ambiguous: entries };
   if (entries.length) return { ids: entries, label: ix.nodes.get(entries[0])!.label };
-  if (q.startsWith("system.")) return resolveThing(ix, `component:${q.slice("system.".length)}`);
-  const comps = [...new Set(Object.values(ix.owner))].filter((c) => c === q || c.endsWith("." + q));
-  if (comps.length > 1) return { ambiguous: comps.map((c) => `component:${c}`) };
-  if (comps.length) return resolveThing(ix, `component:${comps[0]}`);
+  const comps = [...new Set(Object.values(ix.owner))];
+  if (q.startsWith("system.")) {
+    const id = q.slice("system.".length);
+    return resolveThing(ix, `component:${comps.filter((c) => id.startsWith(c + ".")).sort((a, b) => b.length - a.length)[0] ?? id}`);
+  }
+  const named = comps.filter((c) => c === q || c.endsWith("." + q));
+  if (named.length > 1) return { ambiguous: named.map((c) => `component:${c}`) };
+  if (named.length) return resolveThing(ix, `component:${named[0]}`);
   const decls = [...new Set(findScopes(ix.names, q).map(declOf))].filter((id) => ix.nodes.has(id));
   if (decls.length > 1) return { ambiguous: decls };
   if (decls.length) return { ids: decls, label: `${ix.nodes.get(decls[0])!.label} (which holds ${q})` };
