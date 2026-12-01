@@ -534,6 +534,14 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     }
     return out.sort((a, b) => a.line - b.line);
   };
+  const exitDecidedBy = (n: ts.Node): EarlyExit | undefined => {
+    for (let c: ts.Node = n, p: any = n.parent; p && !isFn(p); c = p, p = p.parent) {
+      if (!ts.isIfStatement(p) || c !== p.expression || p.elseStatement || !exits(p.thenStatement)) continue;
+      const sf = p.getSourceFile();
+      return { test: testText(p.expression), line: lineOf(sf, p.getStart(sf)), end: lineOf(sf, p.getEnd()) };
+    }
+    return undefined;
+  };
   for (const [f, sf] of sources) {
     if (isTest(f)) continue;
     const topLevel = topLevelOf(f);
@@ -542,6 +550,8 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
       const site: Types.Mutable<Site> = { scope, file: f, line, end: lineOf(sf, n.getEnd()), text: n.getText().split("\n")[0].trim().slice(0, 80), ...s, cond: condOf(n, scopeNode) };
       const unless = exitsBefore(n);
       if (unless.length) site.unless = unless;
+      const decides = exitDecidedBy(n);
+      if (decides) site.decides = decides;
       sites.push(site);
       const call = outer(n);
       if ((site.via === "call" || site.via === "service") && (ts.isCallExpression(call) || ts.isNewExpression(call)) && call.arguments?.includes(n as ts.Expression))

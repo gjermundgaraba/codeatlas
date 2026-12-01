@@ -392,13 +392,13 @@ test("atlas flow --to tries each queue reader on its own, whichever order the re
   f.write("facts/calls.json", analyzed);
 });
 
-test("atlas flow follows the handler nearest the flow that a worker factory is given, in run order and main path first, and every queue after it but no table its reader only looks up, with tables named by schema, without steering flags", () => {
+test("atlas flow follows the handler nearest the flow that a worker factory is given, in run order and main path first, and every queue after it, even one written only on some inputs, but no table its reader only looks up, with tables named by schema and the check an early return depends on as a branch, without steering flags", () => {
   f.writeRepo("packages/jobs/src/jobs.ts", `import { Effect, Layer } from "effect";
 import { sql } from "some-db";
 import { createWorker } from "some-queue";
 
 export function submitJob(body: string) {
-  return sql\`INSERT INTO app.jobs (body) VALUES (\${body})\`;
+  return body === "" ? Effect.void : insertJob(body);
 }
 
 export const pollTable = (handle: (row: string) => Effect.Effect<void>, laneOf: (row: string) => string) =>
@@ -421,7 +421,7 @@ export function reply(body: string) {
 
 function handleJob(row: string) {
   return Effect.gen(function* () {
-    if (row === "") return yield* reply("empty");
+    if (!valid(row)) return yield* reply("empty");
     yield* reply(yield* think(row));
   });
 }
@@ -454,6 +454,9 @@ export const accountWorker = Layer.effectDiscard(Effect.gen(function* () {
   const account = yield* sql\`SELECT last_job FROM app.accounts WHERE id = 1 ORDER BY id\`;
   yield* notify(String(account));
 }));
+
+const valid = (row: string) => row !== "";
+const insertJob = (body: string) => sql\`INSERT INTO app.jobs (body) VALUES (\${body})\`;
 `);
   f.writeRepo("packages/archive/src/idle.ts", `import { Effect } from "effect";
 import { pollTable, reply } from "../../jobs/src/jobs.js";
@@ -475,11 +478,12 @@ export const idleWorker = pollTable(ignoreJob, idleLane);
   const r = f.atlas("flow", "submitJob", "--json");
   assert.equal(r.code, 0, r.out);
   const scopes = JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]);
-  assert.deepEqual(scopes.slice(0, 6), ["submitJob", "pollTable", "handleJob", "think", "reply", "drainResults"], scopes.join("\n"));
+  assert.deepEqual(scopes.slice(0, 7), ["submitJob", "insertJob", "pollTable", "handleJob", "think", "reply", "drainResults"], scopes.join("\n"));
   assert.equal(JSON.parse(r.out).steps.find((s) => s.flow.scope.endsWith("#reply")).flow.when, undefined, r.out);
+  assert.deepEqual(JSON.parse(r.out).steps.find((s) => s.flow.scope.endsWith("#handleJob")).branches?.map((b) => b.flow.scope.split("#")[1]), ["valid"], r.out);
   assert.ok(!scopes.includes("accountWorker") && !scopes.includes("idleLane"), scopes.join("\n"));
   const via = f.atlas("flow", "submitJob", "--via", "notify", "--json");
-  assert.deepEqual(JSON.parse(via.out).steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 7), [...scopes.slice(0, 5), "drainResults", "notify"], via.out);
+  assert.deepEqual(JSON.parse(via.out).steps.map((s) => s.flow.scope.split("#")[1]).slice(0, 8), [...scopes.slice(0, 6), "drainResults", "notify"], via.out);
   const shared = f.atlas("flow", "submitJob", "--via", "reply", "--json");
   const sharedScopes = JSON.parse(shared.out).steps.map((s) => s.flow.scope.split("#")[1]);
   assert.deepEqual(sharedScopes.slice(0, 3), scopes.slice(0, 3), shared.out);
@@ -491,7 +495,7 @@ export const idleWorker = pollTable(ignoreJob, idleLane);
   assert.deepEqual(JSON.parse(callback.out).steps.map((s) => s.flow.scope.split("#")[1]), ["startWorker", "notify"]);
 });
 
-test("handlers a library serves for a contract are entries, functions a kept library definition holds are callbacks the library runs later, and atlas flow --to reaches a library call made in a callback or through an inline yield*, and analyze survives an object literal passed to an in-repo value", () => {
+test("handlers a library serves for a contract are entries, functions a kept library definition holds are callbacks the library runs later, a definition the flow crosses to runs before the phases the library runs after it, and atlas flow --to reaches a library call made in a callback or through an inline yield*, and analyze survives an object literal passed to an in-repo value", () => {
   f.writeRepo("packages/chat/src/chat.ts", `import { Context, Data, Effect, Layer } from "effect";
 import * as Action from "some-actions";
 import { WebClient } from "some-chat";
@@ -588,6 +592,8 @@ export function main() {
   assert.ok(!nudge.flow.choices.some((c) => c.startsWith("Nudge.phases.")), JSON.stringify(nudge.flow.choices));
   const later2 = JSON.parse(f.atlas("flow", "nudgeLater", "--to", "Notes.add", "--json").out).steps.flatMap((s) => [s, ...(s.branches ?? [])]).map((s) => s.flow.scope.split("#")[1]);
   assert.deepEqual(later2.filter((s) => s.startsWith("Nudge.")), ["Nudge.phases.wait", "Nudge.phases.send"], later2.join("\n"));
+  const crossed = JSON.parse(f.atlas("flow", "nudgeLater", "--via", "remindTool.execute", "--json").out).steps.map((s) => s.flow.scope.split("#")[1]);
+  assert.deepEqual(crossed.filter((s) => ["Nudge.phases.wait", "remindTool.execute", "Nudge.phases.send"].includes(s)), ["Nudge.phases.wait", "remindTool.execute", "Nudge.phases.send"], crossed.join("\n"));
   const r = f.atlas("flow", "ChatApi.send", "--to", "chat.postMessage", "--json");
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.flow.scope.split("#")[1]), ["chatActions.send"]);
