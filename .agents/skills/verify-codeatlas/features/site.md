@@ -11,7 +11,7 @@
 - `site-popover` opens the cited lines in a popover from a citation chip or a diagram's box or edge label.
 - `site-model` shows the Architecture model page with inline LikeC4 views and the viewer under `model/`.
 - `site-facts` shows Structure and history: the charts and `facts/SUMMARY.md`.
-- `site-claims` lists All claims and verdicts, filterable.
+- `site-claims` lists All claims and verdicts, filterable, counting a claim with evidence as grounded and one without, such as a walkthrough title or `omits`, as uncited.
 - `site-chrome` keeps the side navigation, the theme switch and the narrow-screen menu on every page.
 
 ## How to get to it (user POV)
@@ -33,7 +33,7 @@ Preconditions:
 - **Popover.** Click `server.ts:3-6`. A dialog named `Cited lines` shows `packages/api/src/server.ts:3-6` with `return saveOrder(order);`. Press Escape; it closes. Click the diagram's `calls` button; the dialog shows `packages/api/src/server.ts:5`.
 - **Architecture model.** Open `architecture.html`. It has an `h2` per model view, here `containers`, and `Open in the viewer` links `model/index.html#/view/containers/`, which loads the LikeC4 viewer titled `containers`. At a 900 px viewport the viewer opens a view too wide for the window at the embeds' readable scale, its `.react-flow__viewport` transform ending `scale(0.785714)`, framed below the toolbar where the window shows the most elements whole with the arrows between them and, among those, cuts the fewest boxes and edge labels, also after navigating to it from another view; a view that fits opens fitted.
 - **Structure and history.** Open `facts.html`. Its first headings are `Change hotspots`, `Files that change together`, `Import clusters vs modules`, `Module sizes`, `Ask the graph` and `Summary`, followed by the sections of `facts/SUMMARY.md`.
-- **All claims.** Open `claims.html`. The table lists `orders#1`, `view/order#node api`, `view/order#edge 1 api -> store` and `model/element/system`. Fill the `Filter claims` searchbox with `saveOrder`; only `view/order#edge 1 api -> store` stays visible.
+- **All claims.** Open `claims.html`. The table lists `orders#1`, `view/order#node api`, `view/order#edge 1 api -> store` and `model/element/system`, under `4 grounded claims` and `0 uncited claims`. Fill the `Filter claims` searchbox with `saveOrder`; only `view/order#edge 1 api -> store` stays visible.
 - **Theme and menu.** Click the theme button `dark`; it gets `aria-pressed="true"` and `<html>` gets class `dark`. At `agent-browser set viewport 390 844 2`, the `Menu` button (`.menu-toggle`) opens the navigation (`aria-expanded="true"`).
 
 ## Gotchas

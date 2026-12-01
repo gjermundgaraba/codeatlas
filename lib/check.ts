@@ -112,6 +112,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       for (const x of node.expect) if (evs.every((e) => e.ok) && !text.includes(x)) problem(slug, `${slug}/${node.id}: expected ${JSON.stringify(x)} not in ${node.path} ${JSON.stringify(node.lines)}`);
       claims.push({ id: `${slug}#${node.id}`, key: hash16(slug + "\n" + node.id + "\n" + node.text), kind: "walkthrough", page: slug, line: i + 1, claim: node.text, evidence: evs });
     }
+    if (spec.title) claims.push({ id: `${slug}#title`, key: hash16(`${slug}\ntitle\n${spec.title}`), kind: "walkthrough", page: slug, claim: spec.title, evidence: [] });
     if (spec.omits) claims.push({ id: `${slug}#omits`, key: hash16(`${slug}\nomits\n${spec.omits}`), kind: "walkthrough", page: slug, claim: spec.omits, evidence: [] });
     files.push({ at: slug, claims: claims.length - before });
   }
