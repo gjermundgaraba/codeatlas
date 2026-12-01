@@ -1,6 +1,7 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { exists, listFiles, readEntries, readJSON, readText, writeJSON, writeText, type Atlas } from "../io.ts";
+import { exists, listFiles, readText, writeJSON, writeText, type Atlas } from "../io.ts";
+import { readFact, readOptionalFact } from "../load-facts.ts";
 import { citation, q, type ComponentRule, type Container } from "../util.ts";
 import type { FileEdge, Files } from "../facts.ts";
 import { generatedSpec, ident, unitsModel } from "./units-model.ts";
@@ -9,8 +10,8 @@ interface Comp { id: string; container: string; members: string[]; loc: number; 
 const PAGE_WIDTH_VIEW = { nodes: 5, edgesPerNode: 1.5 };
 
 export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
-  const files: Files = yield* readJSON(atlas.facts("files.json"));
-  const edges: FileEdge[] = yield* readJSON(atlas.facts("edges.json"));
+  const files = yield* readFact(atlas, "files");
+  const edges = yield* readFact(atlas, "edges");
   const { containers, owner, unmatched, ruleOf } = yield* writeOwners(atlas, files);
   const cfg = { ...atlas.config.model, containers };
 
@@ -45,7 +46,7 @@ export const generateModel = (atlas: Atlas) => Effect.gen(function* () {
     for (const n of e.names) if (n !== "*" && n !== "default") p.names[n] = (p.names[n] ?? 0) + 1;
   }
   const units = cfg.componentsFrom === "units"
-    ? unitsModel(atlas.config, { units: yield* readJSON(atlas.facts("units.json"), null), entries: yield* readEntries(atlas), graph: yield* readJSON(atlas.facts("graph.json")), owner, files })
+    ? unitsModel(atlas.config, { units: yield* readOptionalFact(atlas, "units"), entries: (yield* readOptionalFact(atlas, "calls"))?.entries ?? [], graph: yield* readFact(atlas, "graph"), owner, files })
     : null;
   const unitsOn = units?.children ? units : null;
   const L = [

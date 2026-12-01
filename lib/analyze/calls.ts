@@ -1,5 +1,6 @@
 import type ts from "typescript";
-import { FUNCTION_PARAMETER_MEMBER, callTargets, paramTargets, type Bind, type CallEntry, type Calls, type Cond, type EarlyExit, type Guard, type Param, type Scope, type At, type Site, type SiteBody } from "../facts.ts";
+import type * as Types from "effect/Types";
+import { FUNCTION_PARAMETER_MEMBER, callTargets, paramTargets, type Bind, type CallEntry, type Calls, type Cond, type EarlyExit, type Guard, type Param, type Scope, type At, type PythonCalls, type Site, type SiteBody } from "../facts.ts";
 import type { TsContext } from "./ts.ts";
 
 export type ServiceRef = { kind: "service"; id: string } | { kind: "external"; name: string; module: string };
@@ -497,7 +498,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     return verb ? routeOf(verb, call.arguments?.[0]) : undefined;
   };
 
-  const sites: Site[] = [], requests = new Map<Site, { call: ts.CallExpression | ts.NewExpression; callable: boolean }>(), called: CallEntry[] = [], binds: Calls["binds"] = {}, inputs = new Map<Site & { via: "call" | "service" }, Record<string, string>>(), definitions = new Set<string>();
+  const sites: Types.Mutable<Site>[] = [], requests = new Map<Types.Mutable<Site>, { call: ts.CallExpression | ts.NewExpression; callable: boolean }>(), called: CallEntry[] = [], binds: Record<string, Bind[]> = {}, inputs = new Map<Types.Mutable<Site> & { via: "call" | "service" }, Record<string, string>>(), definitions = new Set<string>();
   const exits = (st: ts.Statement): boolean => ts.isReturnStatement(st) || ts.isThrowStatement(st) || (ts.isBlock(st) && !!st.statements.length && exits(st.statements.at(-1)!));
   const testText = (e: ts.Node) => e.getText().replace(/\s+/g, " ").slice(0, 80);
   const condOf = (n: ts.Node, scopeNode: ts.Node): Cond | undefined => {
@@ -532,7 +533,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     const topLevel = topLevelOf(f);
     const add = (n: ts.Node, scope: string, scopeNode: ts.Node, s: SiteBody & Partial<Pick<At, "text">>) => {
       const line = lineOf(sf, n.getStart(sf));
-      const site: Site = { scope, file: f, line, end: lineOf(sf, n.getEnd()), text: n.getText().split("\n")[0].trim().slice(0, 80), ...s, cond: condOf(n, scopeNode) };
+      const site: Types.Mutable<Site> = { scope, file: f, line, end: lineOf(sf, n.getEnd()), text: n.getText().split("\n")[0].trim().slice(0, 80), ...s, cond: condOf(n, scopeNode) };
       const unless = exitsBefore(n);
       if (unless.length) site.unless = unless;
       sites.push(site);
@@ -566,7 +567,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
         const definition = defined.get(n);
         if (definition) define(callee, n, owner, scopeNode);
         const tcall = ts.isIdentifier(callee) ? declTarget(callee) : ts.isPropertyAccessExpression(callee) ? declTarget(callee.name) : null;
-        const args: Bind["args"] = [];
+        const args: Types.DeepMutable<Bind["args"]> = [];
         if (tcall) (n.arguments ?? []).forEach((a: ts.Expression, i: number) => {
           const value = boundValue(a), obj = unwrap(a);
           const members = ts.isObjectLiteralExpression(obj) ? Object.fromEntries(obj.properties.flatMap((p) => { const v = nameOf(p.name) && memberValue(p); return v ? [[nameOf(p.name)!, v]] : []; })) : {};
@@ -634,7 +635,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     return f && sf ? [{ kind: "main", label: `${name} (bin)`, file: f, line: 1, end: lineOf(sf, sf.getEnd()), unit: topLevelOf(f) }] : [];
   }));
   const entries = [...given, ...bins, ...called].filter((e, i, all) => all.findIndex((x) => x.file === e.file && x.line === e.line) === i);
-  const impls: Calls["impls"] = {};
+  const impls: Record<string, Record<string, string[]>> = {};
   for (const [svc, m] of Object.entries(memberImpls)) for (const [k, v] of Object.entries(m))
     byMember(impls, svc, k).push(...new Set(v.map((x) => (typeof x === "string" ? x : "node" in x ? scopeOfNode.get(x.node) : scopeTarget(x.callee))).filter((x): x is string => !!x)));
   for (const m of Object.values(ifaceImpls)) for (const k of Object.keys(m)) m[k] = [...new Set(m[k])];
@@ -654,11 +655,9 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
   return { scopes, sites, impls, ifaceImpls, entries, binds };
 }
 
-export type PythonCalls = Omit<Calls, "sites" | "impls" | "binds"> & { sites: (Exclude<Site, { via: "sql" }> | (At & { via: "sql"; system: string; sql: string }))[] };
-
 export const withPythonCalls = (calls: Calls | null, py: PythonCalls): Calls => {
   const sites = py.sites.flatMap((s): Site[] => {
-    if (!("sql" in s)) return [s];
+    if (s.via !== "sql") return [s];
     const { sql, ...at } = s, q = sqlOf(sql);
     return q ? [{ ...at, ...q, text: q.keyword }] : [];
   });

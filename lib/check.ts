@@ -1,6 +1,8 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { loadFacts, exists, listFiles, readJSON, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Facts, type Io, type Lines } from "./io.ts";
+import { exists, listFiles, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
+import { loadFacts, type Facts } from "./load-facts.ts";
+import { readChange } from "./diff.ts";
 import { CITE_RE, citedRange, describeSize, hash16, overBudget } from "./util.ts";
 import { CHARTS, EMBED_RE, citationGroups, uncitedEndings, loadAudits, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type Problem, type Evidence, type EvidenceRange, type LineEvidence, type ParsedDiagram } from "./content.ts";
 import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
@@ -115,7 +117,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   }
 
   const diagrams = yield* loadDiagrams(atlas);
-  const calls: Calls | null = yield* readJSON(atlas.facts("calls.json"), null);
+  const { calls } = yield* facts;
   const uses = calls ? usesOf(calls, yield* facts) : [];
   for (const dg of diagrams) {
     const slug = `view/${dg.id}`, before = claims.length;
@@ -130,13 +132,13 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
 
   for (const f of yield* listFiles(atlas.content("changes"), ".json")) {
     const id = path.basename(f, ".json"), slug = `change/${id}`;
-    const facts = yield* readJSON(atlas.facts("changes", `${id}.json`), null);
+    const facts = yield* readChange(atlas, id);
     if (!facts) { problem(slug, `${slug}: no facts/changes/${id}.json; run \`atlas diff <base>..<head> --id ${id}\` first`); continue; }
     const { value: n, problems: shape } = yield* loadChangeNarration(atlas, id);
     for (const p of shape) problem(slug, `${slug}: ${p}`);
     if (!n) continue;
     const atHead = atlas.at(facts.head);
-    for (const x of n.chapters.flatMap((c) => c.files)) if (!facts.files.some((y: { path: string }) => y.path === x)) problem(slug, `${slug}: chapter file ${x} is not in the change`);
+    for (const x of n.chapters.flatMap((c) => c.files)) if (!facts.files.some((y) => y.path === x)) problem(slug, `${slug}: chapter file ${x} is not in the change`);
     const texts = [{ where: "intent", text: n.intent }, ...n.chapters.map((c, i) => ({ where: `chapter ${i + 1}`, text: c.text })), ...n.callouts.map((c, i) => ({ where: `callout ${i + 1}`, text: c.text }))];
     for (const { where, text } of texts) for (const g of citationGroups(text)) yield* citations(slug, g.items, `${slug} ${where} at ${facts.head.slice(0, 8)}`, atHead);
   }

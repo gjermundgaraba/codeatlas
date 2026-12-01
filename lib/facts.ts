@@ -1,70 +1,86 @@
 import * as Schema from "effect/Schema";
 
-export interface Def { name: string; kind: string; start: number; end: number; exported: boolean }
-export interface Import {
-  spec: string;
-  file?: string;
-  external?: boolean;
-  unresolved?: boolean;
-  names?: string[];
-  typeOnly?: boolean;
-  weight?: number;
-  line: number;
-}
-export interface FileRecord {
-  lang: string;
-  loc: number;
-  test: boolean;
-  package: string;
-  module: string;
-  defs: Def[];
-  imports: Import[];
-  parseError?: string;
-  inbound?: number;
-  rank?: number;
-}
-export type Files = Record<string, FileRecord>;
-export interface FileEdge { from: string; to: string; weight: number; names: string[]; typeOnly?: true | undefined; line: number }
+const opt = Schema.optionalKey;
+const Strings = Schema.Array(Schema.String);
+const Num = Schema.Number;
+const Str = Schema.String;
+const Lookup = Schema.Record(Str, Str);
 
-export interface Decl extends Def { file: string }
-export interface Ref { from: string; to: string; kind: "type" | "value"; count: number; lines: number[] }
-export interface PackageRef extends Omit<Ref, "to"> { package: string; name: string }
-export interface Graph { head?: string; decls: Record<string, Decl>; refs: Ref[]; packageRefs: PackageRef[] }
+const Def = Schema.Struct({ name: Str, kind: Str, start: Num, end: Num, exported: Schema.Boolean });
+export type Def = typeof Def.Type;
+const Import = Schema.Struct({ spec: Str, file: opt(Str), external: opt(Schema.Boolean), unresolved: opt(Schema.Boolean), names: opt(Strings), typeOnly: opt(Schema.Boolean), weight: opt(Num), line: Num });
+export type Import = typeof Import.Type;
+const FileRecord = Schema.Struct({
+  lang: Str, loc: Num, test: Schema.Boolean, package: Str, module: Str, defs: Schema.Array(Def), imports: Schema.Array(Import),
+  parseError: opt(Str), inbound: opt(Num), rank: opt(Num),
+});
+export type FileRecord = typeof FileRecord.Type;
+export const Files = Schema.Record(Str, FileRecord);
+export type Files = typeof Files.Type;
+const FileEdge = Schema.Struct({ from: Str, to: Str, weight: Num, names: Strings, typeOnly: opt(Schema.Literal(true)), line: Num });
+export type FileEdge = typeof FileEdge.Type;
+export const FileEdges = Schema.Array(FileEdge);
 
-export interface Service { id: string; name: string; key?: string; file: string; start: number; end: number; style: string; providedBy: string[]; usedBy: string[] }
-export interface Layer { id: string; name: string; file: string; start: number; end: number; provides: string[]; requires: string[]; composes: string[]; kinds: string[] }
-export interface External { name: string; module: string; requiredBy: string[] }
-export interface Entry { kind: string; label: string; file: string; line: number; unit: string; method?: string; path?: string }
-export interface CallEntry extends Entry { end: number }
+const Decl = Schema.Struct({ ...Def.fields, file: Str });
+export type Decl = typeof Decl.Type;
+const RefFields = { from: Str, kind: Schema.Literals(["type", "value"]), count: Num, lines: Schema.Array(Num) };
+const Ref = Schema.Struct({ ...RefFields, to: Str });
+export type Ref = typeof Ref.Type;
+const PackageRef = Schema.Struct({ ...RefFields, package: Str, name: Str });
+export type PackageRef = typeof PackageRef.Type;
+export const Graph = Schema.Struct({ head: Str, decls: Schema.Record(Str, Decl), refs: Schema.Array(Ref), packageRefs: Schema.Array(PackageRef) });
+export type Graph = typeof Graph.Type;
+
+const Service = Schema.Struct({ id: Str, name: Str, key: opt(Str), file: Str, start: Num, end: Num, style: Str, providedBy: Strings, usedBy: Strings });
+export type Service = typeof Service.Type;
+const Layer = Schema.Struct({ id: Str, name: Str, file: Str, start: Num, end: Num, provides: Strings, requires: Strings, composes: Strings, kinds: Strings });
+export type Layer = typeof Layer.Type;
+const External = Schema.Struct({ name: Str, module: Str, requiredBy: Strings });
+export type External = typeof External.Type;
+const Entry = Schema.Struct({ kind: Str, label: Str, file: Str, line: Num, unit: Str, method: opt(Str), path: opt(Str) });
+export type Entry = typeof Entry.Type;
+const CallEntry = Schema.Struct({ ...Entry.fields, end: Num });
+export type CallEntry = typeof CallEntry.Type;
 export const declOf = (id: string) => id.replace(/(#[^.#]+)\..*$/, "$1");
 export const entryId = (e: Pick<Entry, "kind" | "file" | "line">) => `entry:${e.kind}:${e.file}:${e.line}`;
 export const entryNamed = (e: Pick<Entry, "kind" | "label">, q: string) => [e.label, `${e.kind} ${e.label}`].some((x) => x.toLowerCase() === q.toLowerCase());
-export interface Use { from: string; to: string; count: number; file: string; line: number }
-export interface Units { framework: string; services: Service[]; layers: Layer[]; externals: External[]; uses: Use[] }
+const Use = Schema.Struct({ from: Str, to: Str, count: Num, file: Str, line: Num });
+export type Use = typeof Use.Type;
+export const Units = Schema.Struct({ framework: Str, services: Schema.Array(Service), layers: Schema.Array(Layer), externals: Schema.Array(External), uses: Schema.Array(Use) });
+export type Units = typeof Units.Type;
 
-export interface Cond { kind: "if" | "else" | "guard" | "case" | "catch" | "handler" | "dynamic" | "callback" | "&&" | "||" | "??"; test?: string; line: number }
-export interface Scope { id: string; file: string; name: string; start: number; end: number; parent?: string; fn?: true; inline?: boolean }
+const Cond = Schema.Struct({ kind: Schema.Literals(["if", "else", "guard", "case", "catch", "handler", "dynamic", "callback", "&&", "||", "??"]), test: opt(Str), line: Num });
+export type Cond = typeof Cond.Type;
+const Scope = Schema.Struct({ id: Str, file: Str, name: Str, start: Num, end: Num, parent: opt(Str), fn: opt(Schema.Literal(true)), inline: opt(Schema.Boolean) });
+export type Scope = typeof Scope.Type;
 export const FUNCTION_PARAMETER_MEMBER = "()";
-export interface EarlyExit { test: string; line: number; end: number }
-export interface At { scope: string; file: string; line: number; end: number; text: string; cond?: Cond; unless?: EarlyExit[] }
-export type Dispatch = { kind: "param"; param: Param } | { kind: "iface"; key: string };
-type SiteOf = {
-  call: { to: string; ref?: true; input?: Record<string, string> };
-  service: { service: string; member: string; input?: Record<string, string> };
-  dynamic: { iface: string; member: string; decl: string; dispatch: Dispatch };
-  external: { system: string; bind?: string; store?: true; routes?: string[]; lookup?: true };
-  register: { system: string; bind: string; member: string; handlers: string[] };
-  define: { system: string; handlers: string[]; name?: string };
-  next: { to: string; system: string; when?: Guard[] };
-  sql: { system: string; writes: string[]; reads: string[]; from?: string; keyword: string; ordered: boolean };
-};
-export type SiteBody = { [V in keyof SiteOf]: { via: V } & SiteOf[V] }[keyof SiteOf];
-export type Site = At & SiteBody;
+const EarlyExit = Schema.Struct({ test: Str, line: Num, end: Num });
+export type EarlyExit = typeof EarlyExit.Type;
+const At = Schema.Struct({ scope: Str, file: Str, line: Num, end: Num, text: Str, cond: opt(Cond), unless: opt(Schema.Array(EarlyExit)) });
+export type At = typeof At.Type;
+const Param = Schema.Struct({ fn: Str, i: Num });
+export type Param = typeof Param.Type;
+const Dispatch = Schema.Union([Schema.Struct({ kind: Schema.Literal("param"), param: Param }), Schema.Struct({ kind: Schema.Literal("iface"), key: Str })]);
+export type Dispatch = typeof Dispatch.Type;
+const Guard = Schema.Struct({ field: Str, values: Strings, is: Schema.Boolean });
+export type Guard = typeof Guard.Type;
+const AtFields = At.fields;
+const SITES_BUT_SQL = [
+  Schema.Struct({ ...AtFields, via: Schema.Literal("call"), to: Str, ref: opt(Schema.Literal(true)), input: opt(Lookup) }),
+  Schema.Struct({ ...AtFields, via: Schema.Literal("service"), service: Str, member: Str, input: opt(Lookup) }),
+  Schema.Struct({ ...AtFields, via: Schema.Literal("dynamic"), iface: Str, member: Str, decl: Str, dispatch: Dispatch }),
+  Schema.Struct({ ...AtFields, via: Schema.Literal("external"), system: Str, bind: opt(Str), store: opt(Schema.Literal(true)), routes: opt(Strings), lookup: opt(Schema.Literal(true)) }),
+  Schema.Struct({ ...AtFields, via: Schema.Literal("register"), system: Str, bind: Str, member: Str, handlers: Strings }),
+  Schema.Struct({ ...AtFields, via: Schema.Literal("define"), system: Str, handlers: Strings, name: opt(Str) }),
+  Schema.Struct({ ...AtFields, via: Schema.Literal("next"), to: Str, system: Str, when: opt(Schema.Array(Guard)) }),
+] as const;
+const Site = Schema.Union([...SITES_BUT_SQL, Schema.Struct({ ...AtFields, via: Schema.Literal("sql"), system: Str, writes: Strings, reads: Strings, from: opt(Str), keyword: Str, ordered: Schema.Boolean })]);
+export type Site = typeof Site.Type;
+export type SiteBody = Site extends infer S ? (S extends Site ? Omit<S, keyof At> : never) : never;
 export type SiteVia<V extends Site["via"]> = Extract<Site, { via: V }>;
-export interface Guard { field: string; values: string[]; is: boolean }
-export const contradicts = (when: Guard[], input: Record<string, string>) => when.some((g) => g.field in input && g.values.includes(input[g.field]) !== g.is);
-export interface Param { fn: string; i: number }
-export interface Bind { scope: string; file: string; line: number; args: (Record<string, string | Param> | null)[] }
+export const contradicts = (when: readonly Guard[], input: Readonly<Record<string, string>>) => when.some((g) => g.field in input && g.values.includes(input[g.field]) !== g.is);
+const Bind = Schema.Struct({ scope: Str, file: Str, line: Num, args: Schema.Array(Schema.NullOr(Schema.Record(Str, Schema.Union([Str, Param])))) });
+export type Bind = typeof Bind.Type;
 const bound = (binds: Calls["binds"], p: Param, member: string, seen: Set<string>): string[] =>
   (binds[p.fn] ?? []).flatMap((b) => {
     const v = b.args[p.i]?.[member];
@@ -74,7 +90,7 @@ const bound = (binds: Calls["binds"], p: Param, member: string, seen: Set<string
   });
 export const paramTargets = (binds: Calls["binds"], p: Param, member: string) => bound(binds, p, member, new Set());
 export const boundTargets = (binds: Calls["binds"], v: string | Param) => typeof v === "string" ? [v] : paramTargets(binds, v, FUNCTION_PARAMETER_MEMBER);
-export const callTargets = (impls: Calls["impls"], s: Site): string[] => (s.via === "call" ? [s.to] : s.via === "service" ? impls[s.service]?.[s.member] ?? [] : []);
+export const callTargets = (impls: Calls["impls"], s: Site): readonly string[] => (s.via === "call" ? [s.to] : s.via === "service" ? impls[s.service]?.[s.member] ?? [] : []);
 export const scopeChain = (scopes: Calls["scopes"], id: string) => { const out: string[] = []; for (let p = scopes[id]; p; p = scopes[p.parent!]) out.push(p.id); return out; };
 export type Names = { scopes: Record<string, Pick<Scope, "id" | "file" | "name" | "parent">> } & Pick<Calls, "impls" | "ifaceImpls" | "sites">;
 export function findScopes(calls: Names, q: string) {
@@ -104,11 +120,57 @@ const nearNames = (q: string, names: Iterable<string>) => {
     .sort((a, b) => Math.abs(a.length - q.length) - Math.abs(b.length - q.length) || a.localeCompare(b)).slice(0, 5);
 };
 export const nearNameHint = (q: string, names: Iterable<string>) => { const xs = nearNames(q, names); return xs.length ? `; close names: ${xs.join(", ")}` : ""; };
-export interface Calls { scopes: Record<string, Scope>; sites: Site[]; impls: Record<string, Record<string, string[]>>; ifaceImpls: Record<string, Record<string, string[]>>; entries: CallEntry[]; binds: Record<string, Bind[]> }
+const Members = Schema.Record(Str, Schema.Record(Str, Strings));
+const CallFields = { scopes: Schema.Record(Str, Scope), ifaceImpls: Members, entries: Schema.Array(CallEntry) };
+export const Calls = Schema.Struct({ ...CallFields, sites: Schema.Array(Site), impls: Members, binds: Schema.Record(Str, Schema.Array(Bind)) });
+export type Calls = typeof Calls.Type;
+export const PythonOutput = Schema.Struct({
+  files: Schema.Record(Str, Schema.Struct({ defs: Schema.Array(Def), imports: Schema.Array(Import), parseError: opt(Str) })),
+  tests: Strings,
+  calls: Schema.Struct({ ...CallFields, sites: Schema.Array(Schema.Union([...SITES_BUT_SQL, Schema.Struct({ ...At.fields, via: Schema.Literal("sql"), system: Str, sql: Str })])) }),
+});
+export type PythonCalls = typeof PythonOutput.Type["calls"];
 
-interface ModuleRecord { package: string; files: number; testFiles: number; loc: number; langs: Record<string, number>; inbound: number; outbound: number }
-export type Modules = Record<string, ModuleRecord>;
-export interface ModuleEdge { from: string; to: string; imports: number; example: string }
+const ModuleRecord = Schema.Struct({ package: Str, files: Num, testFiles: Num, loc: Num, langs: Schema.Record(Str, Num), inbound: Num, outbound: Num });
+export const Modules = Schema.Record(Str, ModuleRecord);
+export type Modules = typeof Modules.Type;
+const ModuleEdge = Schema.Struct({ from: Str, to: Str, imports: Num, example: Str });
+export type ModuleEdge = typeof ModuleEdge.Type;
+export const ModuleEdges = Schema.Array(ModuleEdge);
+export const Inventory = Schema.Struct({
+  head: Str, files: Num, inScope: Num, analysedFiles: Num,
+  langs: Schema.Record(Str, Schema.Struct({ files: Num, testFiles: Num, loc: Num })),
+  adapters: Schema.Struct({
+    typescript: opt(Schema.Struct({ files: Num, parseErrors: Num, tsconfigs: Num, declarations: Num, references: Num })),
+    effect: opt(Schema.Struct({ services: Num, layers: Num, externals: Num, entries: Num })),
+    python: opt(Schema.Struct({ files: Num, parseErrors: opt(Num), error: opt(Str) })),
+    go: opt(Schema.Struct({ files: Num, modules: Strings })),
+  }),
+  manifests: Strings, packageScripts: Schema.Record(Str, Schema.Record(Str, Schema.Unknown)),
+  ruleFiles: Strings, ci: Strings, deploy: Strings, docs: Strings, entryCandidates: Strings, unimported: Strings,
+  moduleCycles: Schema.Array(Strings), fileCycles: Num,
+});
+export type Inventory = typeof Inventory.Type;
+
+export const Hotspots = Schema.Array(Schema.Struct({ entity: Str, revisions: Num, with_test: Num, churn: Num, loc: Num, module: Str }));
+export type Hotspots = typeof Hotspots.Type;
+export const Coupling = Schema.Array(Schema.Struct({ entity: Str, coupled: Str, degree: Num, shared: Num, cross_module: Schema.Boolean, imports: Schema.Boolean }));
+export type Coupling = typeof Coupling.Type;
+export const GitSummary = Schema.Struct({ months: Num, commits: Num, from: Schema.NullOr(Str), to: Schema.NullOr(Str), entities: Num, coupled_pairs: Num, hidden_coupled_pairs: Num });
+export type GitSummary = typeof GitSummary.Type;
+const Clustering = Schema.Union([
+  Schema.Struct({ skipped: Str }),
+  Schema.Struct({
+    clusters: Num, modularity: Num, ari_vs_modules: Num, nmi_vs_modules: Num,
+    split_modules: Schema.Array(Schema.Struct({ module: Str, clusters: Num, sizes: Schema.Array(Num) })),
+    detail: Schema.Array(Schema.Struct({ cluster: Num, size: Num, main_module: Str, purity: Num, modules: Schema.Record(Str, Num), outsiders: Strings, members: Strings })),
+  }),
+]);
+export const Clusters = Schema.Struct({ nodes: Num, imports: Clustering, cochange: Clustering, combined: Clustering });
+export type Clusters = typeof Clusters.Type;
+export const clustered = (c: typeof Clustering.Type) => ("skipped" in c ? null : c);
+export const Owners = Lookup;
+
 
 export interface Cited { path: string; start: number; end: number; lines: string[]; cut: number; gh: string; claims: string[]; sha: string; hl?: number }
 

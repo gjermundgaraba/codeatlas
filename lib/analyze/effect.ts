@@ -135,9 +135,8 @@ export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) =>
         if (s) {
           const from = ownerOf(n);
           const k = `${from}\t${s}`;
-          const u = uses.get(k) ?? { from, to: s, count: 0, file: f, line: lineOf(sf, n.getStart(sf)) };
-          u.count++;
-          uses.set(k, u);
+          const u = uses.get(k);
+          uses.set(k, { from, to: s, file: f, line: lineOf(sf, n.getStart(sf)), ...u, count: (u?.count ?? 0) + 1 });
         }
       }
       if (ts.isCallExpression(n)) {

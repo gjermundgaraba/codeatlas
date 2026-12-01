@@ -90,6 +90,18 @@ test("a misplaced key in atlas.json fails with its path", () => {
   f.write("atlas.json", original);
 });
 
+test("a fact file of the wrong shape fails with its path, its field and the rerun", () => {
+  const original = f.read("facts/files.json");
+  const files = JSON.parse(original);
+  const [first] = Object.keys(files);
+  files[first].loc = "many";
+  f.write("facts/files.json", JSON.stringify(files));
+  const q = f.atlas("query", "entries");
+  f.write("facts/files.json", original);
+  assert.notEqual(q.code, 0);
+  assert.ok(q.out.includes(`facts/files.json: `) && q.out.includes(`(${first}.loc)`) && q.out.includes("rerun `atlas analyze`"), q.out);
+});
+
 test("a declared relation from an element nested in a component is checked as that component, and one from a bound external is not checkable", () => {
   const original = f.read("atlas.json");
   setConfig((c) => { c.reflexion = { bind: [{ element: "payments", imports: ["^stripe$"] }] }; });
@@ -351,13 +363,13 @@ test("atlas flow --to tries each queue reader on its own, whichever order the re
   const file = "packages/api/src/server.ts";
   const scope = (name) => ({ id: `${file}#${name}`, file, name, start: 1, end: 6, fn: true });
   const call = (from, to) => ({ scope: `${file}#${from}`, file, line: 2, end: 2, text: `${to}()`, via: "call", to: `${file}#${to}` });
-  const sql = (from, op) => ({ scope: `${file}#${from}`, file, line: 3, end: 3, text: "db.query()", via: "sql", system: "postgres", from: "jobs", writes: op === "select" ? [] : ["jobs"], reads: op === "insert" ? [] : ["jobs"], ordered: op === "select" });
+  const sql = (from, op) => ({ scope: `${file}#${from}`, file, line: 3, end: 3, text: "db.query()", via: "sql", system: "postgres", from: "jobs", writes: op === "select" ? [] : ["jobs"], reads: op === "insert" ? [] : ["jobs"], keyword: op.toUpperCase(), ordered: op === "select" });
   const entry = (name) => ({ kind: "worker", label: name, file, line: 1, end: 6, unit: `${file}#${name}` });
   const readers = { deep: [sql("deepWorker", "select"), sql("deepWorker", "update"), call("deepWorker", "middle"), call("middle", "shared")], near: [sql("nearWorker", "select"), sql("nearWorker", "update"), call("nearWorker", "shared")] };
   const facts = (order) => JSON.stringify({
     scopes: Object.fromEntries(["enqueue", "deepWorker", "nearWorker", "middle", "shared", "target"].map((n) => [`${file}#${n}`, scope(n)])),
     sites: [sql("enqueue", "insert"), ...order.flatMap((r) => readers[r]), call("shared", "target")],
-    impls: {}, ifaceImpls: {},
+    impls: {}, ifaceImpls: {}, binds: {},
     entries: [{ ...entry("enqueue"), kind: "http" }, ...order.map((r) => entry(`${r}Worker`))],
   });
   const analyzed = f.read("facts/calls.json");

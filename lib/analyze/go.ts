@@ -1,9 +1,10 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import type { Io } from "../io.ts";
+import type * as Types from "effect/Types";
 import type { Files } from "../facts.ts";
 
-export const analyzeGo = (files: Files, manifests: string[], source: (f: string) => Io<string>) => Effect.gen(function* () {
+export const analyzeGo = (files: Types.DeepMutable<Files>, manifests: string[], source: (f: string) => Io<string>) => Effect.gen(function* () {
   const goFiles = Object.keys(files).filter((f) => files[f].lang === "go");
   if (!goFiles.length) return null;
   const mods = (yield* Effect.forEach(manifests.filter((m) => m.endsWith("go.mod")), (m) => Effect.map(source(m), (t) => ({ dir: path.posix.dirname(m), mod: t.match(/^module\s+(\S+)/m)?.[1] }))))

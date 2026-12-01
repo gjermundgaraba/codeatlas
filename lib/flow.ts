@@ -1,6 +1,7 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { loadLines, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
+import { loadLines, readText, writeJSON, type Atlas } from "./io.ts";
+import { readFact, readOptionalFact } from "./load-facts.ts";
 import { AtlasError } from "./util.ts";
 import type { CallEntry, Calls, Cond, Files, Scope, Site, SiteVia, Units } from "./facts.ts";
 import { FUNCTION_PARAMETER_MEMBER, boundTargets, entryNamed, callTargets, contradicts, findScopes, nearNameHint, paramTargets, scopeChain, type Bind } from "./facts.ts";
@@ -64,18 +65,18 @@ const condRank = (c: Cond | undefined) => !c ? 0 : ERROR_BRANCH.has(c.kind) ? 3 
 interface FlowOpts { to?: string; via?: string; then?: string; max?: number; depth?: number; noCross?: boolean; id?: string; tree?: boolean }
 export type Flow = Effect.Success<ReturnType<typeof flow>>;
 export const flow = (atlas: Atlas, entryArg: string, opts: FlowOpts = {}) => Effect.gen(function* () {
-  const calls: Calls | null = yield* readJSON(atlas.facts("calls.json"), null);
+  const calls = yield* readOptionalFact(atlas, "calls");
   if (!calls) return yield* new AtlasError({ message: "no facts/calls.json: call-level facts exist for TypeScript/JavaScript and Python; run `atlas analyze`, or trace this flow by hand with `atlas brief walkthrough`" });
-  const units: Units = yield* readJSON(atlas.facts("units.json"), { framework: "", services: [], layers: [], externals: [], uses: [] });
+  const units: Units = (yield* readOptionalFact(atlas, "units")) ?? { framework: "", services: [], layers: [], externals: [], uses: [] };
   const head = (yield* readText(atlas.facts("head.txt"))).trim();
-  const owner: Record<string, string> = yield* readJSON(atlas.facts("model-map.json"));
+  const owner = yield* readFact(atlas, "model-map");
   const route = {
     start: yield* resolveStart(calls, entryArg),
     then: yield* Effect.forEach(names(opts.then), (named) => Effect.map(resolveStart(calls, named), (s) => ({ ...s, named }))),
     target: opts.to ? yield* resolveTarget(calls, units, opts.to) : null,
     via: yield* Effect.forEach(names(opts.via), (v) => { const xs = findScopes(calls, v); return xs.length ? Effect.succeed({ v, xs }) : Effect.fail(new AtlasError({ message: `--via "${v}" matches no declaration${nearNameHint(v, declared(calls))}` })); }),
   };
-  const traced = trace(calls, units, yield* readJSON(atlas.facts("files.json")), owner, head, entryArg, opts, route);
+  const traced = trace(calls, units, yield* readFact(atlas, "files"), owner, head, entryArg, opts, route);
   if (traced.error !== undefined) return yield* new AtlasError({ message: traced.error });
   return traced.skeleton(yield* loadLines(atlas.at(head), traced.files));
 });
@@ -108,7 +109,7 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
   const registrations = Map.groupBy(sites.filter((s) => s.via === "register"), (s) => s.bind);
   const namedBy = Map.groupBy(sites.filter((s) => s.via === "next"), (s) => s.to);
   const dispatchTargets = (s: SiteVia<"dynamic">) => s.dispatch.kind === "param" ? paramTargets(calls.binds, s.dispatch.param, s.member) : calls.ifaceImpls[s.dispatch.key]?.[s.member] ?? [];
-  const targets = (s: Site): string[] => {
+  const targets = (s: Site): readonly string[] => {
     switch (s.via) {
       case "call": case "service": return callTargets(impls, s);
       case "next": return [s.to];

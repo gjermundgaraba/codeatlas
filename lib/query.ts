@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
-import { loadFacts, type Atlas } from "./io.ts";
+import type { Atlas } from "./io.ts";
+import { loadFacts } from "./load-facts.ts";
 import { AtlasError } from "./util.ts";
 import { QUESTION, answerText, ask, askQuestion, buildIndex, levels, matrix, matrixText, parseQueryEmbed, type Index, type IndexFacts, type Level, type Params, type QueryOpts, type QuestionArg } from "./query-core.ts";
 import { pageEmbeds, type Page, type Problem } from "./content.ts";
