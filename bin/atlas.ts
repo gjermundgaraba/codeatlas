@@ -200,7 +200,7 @@ const flowCmd = Command.make("flow", {
     if (c.json) { process.stdout.write(JSON.stringify(r.walkthrough, null, 1) + "\n"); return; }
     console.log(r.text);
     if (c.tree) return;
-    console.log(`\nskeleton: ${path.relative(process.cwd(), yield* writeFlow(atlas, r, c))} (${r.walkthrough.steps.length} steps, ${r.boundaries.length} boundaries); write its text, then copy it to content/walkthroughs/${r.id}.json`);
+    console.log(`\nskeleton: ${path.relative(process.cwd(), yield* writeFlow(atlas, r, c))} (${r.walkthrough.steps.length} steps, ${r.walkthrough.steps.flatMap((s) => s.branches ?? []).length} branches, ${r.boundaries.length} boundaries on steps and branches); write its text, then copy it to content/walkthroughs/${r.id}.json`);
 }))).pipe(described("walkthrough skeleton from the call graph -> work/flows/<id>.json"));
 
 const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argument.withDefault("HEAD~1..HEAD"), Argument.withDescription("<base>..<head> in the target (default HEAD~1..HEAD)")), id: opt(Flag.String("id").pipe(Flag.withDescription("the change page id (default from the range)"))), json }, (c) => withAtlas((atlas) => Effect.gen(function* () {

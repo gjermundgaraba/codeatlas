@@ -128,7 +128,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
   const definedMembers = new Map<ts.Node, { key: string; scope: string; fn: ts.Node }[]>();
   const nextOf = (members: { key: string; scope: string; fn: ts.Node }[]) => {
     const scopeOfKey = new Map(members.map((m) => [m.key, m.scope]));
-    const next: { from: string; fn: ts.Node; at: ts.Node; to: string; when: Guard[] }[] = [];
+    const next: { from: string; fn: ts.Node; at: ts.Node; to: string; when: Guard[]; with: string[] }[] = [];
     for (const { fn, scope } of members) {
       if (!isFn(fn)) continue;
       const p = fn.parameters[0]?.name;
@@ -166,9 +166,15 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
         while (ts.isParenthesizedExpression(up) || ts.isAsExpression(up) || ts.isSatisfiesExpression(up) || (ts.isConditionalExpression(up) && c !== up.condition)) { c = up; up = up.parent; }
         return ((ts.isPropertyAssignment(up) || ts.isVariableDeclaration(up)) && up.initializer === c) || ts.isReturnStatement(up) || (ts.isArrowFunction(up) && up.body === c);
       };
+      const besides = (lit: ts.Node): string[] => {
+        const out: string[] = [];
+        for (let c: ts.Node = lit, up: any = lit.parent; ts.isPropertyAssignment(up) || ts.isObjectLiteralExpression(up) || ts.isParenthesizedExpression(up) || ts.isAsExpression(up) || ts.isSatisfiesExpression(up) || (ts.isConditionalExpression(up) && c !== up.condition); c = up, up = up.parent)
+          if (ts.isObjectLiteralExpression(up)) out.push(...up.properties.filter((x: ts.Node) => x !== c).map((x: ts.Node) => x.getText().replace(/\s+/g, " ").slice(0, 80)));
+        return out;
+      };
       const pick = (lit: ts.Node, at: ts.Node) => {
         const to = ts.isStringLiteralLike(lit) && handedOn(lit) ? scopeOfKey.get(lit.text) : undefined;
-        if (to && to !== scope && !next.some((x) => x.from === scope && x.to === to && x.at === at)) next.push({ from: scope, fn, at, to, when: guards(at) });
+        if (to && to !== scope && !next.some((x) => x.from === scope && x.to === to && x.at === at)) next.push({ from: scope, fn, at, to, when: guards(at), with: besides(lit) });
       };
       const literals = (n: ts.Node, at: ts.Node): void => { pick(n, at); ts.forEachChild(n, (c) => literals(c, at)); };
       const find = (n: ts.Node): void => {
@@ -546,7 +552,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
       const definition = defined.get(handedTo)!;
       add(at, owner, scopeNode, { via: "define", ...definition });
       definitions.add(owner);
-      for (const x of nextOf(definedMembers.get(handedTo)!)) add(x.at, x.from, x.fn, { via: "next", to: x.to, system: definition.system, ...(x.when.length ? { when: x.when } : {}) });
+      for (const x of nextOf(definedMembers.get(handedTo)!)) add(x.at, x.from, x.fn, { via: "next", to: x.to, system: definition.system, ...(x.when.length ? { when: x.when } : {}), ...(x.with.length ? { with: x.with } : {}) });
     };
     const visit = (n: any, scope: string | null, scopeNode: ts.Node) => {
       if (scopeOfNode.has(n)) { scope = scopeOfNode.get(n)!; scopeNode = n; }
