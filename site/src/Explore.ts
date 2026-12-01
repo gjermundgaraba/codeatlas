@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { AnswerView } from "../../lib/answer-view.ts";
+import { AnswerView, CodeView } from "../../lib/answer-view.ts";
 import { QUESTION, QUESTIONS, askQuestion, catalog, cliLine, exploreHref, readQuestion, resolveThing, type Answer } from "../../lib/query-core.ts";
 import type { ExploreFacts } from "./ExploreFacts.ts";
 
@@ -196,7 +196,7 @@ export const Explore = ({ data, ix, cite }: ExploreFacts) => {
             ? [h.h2.class("qa-title").children((a.error === undefined ? a.title : undefined) ?? spec.ask), ...AnswerView(h, ix, a, { cite, href })]
             : h.p.class("ui-muted").children(missing.includes("thing") ? "Type a name above or pick one below." : missing.includes("to") ? "Name the target too." : "Type a few words."),
         ),
-        h.p.class("qa-cli").children(a ? h.code(cliLine(query)) : ""),
+        h.p.class("qa-cli").children(a ? CodeView(h, cliLine(query)) : ""),
         query.thing || !spec.args.includes("thing") ? "" : start(),
       );
     },

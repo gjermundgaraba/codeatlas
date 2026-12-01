@@ -5,7 +5,7 @@ import { Html, HtmlServer } from "@effect/ui/html";
 import { writeText, type Atlas } from "./io.ts";
 import { esc } from "./util.ts";
 import { askQuestion, buildIndex, cliLine, exploreHref, levels, packFacts, parseQueryEmbed, type Answer, type ExploreData, type IndexFacts } from "./query-core.ts";
-import { AnswerView, citeSpan, type Cite } from "./answer-view.ts";
+import { AnswerView, CodeView, citeSpan, type Cite } from "./answer-view.ts";
 
 type Register = (file: string, start: number, end: number) => [string, { gh: string; hl?: number }];
 export function exploreSite(atlas: Atlas, facts: IndexFacts, head: string) {
@@ -30,7 +30,7 @@ export function exploreSite(atlas: Atlas, facts: IndexFacts, head: string) {
         h.figcaption.children(h.span.class("qa-cap").children(caption || title || e.q), h.a.class("qa-open").attr("href", up + exploreHref(e)).children("Open in Explore")),
         title && caption ? h.p.class("qa-q").children(title) : "",
         ...AnswerView(h, ix, a, { cite, href }),
-        h.p.class("qa-cli").children(h.code(cliLine(e))),
+        h.p.class("qa-cli").children(CodeView(h, cliLine(e))),
       ),
     });
     return css(up) + Effect.runSync(HtmlServer.renderToHtml(Embed, {}, { budget: 0 })).html;

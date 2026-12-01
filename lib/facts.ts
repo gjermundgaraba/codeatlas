@@ -234,6 +234,7 @@ export const ReflexionLevel = Schema.Struct({
 export type ReflexionLevel = typeof ReflexionLevel.Type;
 
 export const lineSpan = (start: number, end = start) => `${start}${end !== start ? `-${end}` : ""}`;
+export const nameParts = (text: string) => text.split(/(?<=[ /])|(?<=\w)(?=\.\w)/);
 export const chipLabel = (file: string, start: number, end = start) => `${file.slice(file.lastIndexOf("/") + 1)}:${lineSpan(start, end)}`;
 
 export function linker(repoUrl: string | undefined, head: string) {

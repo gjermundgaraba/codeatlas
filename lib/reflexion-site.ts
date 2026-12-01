@@ -1,5 +1,5 @@
 import { CITE_RE, citedRange, esc, type CitedMap } from "./util.ts";
-import { island, type CiteChip } from "./html.ts";
+import { code, island, type CiteChip } from "./html.ts";
 import { describeUnchecked, uncheckedReason, type Reflexion, type ReflexionRow } from "./reflexion.ts";
 import { REFLEXION_CLASSES, REFLEXION_CLASS_LABELS, REFLEXION_LEVELS, type ReflexionLevel, type ReflexionLevelId } from "./facts.ts";
 import { EDGES, type EdgeKind } from "./edges.ts";
@@ -15,15 +15,15 @@ export function reflexionPage(r: Reflexion, cite: CiteChip) {
     const kinds = Object.entries(row.byKind).map(([k, v]) => `${EDGES[k as EdgeKind]}\u00a0×${v}`).join(", ");
     const decl = `${row.why ? `<div><b>drift</b>: ${esc(row.why)}</div>` : ""}${row.declared.length
       ? row.declared.map((d) => `<div>'${esc(d.title)}' <span class="ui-muted">${esc(d.evidence.replace(CITE_RE, "").replace(/\s+/g, " ").trim())}</span> ${[...d.evidence.matchAll(CITE_RE)].flatMap((m) => (m[1] ? [cite(ev, citedRange(m), d.title)] : [])).join(" ")}</div>`).join("")
-      : row.via.length ? `<div class="ui-muted">allowed by ${row.via.map((d) => `<code>${esc(d.declaredAs)}</code>`).join(", ")}</div>`
-      : row.class === "undocumented" ? `<span class="ui-muted">undocumented: no guidance states it</span>` : row.why ? "" : `<span class="ui-muted">not judged</span>`}${row.judgedBy.map((d) => `<div class="ui-muted">listed as <code>${esc(d.from)} -> ${esc(d.to)}</code></div>`).join("")}`;
+      : row.via.length ? `<div class="ui-muted">allowed by ${row.via.map((d) => code(d.declaredAs)).join(", ")}</div>`
+      : row.class === "undocumented" ? `<span class="ui-muted">undocumented: no guidance states it</span>` : row.why ? "" : `<span class="ui-muted">not judged</span>`}${row.judgedBy.map((d) => `<div class="ui-muted">listed as ${code(`${d.from} -> ${d.to}`)}</div>`).join("")}`;
     const evid = row.total
-      ? `<details><summary>${row.total} ${row.total === 1 ? "dependency" : "dependencies"} from ${row.files} ${row.files === 1 ? "file" : "files"}${row.weak ? ' <span class="rx-weak">weak</span>' : row.typeOnly ? ' <span class="rx-weak">types only</span>' : ""}<div class="ui-caption">${esc(kinds)}</div></summary><ul class="rx-ev">${row.items.slice(0, EVIDENCE_SHOWN).map(evidenceItem).join("")}</ul>${row.total > EVIDENCE_SHOWN ? `<p class="ui-caption">${row.total - EVIDENCE_SHOWN} more: <code>atlas reflexion --level ${row.level} --evidence ${row.total}</code></p>` : ""}</details>`
+      ? `<details><summary>${row.total} ${row.total === 1 ? "dependency" : "dependencies"} from ${row.files} ${row.files === 1 ? "file" : "files"}${row.weak ? ' <span class="rx-weak">weak</span>' : row.typeOnly ? ' <span class="rx-weak">types only</span>' : ""}<div class="ui-caption">${esc(kinds)}</div></summary><ul class="rx-ev">${row.items.slice(0, EVIDENCE_SHOWN).map(evidenceItem).join("")}</ul>${row.total > EVIDENCE_SHOWN ? `<p class="ui-caption">${row.total - EVIDENCE_SHOWN} more: ${code(`atlas reflexion --level ${row.level} --evidence ${row.total}`)}</p>` : ""}</details>`
       : `<span class="ui-muted">no dependency in the code</span>`;
-    return `<tr id="rx-${row.level}-${n}" data-level="${row.level}" data-class="${row.class}" data-weak="${row.weak ? 1 : 0}"><td><span class="rx-class ${row.class}">${row.class}</span></td><td><code>${esc(short(row.from))}</code> → <code>${esc(short(row.to))}</code><div class="ui-caption">${esc(row.fromTitle)} → ${esc(row.toTitle)}</div></td><td>${decl}</td><td>${evid}</td></tr>`;
+    return `<tr id="rx-${row.level}-${n}" data-level="${row.level}" data-class="${row.class}" data-weak="${row.weak ? 1 : 0}"><td><span class="rx-class ${row.class}">${row.class}</span></td><td>${code(short(row.from))} → ${code(short(row.to))}<div class="ui-caption">${esc(row.fromTitle)} → ${esc(row.toTitle)}</div></td><td>${decl}</td><td>${evid}</td></tr>`;
   };
   const byRule = Map.groupBy(REFLEXION_LEVELS.flatMap((level) => r.levels[level].flatMap((x, n) => (x.class === "drift" ? [{ level, x, n }] : []))), ({ x }) => x.why ?? "");
-  const drift = byRule.size ? `<section class="rx-drift"><h2 id="rx-drift">Drift: the code breaks a stated design</h2><ul>${[...byRule].map(([why, rows]) => `<li>${esc(why)}<div class="ui-caption">${rows.map(({ level, x, n }) => `<a href="#rx-${level}-${n}">${level} <code>${esc(short(x.from))}</code> → <code>${esc(short(x.to))}</code></a>`).join(", ")}</div></li>`).join("")}</ul></section>` : "";
+  const drift = byRule.size ? `<section class="rx-drift"><h2 id="rx-drift">Drift: the code breaks a stated design</h2><ul>${[...byRule].map(([why, rows]) => `<li>${esc(why)}<div class="ui-caption">${rows.map(({ level, x, n }) => `<a href="#rx-${level}-${n}">${level} ${code(short(x.from))} → ${code(short(x.to))}</a>`).join(", ")}</div></li>`).join("")}</ul></section>` : "";
   const data: Record<string, ReflexionLevel> = {};
   const sections = REFLEXION_LEVELS.filter((level) => r.levels[level].length).map((level) => {
     const rows = r.levels[level];
@@ -41,7 +41,7 @@ ${drift}
 ${r.unchecked.length ? `<p class="ui-muted"><a href="#rx-unchecked">Not checkable</a>: ${esc(describeUnchecked(r))}.</p>` : ""}
 <div data-mount="rx-filter"></div>
 ${sections.join("")}
-${r.unchecked.length ? `<h2 id="rx-unchecked">Declared but not checkable</h2><p class="ui-muted" style="max-width:76ch">The code's dependencies can't show these relations. Where the target is neither mapped to code nor bound, bind it in <code>atlas.json</code> under <code>reflexion.bind</code> to check it.</p><ul>${r.unchecked.map((u) => `<li><code>${esc(u.declaredAs)}</code> '${esc(u.title)}'<div class="ui-caption">${esc(uncheckedReason(u))}</div></li>`).join("")}</ul>` : ""}
+${r.unchecked.length ? `<h2 id="rx-unchecked">Declared but not checkable</h2><p class="ui-muted" style="max-width:76ch">The code's dependencies can't show these relations. Where the target is neither mapped to code nor bound, bind it in <code>atlas.json</code> under <code>reflexion.bind</code> to check it.</p><ul>${r.unchecked.map((u) => `<li>${code(u.declaredAs)} '${esc(u.title)}'<div class="ui-caption">${esc(uncheckedReason(u))}</div></li>`).join("")}</ul>` : ""}
 <p class="ui-caption">A weak divergence (only type-only evidence from one file pair) counts as present. atlas check fails on every other divergence and every absence until it is judged: <code>atlas.json</code> lists drift in <code>reflexion.drift</code>, and divergences no guidance states in <code>reflexion.undocumented</code>.</p></article>
 ${island(data, "rx-data")}`;
   return { body, ev };
