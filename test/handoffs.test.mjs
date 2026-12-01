@@ -356,6 +356,11 @@ export function batchOrder(body: string) { return [auditOrder(), handleRequest(b
   const first = f.atlas("flow", "batchOrder", "--to", "auditOrder", "--then", "handleRequest", "--json");
   assert.equal(first.code, 0, first.out);
   assert.ok(JSON.parse(first.out).steps.some((s) => s.flow.scope.endsWith("#auditOrder")), first.out);
+  assert.match(f.atlas("flow", "batchOrder", "--to", "auditOrder", "--then", "handleRequest").out, /The hop from handleRequest reaches no --to/);
+  const each = f.atlas("flow", "batchOrder", "--to", "auditOrder,saveOrder", "--then", "handleRequest");
+  assert.doesNotMatch(each.out, /reaches no --to/, each.out);
+  const ends = JSON.parse(f.atlas("flow", "batchOrder", "--to", "auditOrder,saveOrder", "--then", "handleRequest", "--json").out).steps.map((s) => s.flow.scope.split("#")[1]);
+  assert.ok(ends.includes("auditOrder") && ends.at(-1) === "saveOrder", ends.join(" "));
   const past = f.atlas("flow", "batchOrder", "--to", "auditOrder", "--via", "saveOrder", "--max", "1", "--json");
   assert.equal(past.code, 0, past.out);
   assert.ok(JSON.parse(past.out).steps.some((s) => s.flow.scope.endsWith("#auditOrder")), past.out);
@@ -985,6 +990,17 @@ export const notifyLater = (web: WebClient, id: string) => notifyOrder(web, id);
   f.writeRepo("packages/api/src/order-entry.ts", `import { runOrder } from "./order-run.js";
 export function placeOrder(id: string) { return runOrder(id); }
 `);
+  f.writeRepo("packages/api/src/order-relay.ts", `import { hand } from "../../relay/src/hand.js";
+export async function relayOrder(id: string) {
+  await fetch("https://x.test/held", { method: "POST" });
+  return hand(id);
+}
+`);
+  f.writeRepo("packages/store/src/finish.ts", `export function finishOrder(id: string) { return fetch(\`https://x.test/done/\${id}\`, { method: "POST" }); }
+`);
+  f.writeRepo("packages/relay/src/hand.ts", `import { finishOrder } from "../../store/src/finish.js";
+export const hand = (id: string) => finishOrder(id);
+`);
   f.git("add", ".");
   f.git("commit", "-qm", "boxes");
   assert.equal(f.atlas("analyze").code, 0);
@@ -1000,6 +1016,8 @@ export function placeOrder(id: string) { return runOrder(id); }
   assert.equal(make.to, "POST /boxes", JSON.stringify(make));
   const order = JSON.parse(f.atlas("flow", "placeOrder", "--json").out).steps.map((s) => [s.flow.scope.split("#")[1], s.from, s.to]);
   assert.deepEqual(order, [["placeOrder", undefined, "api.src"], ["runOrder", "api.src", "store.src"], ["syncOrder", "store.src", "PUT https://x.test/sync/*"]], JSON.stringify(order));
+  const relay = JSON.parse(f.atlas("flow", "relayOrder", "--json").out).steps.map((s) => [s.flow.scope.split("#")[1], s.from, s.to]);
+  assert.deepEqual(relay, [["relayOrder", undefined, "api.src"], ["finishOrder", "api.src", "store.src"]], JSON.stringify(relay));
 });
 
 test("atlas flow --to crosses a queue from the last write into it, with the boundary on that step, and keeps the outside call made before the target", () => {

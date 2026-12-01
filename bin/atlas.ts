@@ -186,7 +186,7 @@ const reflexion = Command.make("reflexion", {
 
 const flowCmd = Command.make("flow", {
   entry: Argument.String("entry"),
-  to: opt(Flag.String("to").pipe(Flag.withDescription("stop each hop at this declaration, service, external system or table:<name>"))),
+  to: opt(Flag.String("to").pipe(Flag.withDescription("a,b: where the flow ends: each hop stops at the first of these declarations, services, external systems, outside routes or table:<name> it reaches"))),
   via: opt(Flag.String("via").pipe(Flag.withDescription("a,b: declarations the flow must pass through"))),
   then: opt(Flag.String("then").pipe(Flag.withDescription("e2,e3: entry points that continue the flow, in order"))),
   max: opt(Flag.Int("max").pipe(Flag.withDescription("steps besides the path's ends in the skeleton (default 12)"))),
