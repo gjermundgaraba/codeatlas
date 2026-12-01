@@ -42,7 +42,7 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 - `lib/check.ts`, `lib/refresh.ts`, `lib/content.ts`, `lib/query.ts`, `lib/query-core.ts`, `lib/explore.ts`: the gate, drift tracking, content conventions, structural queries (the core runs in Node and in the browser), and the Explore and matrix pages with `query:` embeds.
 - `lib/reflexion.ts`, `lib/reflexion-site.ts`: the declared-vs-actual comparison and its page.
 - `lib/flow.ts`: flow skeletons for walkthroughs.
-- `lib/site.ts`, `site/assets/`, `site/src/`: the static site, including the walkthrough player and the embedded LikeC4 viewer. Its interactive parts (citation popovers, diagrams, theme and filters) are Effect UI components in `site/src/`, which `atlas build` bundles with esbuild into `assets/site.js`.
+- `lib/site.ts`, `site/assets/`, `site/src/`: the static site, including the walkthrough player and the embedded LikeC4 viewer. `lib/figure.ts` lays out and draws every page diagram at build time: flows and model views with ELK, walkthroughs and sequences as lanes. Its interactive parts (citation popovers, the walkthrough player, theme and filters) are Effect UI components in `site/src/`, which `atlas build` bundles with esbuild into `assets/site.js`.
 - `skills/codebase-atlas/`: the skill (`SKILL.md`) and the stage briefs (`briefs/*.md`). `.agents/skills/codebase-atlas` links to it so agents working in this directory find it.
 - `.agents/skills/` (other than that link): skills for agents changing codeatlas itself, such as specs, reviews and landing a PR. They are not part of the product.
 - `templates/walkthrough.example.json`: the walkthrough schema by example.
