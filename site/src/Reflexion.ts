@@ -106,7 +106,7 @@ export const ReflexionView = Html.component({
   },
 });
 
-const Filter = Schema.Struct({ drift: Schema.Boolean, divergence: Schema.Boolean, absence: Schema.Boolean, undocumented: Schema.Boolean, convergence: Schema.Boolean, weak: Schema.Boolean, query: Schema.String });
+const Filter = Schema.Struct({ ...(Object.fromEntries(CLASSES.map((c) => [c, Schema.Boolean])) as Record<(typeof CLASSES)[number], typeof Schema.Boolean>), weak: Schema.Boolean, query: Schema.String });
 
 const FilterPage = Mount.make("FilterPage", { args: Filter.fields }, (node: HTMLElement, _args, changes) =>
   Stream.runForEach(changes, (f) => Effect.sync(() => {
@@ -128,7 +128,7 @@ export const ReflexionFilter = Html.component({
   model: Filter,
   message: FilterMessage,
 }).make({
-  init: () => ({ drift: true, divergence: true, absence: true, undocumented: true, convergence: true, weak: true, query: "" }),
+  init: () => ({ ...(Object.fromEntries(CLASSES.map((c) => [c, true])) as Record<(typeof CLASSES)[number], boolean>), weak: true, query: "" }),
   update: {
     ToggledClass: ($, { cls, on }) => $.set({ ...$.model, [cls]: on }),
     ToggledWeak: ($, { on }) => $.evolve({ weak: on }),

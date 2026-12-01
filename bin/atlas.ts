@@ -189,7 +189,7 @@ const reflexion = Command.make("reflexion", {
     const m = yield* loadModel(atlas).pipe(Effect.catchTag("ModelInvalid", (e) => new AtlasError({ message: `content/model does not validate:\n${e.errors.join("\n")}` })));
     const r = yield* writeReflexion(atlas, m?.model ?? null, yield* loadFacts(atlas));
     process.stdout.write((c.json ? JSON.stringify(r, null, 2) : reflexionText(r, { level: c.level, cls: c.class, evidence: c.evidence })) + "\n");
-}))).pipe(described("declared model vs actual dependencies: convergences, divergences, absences (--level container|component|unit, --class divergence). Each regex in atlas.json reflexion.bind[].imports is tested against an import's full path, so ^@scope/pkg/sub matches a subpath import"));
+}))).pipe(described("declared model vs actual dependencies: drift, unjudged divergences, absences, undocumented and convergences (--level container|component|unit, --class drift). Each regex in atlas.json reflexion.bind[].imports is tested against an import's full path, so ^@scope/pkg/sub matches a subpath import"));
 
 const modelCmd = Command.make("model", { views: Argument.variadic(Argument.String("view")).pipe(Argument.withDescription("the view ids to list (default every view)")) }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const m = yield* loadModel(atlas).pipe(Effect.catchTag("ModelInvalid", (e) => new AtlasError({ message: `content/model does not validate:\n${e.errors.join("\n")}` })));

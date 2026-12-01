@@ -23,11 +23,8 @@ export function reflexionPage(r: Reflexion, cite: CiteChip) {
       : `<span class="ui-muted">no dependency in the code</span>`;
     return `<tr id="rx-${row.level}-${n}" data-level="${row.level}" data-class="${row.class}" data-weak="${row.weak ? 1 : 0}"><td><span class="rx-class ${row.class}">${row.class}</span></td><td><code>${esc(short(row.from))}</code> → <code>${esc(short(row.to))}</code><div class="ui-caption">${esc(row.fromTitle)} → ${esc(row.toTitle)}</div></td><td>${decl}</td><td>${evid}</td></tr>`;
   };
-  const byRule = new Map<string, string[]>();
-  for (const level of REFLEXION_LEVELS) r.levels[level].forEach((x, n) => {
-    if (x.class === "drift") (byRule.get(x.why ?? "") ?? byRule.set(x.why ?? "", []).get(x.why ?? "")!).push(`<a href="#rx-${level}-${n}">${level} <code>${esc(short(x.from))}</code> → <code>${esc(short(x.to))}</code></a>`);
-  });
-  const drift = byRule.size ? `<section class="rx-drift"><h2 id="rx-drift">Drift: the code breaks a stated design</h2><ul>${[...byRule].map(([why, rows]) => `<li>${esc(why)}<div class="ui-caption">${rows.join(", ")}</div></li>`).join("")}</ul></section>` : "";
+  const byRule = Map.groupBy(REFLEXION_LEVELS.flatMap((level) => r.levels[level].flatMap((x, n) => (x.class === "drift" ? [{ level, x, n }] : []))), ({ x }) => x.why ?? "");
+  const drift = byRule.size ? `<section class="rx-drift"><h2 id="rx-drift">Drift: the code breaks a stated design</h2><ul>${[...byRule].map(([why, rows]) => `<li>${esc(why)}<div class="ui-caption">${rows.map(({ level, x, n }) => `<a href="#rx-${level}-${n}">${level} <code>${esc(short(x.from))}</code> → <code>${esc(short(x.to))}</code></a>`).join(", ")}</div></li>`).join("")}</ul></section>` : "";
   const data: Record<string, ReflexionLevel> = {};
   const sections = REFLEXION_LEVELS.filter((level) => r.levels[level].length).map((level) => {
     const rows = r.levels[level];

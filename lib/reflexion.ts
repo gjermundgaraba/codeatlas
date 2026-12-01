@@ -199,11 +199,10 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     }
     const rows = [...found.values()].map(({ from, to, items, declared: decl }): ReflexionRow => {
       const via = decl.length ? [] : declared.filter((d) => covers(d.from, from) && covers(d.to, to));
-      const found: ReflexionClass = decl.length ? (items.length ? "convergence" : "absence") : via.length ? "convergence" : "divergence";
-      const below = (d: Judged) => covers(d.from, from) && covers(d.to, to);
-      const judging = found === "divergence" ? verdicts.map(([v, list]) => [v, list.filter((d) => below(d) || (lift(d.from) === from && lift(d.to) === to))] as const) : [];
-      for (const [, by] of judging) for (const d of by) if (below(d)) used.add(d);
-      const [cls, judged] = judging.find(([, by]) => by.length) ?? [found, []];
+      const relation: ReflexionClass = decl.length ? (items.length ? "convergence" : "absence") : via.length ? "convergence" : "divergence";
+      const judging = relation === "divergence" ? verdicts.map(([v, list]) => [v, list.filter((d) => (covers(d.from, from) && covers(d.to, to)) || (lift(d.from) === from && lift(d.to) === to))] as const) : [];
+      for (const [, by] of judging) for (const d of by) used.add(d);
+      const [cls, judged] = judging.find(([, by]) => by.length) ?? [relation, []];
       const why = judged.flatMap((d) => d.why ?? []).join("; ");
       return { level, from, to, declared: decl, via, ...summarize(items), class: cls, fromTitle: title(from), toTitle: title(to), ...(why && { why }) };
     });
