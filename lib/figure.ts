@@ -22,7 +22,15 @@ export interface Arrow<R> {
   readonly tail?: boolean | undefined;
   readonly ref?: R | undefined;
 }
-export interface Graph<R> { readonly boxes: ReadonlyArray<Box<R>>; readonly arrows: ReadonlyArray<Arrow<R>> }
+export interface Graph<R> { readonly boxes: ReadonlyArray<Box<R>>; readonly arrows: ReadonlyArray<Arrow<R>>; readonly direction?: "DOWN" | "UP" | "RIGHT" | "LEFT" | undefined }
+
+interface Size { w: number; h: number }
+export interface Metrics {
+  readonly box: (b: Box<unknown>) => Size;
+  readonly label: (a: Arrow<unknown>) => Size & { lines: string[] };
+  readonly group: { readonly top: number; readonly pad: number; readonly inset: number; readonly char: number; readonly titleSlides: boolean };
+  readonly spacing: { readonly node: number; readonly layer: number; readonly label: number };
+}
 
 interface Point { x: number; y: number }
 export interface Laid<R> {
@@ -30,7 +38,7 @@ export interface Laid<R> {
   height: number;
   boxes: { box: Box<R>; x: number; y: number; w: number; h: number; titleX?: number }[];
   wires: { points: Point[]; arrow: Arrow<R> | null }[];
-  labels: { x: number; y: number; text: string; lines: string[]; anchor: "start" | "middle"; arrow: Arrow<R> }[];
+  labels: { x: number; y: number; w: number; h: number; text: string; lines: string[]; anchor: "start" | "middle"; arrow: Arrow<R> }[];
 }
 
 export const themedBox = (accent = false): Paint => ({ fill: "var(--background)", stroke: accent ? "var(--chart-1)" : "var(--outline)", text: "var(--foreground)", sub: "var(--muted-foreground)" });
@@ -57,38 +65,49 @@ const size = (b: Box<unknown>) => {
   return { w: Math.max(widthOf(t.title, TITLE), widthOf(t.sub, SMALL)) + 2 * PAD, h: t.title.length * TITLE.line + t.sub.length * SMALL.line + 2 * PAD };
 };
 
-const elk = new ELK.default();
-const SPACING = { "elk.spacing.nodeNode": "24", "elk.layered.spacing.nodeNodeBetweenLayers": "32", "elk.spacing.edgeLabel": "10" };
+export const pageMetrics: Metrics = {
+  box: size,
+  label: (a) => {
+    const lines = wrap(a.label ?? "", SMALL);
+    return { lines, w: widthOf(lines, SMALL), h: lines.length * SMALL.line };
+  },
+  group: { top: GROUP_TOP, pad: PAD, inset: PAD, char: GROUP_CHAR, titleSlides: true },
+  spacing: { node: 24, layer: 32, label: 10 },
+};
 
-export const layoutGraph = <R>(graph: Graph<R>) => Effect.gen(function* () {
-  const first = yield* layoutPass(graph, new Map());
-  return first.short.size ? (yield* layoutPass(graph, first.short)).out : first.out;
+const elk = new ELK.default();
+
+export const layoutGraph = <R>(graph: Graph<R>, metrics: Metrics = pageMetrics) => Effect.gen(function* () {
+  const first = yield* layoutPass(graph, metrics, new Map());
+  return first.short.size ? (yield* layoutPass(graph, metrics, first.short)).out : first.out;
 });
 
-const layoutPass = <R>(graph: Graph<R>, widen: ReadonlyMap<string, number>) => Effect.gen(function* () {
+const layoutPass = <R>(graph: Graph<R>, m: Metrics, widen: ReadonlyMap<string, number>) => Effect.gen(function* () {
+  const { group } = m;
+  const spacing = { "elk.spacing.nodeNode": String(m.spacing.node), "elk.layered.spacing.nodeNodeBetweenLayers": String(m.spacing.layer), "elk.spacing.edgeLabel": String(m.spacing.label) };
   const byId = new Map<string, Box<R>>();
   const node = (b: Box<R>): ElkNode => {
     byId.set(b.id, b);
-    if (b.children?.length) return { id: b.id, layoutOptions: { ...SPACING, "elk.padding": `[top=${GROUP_TOP},left=${PAD + (widen.get(b.id) ?? 0)},bottom=${PAD},right=${PAD}]` }, children: b.children.map(node) };
-    const { w, h } = size(b);
+    if (b.children?.length) return { id: b.id, layoutOptions: { ...spacing, "elk.padding": `[top=${group.top},left=${group.pad + (widen.get(b.id) ?? 0)},bottom=${group.pad},right=${group.pad}]` }, children: b.children.map(node) };
+    const { w, h } = m.box(b);
     return { id: b.id, width: w, height: h };
   };
-  const labels = graph.arrows.map((a) => (a.label ? wrap(a.label, SMALL) : []));
+  const labels = graph.arrows.map((a) => (a.label ? m.label(a) : null));
   const root: ElkNode = {
     id: "root",
     layoutOptions: {
       "elk.algorithm": "layered",
-      "elk.direction": "DOWN",
+      "elk.direction": graph.direction ?? "DOWN",
       "elk.hierarchyHandling": "INCLUDE_CHILDREN",
       "elk.json.edgeCoords": "ROOT",
-      ...SPACING,
+      ...spacing,
     },
     children: graph.boxes.map(node),
     edges: graph.arrows.map((a, i): ElkExtendedEdge => ({
       id: String(i),
       sources: [a.from],
       targets: [a.to],
-      labels: labels[i].length ? [{ text: a.label!, width: widthOf(labels[i], SMALL), height: labels[i].length * SMALL.line }] : [],
+      labels: labels[i] ? [{ text: a.label!, width: labels[i].w, height: labels[i].h }] : [],
     })),
   };
   const laid = yield* Effect.promise(() => elk.layout(root));
@@ -101,19 +120,19 @@ const layoutPass = <R>(graph: Graph<R>, widen: ReadonlyMap<string, number>) => E
   for (const e of (laid.edges ?? []) as ElkExtendedEdge[]) {
     const i = +e.id, arrow = graph.arrows[i];
     for (const s of e.sections ?? []) out.wires.push({ points: [s.startPoint, ...(s.bendPoints ?? []), s.endPoint], arrow });
-    for (const l of (e.labels ?? []) as ElkLabel[]) out.labels.push({ x: l.x!, y: l.y! + SMALL.px - 1, text: arrow.label!, lines: labels[i], anchor: "start", arrow });
+    for (const l of (e.labels ?? []) as ElkLabel[]) out.labels.push({ x: l.x!, y: l.y!, w: l.width!, h: l.height!, text: arrow.label!, lines: labels[i]!.lines, anchor: "start", arrow });
   }
   const taken = [
     ...out.wires.flatMap(({ points }) => points.slice(1).map((p, k) => ({ x0: Math.min(p.x, points[k].x), x1: Math.max(p.x, points[k].x), y0: Math.min(p.y, points[k].y), y1: Math.max(p.y, points[k].y) }))),
-    ...out.labels.map((l) => ({ x0: l.x, x1: l.x + widthOf(l.lines, SMALL), y0: l.y - SMALL.px, y1: l.y - SMALL.px + l.lines.length * SMALL.line })),
+    ...out.labels.map((l) => ({ x0: l.x, x1: l.x + l.w, y0: l.y, y1: l.y + l.h })),
   ];
   const short = new Map<string, number>();
   for (const b of out.boxes) {
     if (!b.box.children?.length) continue;
-    const left = b.x + PAD, end = left + b.box.title.length * GROUP_CHAR, right = b.x + b.w - PAD;
-    const crossing = taken.filter((r) => r.y0 < b.y + GROUP_TOP && r.y1 > b.y && r.x1 > b.x && r.x0 < b.x + b.w);
+    const left = b.x + group.inset, end = left + b.box.title.length * group.char, right = b.x + b.w - group.inset;
+    const crossing = taken.filter((r) => r.y0 < b.y + group.top && r.y1 > b.y && r.x1 > b.x && r.x0 < b.x + b.w);
     const fits = (x: number) => x >= left && x + end - left <= right && crossing.every((r) => r.x1 + CLEAR <= x || r.x0 - CLEAR >= x + end - left);
-    b.titleX = [left, ...crossing.map((r) => r.x1 + CLEAR)].sort((p, q) => p - q).find(fits);
+    b.titleX = [left, ...(group.titleSlides ? crossing.map((r) => r.x1 + CLEAR) : [])].sort((p, q) => p - q).find(fits);
     if (b.titleX === undefined) short.set(b.box.id, Math.max(end - right, end + CLEAR - Math.min(...crossing.filter((r) => r.x1 + CLEAR > left).map((r) => r.x0))));
   }
   return { out, short };
@@ -140,7 +159,7 @@ export const layoutSequence = <R>(graph: Graph<R>): Laid<R> => {
     const lines = wrap(m.text, { ...SMALL, max: xs[m.hi] - xs[m.lo] - 2 * INSET });
     const y = top + 4 + lines.length * SMALL.line, a = xs[m.a], b = xs[m.b], mid = (a + b) / 2, half = widthOf(lines, SMALL) / 2;
     out.wires.push({ points: [{ x: a, y }, { x: b + (b > a ? -2 : 2), y }], arrow: m.arrow });
-    out.labels.push({ x: mid, y: y - 5 - (lines.length - 1) * SMALL.line, text: m.text, lines, anchor: "middle", arrow: m.arrow });
+    out.labels.push({ x: mid, y: y - 1 - lines.length * SMALL.line, w: 2 * half, h: lines.length * SMALL.line, text: m.text, lines, anchor: "middle", arrow: m.arrow });
     for (let k = m.lo + 1; k < m.hi; k++) if (Math.abs(xs[k] - mid) < half + CUT) cuts[k].push({ y0: y - 5 - lines.length * SMALL.line - CUT, y1: y - 2 });
     top += ROW + lines.length * SMALL.line;
   }
@@ -184,7 +203,7 @@ export const drawFigure = <R>(id: string, title: string, laid: Laid<R>, cite: (r
     const m = `url(#${marker(colorOf(a))})`;
     return `<path d="${d}" class="dg-edge" stroke="${colorOf(a)}"${DASH[a.line]}${a.tail ? ` marker-start="${m}"` : ""}${a.head ?? true ? ` marker-end="${m}"` : ""}/>`;
   });
-  const labels = laid.labels.map((l) => cited(l.arrow.ref, l.text, `<text class="dg-label" text-anchor="${l.anchor}">${tspans(l.lines, l.x, l.y, SMALL)}</text>`));
+  const labels = laid.labels.map((l) => cited(l.arrow.ref, l.text, `<text class="dg-label" text-anchor="${l.anchor}">${tspans(l.lines, l.x, l.y + SMALL.px - 1, SMALL)}</text>`));
   const defs = colors.map((c) => `<marker id="${marker(c)}" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0L6,3L0,6z" fill="${c}"/></marker>`);
   return `<svg class="dg" viewBox="0 0 ${laid.width} ${laid.height}" width="${laid.width}" style="min-width:${Math.ceil(laid.width * READABLE_SCALE)}px" role="group" aria-label="${esc(title)}"><defs>${defs.join("")}</defs>${groups.join("")}${wires.join("")}${titles.join("")}${boxes.join("")}${labels.join("")}</svg>`;
 };

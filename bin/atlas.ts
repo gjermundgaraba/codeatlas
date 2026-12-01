@@ -23,7 +23,7 @@ import { LEVEL_NAMES, QUESTIONS } from "../lib/query-core.ts";
 import { describeRules, draftRule, parseRules, ruleFacts, runRules, violationLabel, type Violation } from "../lib/rules.ts";
 import { describeAudits } from "../lib/content.ts";
 import { describeReflexion, loadModel, packagesText, reflexionPackages, reflexionText, writeReflexion } from "../lib/reflexion.ts";
-import { drawnView, drawnViewText } from "../lib/model-views.ts";
+import { drawnView, drawnViewText, modelStyles, viewerLayout } from "../lib/model-views.ts";
 import { flow, writeFlow } from "../lib/flow.ts";
 import { diff, diffText } from "../lib/diff.ts";
 import { standalonePage } from "../lib/diff-site.ts";
@@ -198,7 +198,9 @@ const modelCmd = Command.make("model", { views: Argument.variadic(Argument.Strin
     const unknown = c.views.filter((id) => !views.some((v) => v.id === id));
     if (unknown.length) return yield* new AtlasError({ message: `no model view ${unknown.join(", ")}; the views are ${views.map((v) => v.id).join(", ")}` });
     const parsed = new Map(m.parsedViews.map((v) => [v.id, v]));
-    console.log(views.filter((v) => !c.views.length || c.views.includes(v.id)).map((v) => drawnViewText(drawnView(v, parsed.get(v.id)))).join("\n\n"));
+    const styles = modelStyles(m.model);
+    const drawn = yield* Effect.forEach(views.filter((v) => !c.views.length || c.views.includes(v.id)), (v) => Effect.map(viewerLayout(v, styles), (laid) => drawnViewText(drawnView(laid, parsed.get(v.id)))));
+    console.log(drawn.join("\n\n"));
 }))).pipe(described("what each model view draws: its nodes and edges, the nodes it draws with no edge, and the edges its rules name that LikeC4 left out"));
 
 const flowCmd = Command.make("flow", {
