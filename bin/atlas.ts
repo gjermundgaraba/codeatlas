@@ -176,7 +176,7 @@ const rules = Command.make("rules", { try: opt(Flag.String("try").pipe(Flag.with
 
 const reflexion = Command.make("reflexion", {
   level: opt(Flag.Literals("level", REFLEXION_LEVELS).pipe(Flag.withDescription("list the rows of this level only (default every level that has rows)"))),
-  class: opt(Flag.Literals("class", REFLEXION_CLASSES).pipe(Flag.withDescription("list the rows of this class only (default drift, unjudged divergences and absences)"))),
+  class: opt(Flag.Literals("class", REFLEXION_CLASSES).pipe(Flag.withDescription("list the rows of this class only (default drift, absences and unjudged divergences)"))),
   evidence: Flag.Int("evidence").pipe(Flag.withDefault(5), Flag.withDescription("file:line examples to print under each row (default 5)")),
   packages: bool("packages", "instead of the rows, list each external package the code imports with the components that import it (with --json too)"),
   json,
@@ -231,7 +231,7 @@ const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argu
 
 function report(r: CheckResult, warnings: boolean) {
   console.log(`check @ ${r.head.slice(0, 8)}: ${plural(r.claims, "claim")}`);
-  const problems = r.problems.filter((p) => !p.pending).sort((a, b) => Number(a.file === "reflexion") - Number(b.file === "reflexion")), pending = r.problems.filter((p) => p.pending);
+  const problems = r.problems.filter((p) => !p.pending), pending = r.problems.filter((p) => p.pending);
   for (const at of new Set([...r.files.map((f) => f.at), ...r.problems.map((p) => p.file)])) {
     const f = r.files.find((x) => x.at === at), mine = problems.filter((p) => p.file === at).length, waiting = pending.filter((p) => p.file === at).length;
     console.log(`  ${at}: ${[f?.claims !== undefined && plural(f.claims, "claim"), f?.size, mine ? plural(mine, "problem") : "no problems", waiting && `${waiting} pending`].filter(Boolean).join("; ")}`);
