@@ -23,7 +23,7 @@ summary: <one line for the home page card>
 
 1. One paragraph: what the system is, in plain words.
 2. `## Bird's-eye view`: how a request or event moves through the system, in 2–4 paragraphs, with the containers view embedded.
-3. `## Codemap`: one bullet per top-level area, bold path first, saying what it owns and naming its key symbols. Link the area's wiki page with `[[wiki/<slug>]]` when one exists.
+3. `## Codemap`: one bullet per top-level area, bold path first, saying what it owns and naming its key symbols. When the atlas has a wiki (`content/pages/wiki/`), link the area's page with `[[wiki/<slug>]]`; without one, the codemap has no links.
 4. `## Flows`: one short subsection per planned flow, in the plan's order, each embedding its walkthrough and saying in two or three sentences what to watch for in it.
 5. `## Cross-cutting concerns`: invariants, error handling, persistence, testing, deployment: the rules a change must respect.
 6. `## Glossary`: the domain words a newcomer will meet, one line each.

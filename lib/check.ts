@@ -112,6 +112,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       for (const x of node.expect) if (evs.every((e) => e.ok) && !text.includes(x)) problem(slug, `${slug}/${node.id}: expected ${JSON.stringify(x)} not in ${node.path} ${JSON.stringify(node.lines)}`);
       claims.push({ id: `${slug}#${node.id}`, key: hash16(slug + "\n" + node.id + "\n" + node.text), kind: "walkthrough", page: slug, line: i + 1, claim: node.text, evidence: evs });
     }
+    if (spec.omits) claims.push({ id: `${slug}#omits`, key: hash16(`${slug}\nomits\n${spec.omits}`), kind: "walkthrough", page: slug, claim: spec.omits, evidence: [] });
     files.push({ at: slug, claims: claims.length - before });
   }
 
@@ -151,15 +152,19 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     const code = new Map<string, EvidenceRange[]>();
     const relations: { where: string; target: string; ranges: EvidenceRange[] }[] = [];
     const generated = (item: any) => (item.tags ?? []).includes("generated");
+    const describe = (item: any): string => item.description?.md ?? item.description?.txt ?? item.description ?? "";
+    const relationEvidence = new Map<string, Evidence[]>();
+    const drawn = (e: any): Evidence[] => e.relations.flatMap((id: string) => relationEvidence.get(id) ?? []);
     for (const [kind, key, item] of items) {
       const label = kind === "relation" ? `${item.source.model} -> ${item.target.model}` : key;
       const where = `${at[`${kind} ${key}`]}: model ${kind} ${label}`;
-      const description = item.description?.md ?? item.description?.txt ?? item.description ?? "";
+      const description = describe(item);
       if (/\bTODO:/.test(`${item.title ?? ""} ${description}`)) todos.push(where);
       const evidence = yield* citations("model", [...String(item.metadata?.evidence ?? "").matchAll(CITE_RE)], where);
       if (!evidence.some((e) => "path" in e)) problem("model", `${where}: cites no lines; its evidence needs a ⟦path#La-Lb⟧ citation (see \`atlas brief model\`)`);
       const ranges = evidence.flatMap((e) => ("path" in e && e.ok ? [e] : []));
       if (kind === "element") code.set(key, ranges);
+      if (kind === "relation") relationEvidence.set(key, evidence);
       if (kind === "relation" && !generated(item) && !crossesNoCode.has(key)) relations.push({ where, target: item.target.model, ranges });
       if (!generated(item)) claims.push({ id: `model/${kind}/${label}`, key: hash16(`model\n${kind}\n${label}`), kind: "model", page: "model", claim: `${item.title ?? label}${description ? ": " + description : ""}`, evidence });
     }
@@ -183,6 +188,14 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const over = overBudget(v._type, nodes, edges);
       if (over) problem("model", `${where}: ${over}, not counting the parent boxes LikeC4 draws around included elements (split it by area, exclude #weak relations and shared utility components, or show the whole picture on the dependency matrix)`);
       for (const e of v.edges ?? []) if (e.label === "[...]") merged.push({ where: `${at[`view ${v.id}`]} ${v.id}`, e });
+      if (generated(v)) continue;
+      const title = [v.title, describe(v)].filter(Boolean).join(": ");
+      if (title) claims.push({ id: `model/view/${v.id}`, key: hash16(`model\nview\n${v.id}\n${title}`), kind: "model", page: "model", claim: title, evidence: [] });
+      for (const e of v.edges ?? []) {
+        if (!e.label || e.label === "[...]" || e.relations.some((id: string) => model.relations[id].title === e.label)) continue;
+        const claim = `${e.source} -> ${e.target}: ${e.label}`;
+        claims.push({ id: `model/view/${v.id}/${e.source} -> ${e.target}`, key: hash16(`model\nview\n${v.id}\n${claim}`), kind: "model", page: "model", claim, evidence: drawn(e) });
+      }
     }
     for (const group of Map.groupBy(merged, ({ e }) => `${e.source} -> ${e.target}`).values()) {
       const { source, target } = group[0]!.e;
