@@ -71,7 +71,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       for (const m of line.matchAll(/\[\[([a-z0-9][a-z0-9/-]*)\]\]/g)) if (!slugs.has(m[1])) problem(file, `${at}: [[${m[1]}]] has no content/pages/${m[1]}.md`, true);
       const groups = citationGroups(line);
       const checked = new Map((yield* Effect.forEach(groups, (g) => Effect.map(citations(file, g.items, at), (evs) => g.items.map((m, i) => [m, evs[i]!] as const)))).flat());
-      for (const g of groups) claims.push({ id: `${slug}#${++n}`, key: hash16(slug + "\n" + g.claim), kind, page: slug, line: li + 1 + offset, claim: g.claim, evidence: g.sentence.map((m) => checked.get(m)!) });
+      for (const g of groups) claims.push({ id: `${slug}#${++n}`, key: hash16(slug + "\n" + g.claim), kind, page: slug, line: li + 1 + offset, claim: g.claim, evidence: g.sentenceCitations.map((m) => checked.get(m)!) });
     }
     files.push({ at: file, claims: n });
   });

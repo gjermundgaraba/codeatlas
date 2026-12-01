@@ -146,10 +146,6 @@ export function markdownLines(text: string) {
 }
 
 interface CitationGroup { textStart: number; index: number; end: number; items: RegExpExecArray[] }
-/** Splits one Markdown line into claims: each claim is the text before a run of citations that are
- *  separated only by spaces, commas, semicolons or parentheses. Shared by `atlas check` and the site,
- *  so the claim ids (<slug>#<n>) the verifier audits are the ones the site badges. `sentence` holds the
- *  citations of every claim in the same sentence, the evidence a claim split mid-sentence is read with. */
 export function citationGroups(line: string) {
   const groups: CitationGroup[] = [];
   let cur: CitationGroup | null = null, last = 0;
@@ -168,8 +164,8 @@ export function citationGroups(line: string) {
     else sentences.push([g]);
   }
   return sentences.flatMap((s) => {
-    const sentence = s.flatMap((g) => g.items);
-    return s.map((g) => ({ ...g, sentence, claim: line.slice(g.textStart, g.index).replace(CITE_RE, "").replace(/^[\s|*\->#\d.]+/, "").replace(/\s+/g, " ").trim() }));
+    const sentenceCitations = s.flatMap((g) => g.items);
+    return s.map((g) => ({ ...g, sentenceCitations, claim: line.slice(g.textStart, g.index).replace(CITE_RE, "").replace(/^[\s|*\->#\d.]+/, "").replace(/\s+/g, " ").trim() }));
   });
 }
 
