@@ -119,23 +119,21 @@ const layoutPass = <R>(graph: Graph<R>, widen: ReadonlyMap<string, number>) => E
 });
 
 export const layoutSequence = <R>(graph: Graph<R>): Laid<R> => {
-  const GAP = 24, SELF = 30, ROW = 36;
+  const GAP = 24, ROW = 36;
   const lanes = graph.boxes.map((box) => ({ box, ...size(box) }));
   const index = new Map(lanes.map((l, i) => [l.box.id, i]));
   const messages = graph.arrows.map((arrow, i) => {
     const label = `${i + 1}. ${arrow.label ?? ""}`;
     return { arrow, label, a: index.get(arrow.from)!, b: index.get(arrow.to)!, w: label.length * SMALL.char };
   });
-  const selfAt = (j: number) => messages.filter((m) => m.a === j && m.b === j);
   const xs: number[] = [];
   lanes.forEach((l, i) => xs.push(i === 0 ? l.w / 2 : Math.max(
     xs[i - 1] + (lanes[i - 1].w + l.w) / 2 + GAP,
-    ...messages.filter((m) => m.a !== m.b && Math.max(m.a, m.b) === i).map((m) => xs[Math.min(m.a, m.b)] + m.w + 16),
-    ...selfAt(i - 1).map((m) => xs[i - 1] + SELF + m.w + 8),
+    ...messages.filter((m) => Math.max(m.a, m.b) === i).map((m) => xs[Math.min(m.a, m.b)] + m.w + 16),
   )));
   const last = lanes.length - 1, h = Math.max(...lanes.map((l) => l.h)), top = h + 24, bottom = top + messages.length * ROW;
   const out: Laid<R> = {
-    width: Math.ceil(Math.max(xs[last] + lanes[last].w / 2, ...selfAt(last).map((m) => xs[last] + SELF + m.w))),
+    width: Math.ceil(xs[last] + lanes[last].w / 2),
     height: bottom + 4,
     boxes: lanes.map((l, i) => ({ box: l.box, x: xs[i] - l.w / 2, y: 0, w: l.w, h })),
     wires: xs.map((x) => ({ points: [{ x, y: h }, { x, y: bottom }], arrow: null })),
@@ -143,13 +141,8 @@ export const layoutSequence = <R>(graph: Graph<R>): Laid<R> => {
   };
   messages.forEach((m, i) => {
     const y = top + i * ROW + ROW / 2, a = xs[m.a], b = xs[m.b];
-    if (m.a === m.b) {
-      out.wires.push({ points: [{ x: a, y: y - 6 }, { x: a + 24, y: y - 6 }, { x: a + 24, y: y + 6 }, { x: a + 2, y: y + 6 }], arrow: m.arrow });
-      out.labels.push({ x: a + SELF, y: y - 5, lines: [m.label], anchor: "start", arrow: m.arrow });
-    } else {
-      out.wires.push({ points: [{ x: a, y }, { x: b + (b > a ? -2 : 2), y }], arrow: m.arrow });
-      out.labels.push({ x: (a + b) / 2, y: y - 5, lines: [m.label], anchor: "middle", arrow: m.arrow });
-    }
+    out.wires.push({ points: [{ x: a, y }, { x: b + (b > a ? -2 : 2), y }], arrow: m.arrow });
+    out.labels.push({ x: (a + b) / 2, y: y - 5, lines: [m.label], anchor: "middle", arrow: m.arrow });
   });
   return out;
 };

@@ -69,7 +69,7 @@ export const WalkthroughNode = Schema.Struct({
   label: Schema.String,
   sub: orEmpty,
   path: Schema.String,
-  lines: Schema.Array(Schema.Tuple([Schema.Number, Schema.optionalKey(Schema.Number)])),
+  lines: Schema.Array(Schema.Tuple([Schema.Int, Schema.optionalKey(Schema.Int)])),
   expect: Schema.Array(Schema.String),
   text: Schema.String,
   boundary: Schema.optionalKey(Schema.Struct({ kind: Schema.String, note: Schema.String })),
@@ -90,6 +90,8 @@ export const WalkthroughFile = Schema.Struct({
   quiz: none(Schema.Struct({ q: Schema.String, options: Schema.Array(Schema.String), answer: Schema.Number, why: Schema.String, node: Schema.String })),
   flow: scaffold,
 });
+export const walkthroughLanes = (w: typeof WalkthroughFile.Type) => [...new Set(w.steps.flatMap((s) => [s.from, s.to]).filter(Boolean))];
+export const pinsLines = (file: string, expect: string) => file.indexOf(expect) === file.lastIndexOf(expect);
 
 export const ChangeNarration = Schema.Struct({
   intent: orEmpty,

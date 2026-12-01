@@ -4,7 +4,7 @@ import { exists, listFiles, readText, remove, trackedFiles, writeJSON, writeJSON
 import { loadFacts, readChange, type Facts } from "./load-facts.ts";
 import { CITE_RE, citedRange, describeSize, hash16, overBudget, sample } from "./util.ts";
 import { within } from "./model-views.ts";
-import { CHARTS, EMBED_RE, citationGroups, uncitedEndings, loadAudits, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type Problem, type Evidence, type EvidenceRange, type LineEvidence, type ParsedDiagram } from "./content.ts";
+import { CHARTS, EMBED_RE, citationGroups, pinsLines, walkthroughLanes, uncitedEndings, loadAudits, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type Problem, type Evidence, type EvidenceRange, type LineEvidence, type ParsedDiagram } from "./content.ts";
 import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
 import { parseRules, ruleFacts, runRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./query.ts";
@@ -38,6 +38,8 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     const L = yield* read(p);
     if (!L) return fail("missing at atlas commit");
     if (a < 1 || b < a || b > L.length) return fail(`range outside 1-${L.at(-1) === "" ? L.length - 1 : L.length}`);
+    const first = L[a - 1]!.trim();
+    if (/^([)\]}][)\]},;.\s]*)?$/.test(first)) return fail(`starts on ${first ? `\`${first}\`` : "a blank line"}, which says nothing; start the range at the line the claim is about`);
     return { path: p, start: a, end: b, ok: true, sha256: hash16(L.slice(a - 1, b).join("\n")) } satisfies LineEvidence;
   });
   const citations = (file: string, items: RegExpExecArray[], where: string, read: Lines = lines): Io<Evidence[]> => Effect.forEach(items, (m) => m[4]
@@ -97,7 +99,12 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     if ([spec, ...nodes].some((x) => x.flow !== undefined)) problem(slug, `${slug}: delete the flow fields \`atlas flow\` left once every step is written`);
     const steps = spec.steps.length;
     if (steps < 3 || steps > 12) problem(slug, `${slug}: ${steps} main steps (3-12; branches do not count)`);
-    for (const s of spec.steps) if (!s.from || !s.to) problem(slug, `${slug}/${s.id}: name its from and to, the parts of the system its arrow in the diagram joins`);
+    for (const s of spec.steps) {
+      if (!s.from || !s.to) problem(slug, `${slug}/${s.id}: name its from and to, the parts of the system its arrow in the diagram joins`);
+      else if (s.from === s.to) problem(slug, `${slug}/${s.id}: its arrow starts and ends at ${s.from}; point its to at what it hands work to, or make it a branch of the step that calls it`);
+    }
+    const lanes = walkthroughLanes(spec);
+    if (lanes.length > 8) problem(slug, `${slug}: ${lanes.length} lanes (${lanes.join(", ")}), at most 8; merge parts a reader need not tell apart`);
     const ids = new Set(nodes.map((n) => n.id));
     for (const q of spec.quiz) {
       if (!ids.has(q.node)) problem(slug, `${slug}: quiz node ${q.node} is not a node`);
@@ -111,7 +118,10 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const evs = yield* Effect.forEach(node.lines, ([a, b]) => evidenceFor(slug, node.path, a, b ?? a, `${slug}/${node.id}`));
       const L = (yield* lines(node.path)) ?? [];
       const text = evs.filter((e) => e.ok).flatMap((e) => L.slice(e.start - 1, e.end)).join("\n");
-      for (const x of node.expect) if (evs.every((e) => e.ok) && !text.includes(x)) problem(slug, `${slug}/${node.id}: expected ${JSON.stringify(x)} not in ${node.path} ${JSON.stringify(node.lines)}`);
+      if (evs.every((e) => e.ok)) for (const x of node.expect) {
+        if (!text.includes(x)) problem(slug, `${slug}/${node.id}: expected ${JSON.stringify(x)} not in ${node.path} ${JSON.stringify(node.lines)}`);
+        else if (!pinsLines(L.join("\n"), x)) problem(slug, `${slug}/${node.id}: expect ${JSON.stringify(x)} occurs more than once in ${node.path}, so it would still match if the lines moved; expect text only these lines have`);
+      }
       claims.push({ id: `${slug}#${node.id}`, key: hash16(slug + "\n" + node.id + "\n" + node.text), kind: "walkthrough", page: slug, line: i + 1, claim: node.text, evidence: evs });
     }
     if (spec.title) titleClaim("walkthrough", slug, spec.title, before);

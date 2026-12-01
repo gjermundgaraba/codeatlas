@@ -10,13 +10,13 @@ before(() => {
   const config = JSON.parse(f.read("atlas.json"));
   f.write("atlas.json", JSON.stringify({ ...config, model: { containers: [{ id: "store", title: "Store", paths: ["packages/store/"] }, { id: "api", title: "API", paths: ["packages/api/"] }], components: [{ container: "api", id: "src", title: "API", paths: ["^packages/api/"] }] } }));
   assert.equal(f.atlas("analyze").code, 0);
-  f.write("content/pages/orders.md", "# Orders\n\nsaveOrder pushes the order. ⟦packages/store/src/orders.ts#L3-L4⟧\n\nIt closes here. ⟦packages/store/src/orders.ts#L6⟧\n\nhealth says ok. ⟦packages/api/src/health.ts#L1-L3⟧\n");
+  f.write("content/pages/orders.md", "# Orders\n\nsaveOrder pushes the order. ⟦packages/store/src/orders.ts#L3-L4⟧\n\nIt returns the id. ⟦packages/store/src/orders.ts#L5⟧\n\nhealth says ok. ⟦packages/api/src/health.ts#L1-L3⟧\n");
   const c = f.atlas("check", "--no-model");
   assert.equal(c.code, 0, c.out);
   f.writeRepo("packages/store/src/audit/log.ts", "export function record(event: string) {\n  console.log(event);\n}\n");
   f.writeRepo("packages/billing/package.json", JSON.stringify({ name: "@shop/billing" }));
   f.writeRepo("packages/billing/src/invoice.ts", 'import { saveOrder } from "../../store/src/orders.js";\n\nexport const invoice = saveOrder;\n');
-  f.writeRepo("packages/store/src/orders.ts", 'import { db } from "./db.js";\nimport { record } from "./audit/log.js";\n\nexport function saveOrder(order: { id: string }) {\n  db.push(order);\n  record("saved " + order.id);\n  return order.id;\n}\n\nexport function countOrders() {\n  return db.length;\n}\n');
+  f.writeRepo("packages/store/src/orders.ts", 'import { db } from "./db.js";\nimport { record } from "./audit/log.js";\n\nexport function saveOrder(order: { id: string }) {\n  db.push(order);\n  record("saved " + order.id);\n  return order.id;\n}\n\nexport function idOf(order: { id: string }) {\n  return order.id;\n}\n');
   fs.rmSync(path.join(f.repo, "packages/api/src/health.ts"));
   f.git("add", "-A");
   f.git("commit", "-qm", "Audit every saved order");
@@ -36,7 +36,7 @@ test("names the new dependency between components, with the import line behind i
 
 test("sorts declarations into added, edited and removed", () => {
   const by = Object.fromEntries(r.decls.map((d) => [d.name, d.change]));
-  assert.deepEqual(by, { record: "added", invoice: "added", countOrders: "added", saveOrder: "edited", health: "removed" });
+  assert.deepEqual(by, { record: "added", invoice: "added", idOf: "added", saveOrder: "edited", health: "removed" });
 });
 
 test("claims citing a deleted file are stale, and refresh relinks only a block it finds once", () => {
@@ -45,7 +45,7 @@ test("claims citing a deleted file are stale, and refresh relinks only a block i
   assert.equal(rf.code, 0, rf.out);
   const page = f.read("content/pages/orders.md");
   assert.match(page, /orders\.ts#L4-L5⟧/);
-  assert.match(page, /orders\.ts#L6⟧/, "a lone } appears twice at HEAD, so it is not moved");
+  assert.match(page, /orders\.ts#L5⟧/, "return order.id appears twice at HEAD, so it is not moved");
   fs.rmSync(path.join(f.dir, "content/pages/orders.md"));
 });
 
