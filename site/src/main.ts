@@ -28,6 +28,7 @@ const withFacts = (el: HTMLElement, mount: (facts: ExploreFacts) => Layer.Layer<
       return Layer.empty;
     })),
   ));
+for (const f of each("figure.model-view")) f.scrollLeft = (f.scrollWidth - f.clientWidth) / 2;
 const popoverHost = document.body.appendChild(document.createElement("div"));
 
 addEventListener("message", (m: MessageEvent) => {

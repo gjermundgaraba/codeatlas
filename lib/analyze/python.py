@@ -1,6 +1,7 @@
 import ast
 import json
 import os
+import re
 import sys
 import tomllib
 
@@ -91,6 +92,8 @@ def file_facts(f, tree):
 
 file_out = {f: file_facts(f, t) for f, t in parsed.items()}
 file_out.update({f: {"defs": [], "imports": [], "parseError": e} for f, e in parse_errors.items()})
+runner = re.compile(listing["testRunner"])
+tests |= {f for f, v in file_out.items() if any(i.get("external") and runner.match(i["spec"]) for i in v["imports"])}
 trees = {f: t for f, t in parsed.items() if f not in tests}
 
 scopes, classes = {}, {}
@@ -324,4 +327,4 @@ for s in sites:
         key = f"{s['file']}#{s['iface']}"
         s["dispatch"] = {"kind": "iface", "key": key}
         iface_impls.setdefault(key, {})[s["member"]] = s.pop("candidates")
-print(json.dumps({"files": file_out, "calls": {"scopes": scopes, "sites": sites, "ifaceImpls": iface_impls, "entries": entries}}))
+print(json.dumps({"files": file_out, "tests": sorted(tests), "calls": {"scopes": scopes, "sites": sites, "ifaceImpls": iface_impls, "entries": entries}}))

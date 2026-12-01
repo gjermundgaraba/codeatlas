@@ -147,11 +147,12 @@ const rules = Command.make("rules", { try: opt(Flag.String("try").pipe(Flag.with
     if (c.json) { process.stdout.write(JSON.stringify(r.rules, null, 2) + "\n"); return; }
     for (const p of r.parseProblems) console.log(p);
     const show = (label: string, v: Violation, indent: string) => {
-      console.log(`${indent}${label}${violationLabel(v)}${v.cycle ? `  (${v.members!.length} nodes in the cycle group: ${v.members!.join(", ")})` : v.count > 1 ? `  (${v.count} edges)` : ""}`);
+      console.log(`${indent}${label}${violationLabel(v)}${v.cycle ? `  (a group of ${v.members!.length} joined by ${v.count} edges: ${v.members!.join(", ")})` : v.count > 1 ? `  (${v.count} edges)` : ""}`);
       for (const e of v.evidence) console.log(`${indent}    ${e.file}:${e.line}  ${e.what}`);
+      if (v.cycle && v.count > v.evidence.length) console.log(`${indent}    … ${v.count - v.evidence.length} more edges inside the group`);
     };
     for (const x of r.rules) {
-      console.log(`\n${x.id}: ${x.status!.toUpperCase()}  (${x.checked} edges examined${x.skippedTests ? `, ${x.skippedTests} from test files skipped (tests: include checks them)` : ""}; ${x.violations.length} violations, ${x.exceptions.length} known exceptions)`);
+      console.log(`\n${x.id}: ${x.status!.toUpperCase()}  (${x.checked} edges examined${x.skippedTests ? `, ${x.skippedTests} from test files skipped (tests: include checks them)` : ""}; ${plural(x.violations.length, "violation")}, ${plural(x.exceptions.length, "known exception")})`);
       for (const e of x.errors) console.log(`  error: ${e}`);
       for (const v of x.violations) show("violation: ", v, "  ");
       for (const e of x.exceptions) {
@@ -160,7 +161,7 @@ const rules = Command.make("rules", { try: opt(Flag.String("try").pipe(Flag.with
       }
       for (const e of x.staleExceptions) console.log(`  stale exception at ${e.at}: ${e.from} -> ${e.to} (matches nothing; remove it)`);
     }
-    console.log(`\n${r.summary.rules} rules: ${describeRules(r.summary)}`);
+    console.log(`\n${plural(r.summary.rules, "rule")}: ${describeRules(r.summary)}`);
     if (r.problems.length) process.exitCode = 1;
 }))).pipe(described("evaluates content/rules.md (or one draft rule with --try \"<rule>\") and lists every violation"));
 

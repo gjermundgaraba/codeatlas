@@ -13,15 +13,20 @@ const PROVIDE = new Set(["effect", "scoped", "succeed", "sync", "effectDiscard",
 const LAYER_ARGUMENTS = /^Layer\.(provide|provideMerge|merge|mergeAll)$/;
 const ROUTE_RE = /^(HttpRouter|HttpApiEndpoint|Router)\.(add|get|post|put|patch|del|delete|all|route|head|options)$/;
 
+const externalRef = ({ ts, sym, importOf, text }: TsContext, expr: ts.Expression) => {
+  let head: ts.Expression = expr;
+  while (ts.isPropertyAccessExpression(head)) head = head.expression;
+  const imp = ts.isIdentifier(head) ? importOf(sym(head)) : null;
+  return imp?.external ? { name: text(expr), module: imp.spec, imported: imp.name, member: head !== expr } : null;
+};
+const isLayerModule = (r: { module: string; imported: string | null }) => r.module === "effect/Layer" || (r.module === "effect" && r.imported === "Layer");
+
 export function serviceLookup(ctx: TsContext, services: ReadonlySet<string>) {
-  const { ts, declOfNode, topNode, symbolTarget, sym, importOf, text } = ctx;
+  const { ts, declOfNode, topNode, symbolTarget, sym } = ctx;
   const service = (id: string | null | undefined): ServiceRef | null => (id && services.has(id) ? { kind: "service", id } : null);
   const external = (expr: ts.Expression): ServiceRef | null => {
-    let left: ts.Expression = expr;
-    while (ts.isPropertyAccessExpression(left)) left = left.expression;
-    const imp = ts.isIdentifier(left) ? importOf(sym(left)) : null;
-    const name = text(expr);
-    return imp?.external && /^[A-Z]\w*(\.[A-Z]\w*)*$/.test(name) && !CONTEXT_RE.test(name) ? { kind: "external", name, module: imp.spec } : null;
+    const r = externalRef(ctx, expr);
+    return r && /^[A-Z]\w*(\.[A-Z]\w*)*$/.test(r.name) && !CONTEXT_RE.test(r.name) ? { kind: "external", name: r.name, module: r.module } : null;
   };
   return (expr: ts.Expression): ServiceRef | null => {
     if (expr.kind === ts.SyntaxKind.ThisKeyword) return service(declOfNode.get(topNode(expr)));
@@ -96,6 +101,11 @@ export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) =>
     const top = symbolTarget(sym(holder));
     if (top) layer(top + member, d);
   };
+  const libraryLayer = (x: ts.Expression) => {
+    const r = externalRef(ctx, ts.isCallExpression(x) ? x.expression : x);
+    return r?.member && !isLayerModule(r) ? r.name : null;
+  };
+  const libraryLayersByOwner = new Map<string, Set<string>>();
   const serviceIn = (expr: ts.Expression) => { const r = lookup(unwrap(expr)); return r?.kind === "service" ? r.id : null; };
   const makers = new Map<ts.Node, string>();
   const returns = (fn: ts.Node): ts.Expression[] => {
@@ -144,7 +154,11 @@ export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) =>
             if (d && ts.isVariableDeclaration(d) && d.initializer) makers.set(unwrap(d.initializer), made);
           }
         }
-        if (LAYER_ARGUMENTS.test(callee)) for (const a of n.arguments) layerArgument(unwrap(a));
+        if (LAYER_ARGUMENTS.test(callee)) for (const a of n.arguments) {
+          layerArgument(unwrap(a));
+          const lib = libraryLayer(unwrap(a)), o = ownerOf(n);
+          if (lib) (libraryLayersByOwner.get(o) ?? libraryLayersByOwner.set(o, new Set()).get(o)!).add(`external:${lib}`);
+        }
         if (/^Layer\./.test(callee) || /\.pipe$/.test(callee)) { const o = ownerOf(n); if (!compositeCallByOwner.has(o)) compositeCallByOwner.set(o, n); }
         if (/^(Effect\.provideService|Context\.(add|make)|Layer\.succeedContext)$/.test(callee)) for (const a of n.arguments) { const s = serviceOf(a); if (s && services[s]) (inlineProvidersByService[s] ??= new Set()).add(ownerOf(n)); }
         const lit = n.arguments.filter((a) => ts.isStringLiteralLike(a) || ts.isTemplateExpression(a)).map((a) => stringOf(a, "*"));
@@ -206,10 +220,11 @@ export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) =>
       if (!(ts.isPropertyAccessExpression(n) && unitRef(n))) ts.forEachChild(n, walk);
     };
     walk(top);
-    if (!found.size) continue;
+    const libraries = libraryLayersByOwner.get(owner) ?? [];
+    if (!found.size && !layers[owner]) continue;
     const L = layer(owner, call);
-    if (!L.kinds.size) L.kinds.add(owner.endsWith("#(top-level)") ? "program" : "composite");
-    for (const r of found) L.composes.add(r);
+    if (found.size && !L.kinds.size) L.kinds.add(owner.endsWith("#(top-level)") ? "program" : "composite");
+    for (const r of [...found, ...libraries]) L.composes.add(r);
   }
 
   for (const u of uses.values()) if (u.to.startsWith("external:")) externals[u.to.slice(9)]?.requiredBy.add(u.from);

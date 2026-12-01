@@ -3,7 +3,7 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import { marked } from "marked";
 import { diffLines } from "diff";
-import { CITE_RE, ROOT, citation, citedRange, esc, q, type CitedMap } from "./util.ts";
+import { CITE_RE, ROOT, citation, citedRange, esc, plural, q, type CitedMap } from "./util.ts";
 import { loadFacts, copyFile, exists, listFiles, makeDirectory, readDirectory, readJSON, readJSONL, readText, remove, likec4, loadLines, writeText, type Atlas } from "./io.ts";
 import type { Reflexion } from "./reflexion.ts";
 import type { Change } from "./diff.ts";
@@ -331,7 +331,7 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
       ...walkthroughs.map((w) => card(`walkthroughs/${w.id}.html`, w.spec.label ?? w.id, w.spec.title)),
       ...(modelViews.length ? [card("architecture.html", "Architecture model", `${modelViews.length} views, every item with evidence`)] : []),
       card("facts.html", "Structure and history", "Hotspots, co-change coupling, clusters vs folders"),
-      ...(rules ? [card("invariants.html", "Invariants", `${rules.summary.rules} architecture rules: ${describeRules(rules.summary)}`)] : []),
+      ...(rules ? [card("invariants.html", "Invariants", `${plural(rules.summary.rules, "architecture rule")}: ${describeRules(rules.summary)}`)] : []),
       ...(hasReflexion ? [card("reflexion.html", "Declared vs actual", "The architecture model checked against the dependencies in the code")] : []),
       ...explore.cards(card),
       ...(pages.some((p) => p.kind === "wiki") ? [card(`${pages.find((p) => p.kind === "wiki")!.slug}.html`, "Wiki", `${pages.filter((p) => p.kind === "wiki").length} pages, one per subsystem`)] : []),
