@@ -271,10 +271,12 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     if (!modelStats && row.id.startsWith("model/")) continue;
     const fixed = fixedKeys.has(row.key);
     const c = byKey.get(row.key);
-    if (!c && !fixed) { problem(`audits/${file}`, `${file}: audit row ${row.id} matches no current claim; re-audit the claim with a row for its current text and "supersedes": "${row.key}", or append a fix row for it`); continue; }
-    const page = c?.page ?? row.id.split("#")[0]!;
-    audits.push({ page, claim: c?.id, verdict: row.verdict, note: row.note, by: row.by, ...(fixed && { fixed }) });
-    if (row.verdict === "wrong" && !fixed) problem(page, `${c?.id ?? row.id}: audited wrong: ${row.note}; fix the claim, then append {"key": "${row.key}", "fixed": true} to content/audits/fixes.jsonl`);
+    if (!c) {
+      if (!fixed) problem(`audits/${file}`, `${file}: audit row ${row.id} matches no current claim; re-audit the claim with a row for its current text and "supersedes": "${row.key}", or append a fix row for it`);
+      continue;
+    }
+    audits.push({ page: c.page, claim: c.id, verdict: row.verdict, note: row.note, by: row.by, ...(fixed && { fixed }) });
+    if (row.verdict === "wrong" && !fixed) problem(c.page, `${c.id}: audited wrong: ${row.note}; fix the claim, then append {"key": "${row.key}", "fixed": true} to content/audits/fixes.jsonl`);
   }
 
   yield* writeJSONL(atlas.build("claims.jsonl"), claims.map((c) => ({ head, ...c })));

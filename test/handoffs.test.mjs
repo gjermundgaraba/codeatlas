@@ -59,6 +59,7 @@ test("a divergence that is not weak fails check until it is declared or judged d
   fs.rmSync(path.join(f.dir, "content/model/intended.c4"));
   const c = f.atlas("check");
   assert.equal(c.code, 1, c.out);
+  assert.match(c.out, /^no problems\n2 pending, waiting on .*the Reflexion writer.*nothing in them is broken/m, "a run with only pending items reads as waiting, not broken");
   assert.match(c.out, /reflexion divergence \(container\): system\.api -> system\.store is not declared.*reflexion\.drift.*reflexion\.undocumented/);
   setConfig((x) => { x.reflexion = { undocumented: [{ from: "system.api", to: "system.store" }] }; });
   assert.match(f.atlas("check").out, /^reflexion: container: 1 undocumented; component: 1 undocumented/m);
@@ -246,7 +247,7 @@ test("a claim audited wrong or partial, then rewritten and marked fixed, passes 
   assert.equal(reaudited.code, 0, reaudited.out);
   assert.match(reaudited.out, /audits: 1 audited \(1 confirmed\)/, "a re-audit replaces the stale row it supersedes");
   for (const verdict of ["wrong", "partial"]) {
-    f.write("content/audits/v1.jsonl", JSON.stringify({ ...row, verdict }) + "\n");
+    f.write("content/audits/v1.jsonl", [{ ...row, verdict }, { ...reaudit, supersedes: undefined }].map((r) => JSON.stringify(r)).join("\n") + "\n");
     f.write("content/audits/fixes.jsonl", JSON.stringify({ key: row.key, fixed: true }) + "\n");
     const fixed = f.atlas("check");
     assert.equal(fixed.code, 0, fixed.out);
@@ -254,8 +255,8 @@ test("a claim audited wrong or partial, then rewritten and marked fixed, passes 
   f.write("content/audits/v2.jsonl", JSON.stringify({ id: modelClaim.id, key: modelClaim.key, text: modelClaim.claim, verdict: "confirmed", note: "", by: "v2" }) + "\n");
   const built = f.atlas("build", "--no-model");
   assert.equal(built.code, 0, `--no-model skips the model's audit rows with the model: ${built.out}`);
-  assert.match(built.out, /audits: 1 audited \(1 partial; 1 fixed\)/, "a fixed row whose claim changed still counts");
-  assert.match(f.read("build/site/overview.html"), /<span>1 audited \(1 partial; 1 fixed\)<\/span>/, "the page counts the audits check counts");
+  assert.match(built.out, /audits: 1 audited \(1 confirmed\)/, "a fixed row whose claim is gone no longer counts against the current claims");
+  assert.match(f.read("build/site/overview.html"), /<span>1 audited \(1 confirmed\)<\/span>/, "the page counts the audits check counts");
   for (const file of ["v1.jsonl", "v2.jsonl", "fixes.jsonl"]) fs.rmSync(path.join(f.dir, "content/audits", file));
 });
 

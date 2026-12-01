@@ -248,7 +248,7 @@ function report(r: CheckResult) {
   console.log(problems.length ? `${problems.length} problems:` : "no problems");
   for (const p of problems.slice(0, 60)) console.log("  " + p.text);
   if (problems.length > 60) console.log(`  … ${problems.length - 60} more`);
-  if (pending.length) console.log(`${pending.length} pending: check fails until the content they name is written or they are judged:`);
+  if (pending.length) console.log(`${pending.length} pending, waiting on another writer to write the content they name or on the Reflexion writer to judge them; nothing in them is broken, but check exits 1 until then:`);
   for (const p of pending) console.log("  " + p.text);
 }
 

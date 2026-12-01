@@ -104,7 +104,7 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, audits, r
   const claimById = new Map(claims.map((c) => [c.id, c]));
   const bySlug = new Map(pages.map((p) => [p.slug, p]));
   const agentFiles = [...drafts.keys()];
-  const auditOf = new Map(audits.flatMap((a) => (a.claim ? [[a.claim, a] as const] : [])));
+  const auditOf = new Map(audits.map((a) => [a.claim, a]));
   const pageAudits = (page: string) => audits.filter((a) => a.page === page);
   const allAudits = auditTally(audits);
 
