@@ -57,15 +57,10 @@ export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ "&": 
 export const CITE_RE = /⟦([^⟧#]+)#L(\d+)(?:-L(\d+))?⟧|commit:([0-9a-f]{7,40})\b/g;
 
 export const GRAPH_BUDGET = { nodes: 12, edgesPerNode: 2 };
-const budget = (nodes: number) => {
-  const edges = GRAPH_BUDGET.edgesPerNode * nodes;
-  return { nodes: GRAPH_BUDGET.nodes, edges, limit: `${GRAPH_BUDGET.nodes} nodes and ${GRAPH_BUDGET.edgesPerNode} edges per node, ${edges} for ${plural(nodes, "node")}` };
-};
-export const describeSize = (nodes: number, edges: number) => `${plural(nodes, "node")} and ${plural(edges, "edge")}, at most ${budget(nodes).limit}`;
-export function overBudget(nodes: number, edges: number): string | null {
-  const b = budget(nodes);
-  return nodes <= b.nodes && edges <= b.edges ? null : `${plural(nodes, "node")} and ${plural(edges, "edge")}; keep it to ${b.limit}`;
-}
+const limit = (nodes: number) => `${GRAPH_BUDGET.nodes} nodes and ${GRAPH_BUDGET.edgesPerNode} edges per node, ${GRAPH_BUDGET.edgesPerNode * nodes} for ${plural(nodes, "node")}`;
+export const describeSize = (nodes: number, edges: number) => `${plural(nodes, "node")} and ${plural(edges, "edge")}, at most ${limit(nodes)}`;
+export const overBudget = (nodes: number, edges: number) =>
+  nodes <= GRAPH_BUDGET.nodes && edges <= GRAPH_BUDGET.edgesPerNode * nodes ? null : `${plural(nodes, "node")} and ${plural(edges, "edge")}; keep it to ${limit(nodes)}`;
 
 export const pluralWord = (n: number, word: string, many = word + "s") => (n === 1 ? word : many);
 export const plural = (n: number, word: string, many?: string) => `${n} ${pluralWord(n, word, many)}`;
