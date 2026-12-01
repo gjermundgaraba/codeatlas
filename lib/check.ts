@@ -112,6 +112,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       for (const x of node.expect) if (evs.every((e) => e.ok) && !text.includes(x)) problem(slug, `${slug}/${node.id}: expected ${JSON.stringify(x)} not in ${node.path} ${JSON.stringify(node.lines)}`);
       claims.push({ id: `${slug}#${node.id}`, key: hash16(slug + "\n" + node.id + "\n" + node.text), kind: "walkthrough", page: slug, line: i + 1, claim: node.text, evidence: evs });
     }
+    if (spec.title) claims.push({ id: `${slug}#title`, key: hash16(`${slug}\ntitle\n${spec.title}`), kind: "walkthrough", page: slug, claim: spec.title, evidence: claims.slice(before).flatMap((c) => c.evidence) });
     if (spec.omits) claims.push({ id: `${slug}#omits`, key: hash16(`${slug}\nomits\n${spec.omits}`), kind: "walkthrough", page: slug, claim: spec.omits, evidence: [] });
     files.push({ at: slug, claims: claims.length - before });
   }
@@ -190,7 +191,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       for (const e of v.edges ?? []) if (e.label === "[...]") merged.push({ where: `${at[`view ${v.id}`]} ${v.id}`, e });
       if (generated(v)) continue;
       const title = [v.title, describe(v)].filter(Boolean).join(": ");
-      if (title) claims.push({ id: `model/view/${v.id}`, key: hash16(`model\nview\n${v.id}\n${title}`), kind: "model", page: "model", claim: title, evidence: [] });
+      if (title) claims.push({ id: `model/view/${v.id}`, key: hash16(`model\nview\n${v.id}\n${title}`), kind: "model", page: "model", claim: title, evidence: (v.edges ?? []).flatMap(drawn) });
       for (const e of v.edges ?? []) {
         if (!e.label || e.label === "[...]" || e.relations.some((id: string) => model.relations[id].title === e.label)) continue;
         const claim = `${e.source} -> ${e.target}: ${e.label}`;

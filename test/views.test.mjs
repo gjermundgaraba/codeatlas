@@ -175,7 +175,9 @@ test("the guide needs at least three diagrams, a walkthrough is drawn as one wit
   assert.deepEqual(drawn.edges.map((e) => e.label), ["step parse", "step keep", "step reply"]);
   assert.deepEqual(drawn.nodes.map((n) => n.id), ["Client", "API", "orders table"]);
   assert.deepEqual(drawn.edges.map((e) => `${e.from}>${e.to}`), ["Client>API", "API>orders table", "API>Client"]);
-  assert.ok(f.read("build/claims.jsonl").includes('"id":"walkthrough/order#omits"'), "a walkthrough's omits sentence is a claim the verifier audits");
+  const title = f.read("build/claims.jsonl").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((c) => c.id === "walkthrough/order#title");
+  assert.deepEqual(title?.evidence.map((e) => `${e.path}#L${e.start}-L${e.end}`), ["packages/api/src/server.ts#L3-L6", "packages/store/src/db.ts#L1-L1", "packages/api/src/server.ts#L5-L5"], "a walkthrough's title is a claim citing its steps");
+  assert.match(f.read("build/site/claims.html").replace(/<[^>]+>/g, " "), /\b1\s+uncited claims/, "the claims page counts the omits sentence, the one claim without evidence, apart from the cited ones");
 
   f.write(guide, `${intro.replace("![Order flow](walkthrough:order)", "")}\n![Lost](model:nosuch)\n\n![Gone](walkthrough:nosuch)\n`);
   f.write("content/walkthroughs/order.json", order(""));
