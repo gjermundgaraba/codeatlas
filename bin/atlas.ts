@@ -176,7 +176,7 @@ const rules = Command.make("rules", { try: opt(Flag.String("try").pipe(Flag.with
 
 const reflexion = Command.make("reflexion", {
   level: opt(Flag.Literals("level", REFLEXION_LEVELS).pipe(Flag.withDescription("list the rows of this level only (default every level that has rows)"))),
-  class: opt(Flag.Literals("class", REFLEXION_CLASSES).pipe(Flag.withDescription("list the rows of this class only (default divergences and absences)"))),
+  class: opt(Flag.Literals("class", REFLEXION_CLASSES).pipe(Flag.withDescription("list the rows of this class only (default drift, unjudged divergences and absences)"))),
   evidence: Flag.Int("evidence").pipe(Flag.withDefault(5), Flag.withDescription("file:line examples to print under each row (default 5)")),
   packages: bool("packages", "instead of the rows, list each external package the code imports with the components that import it (with --json too)"),
   json,
@@ -189,7 +189,7 @@ const reflexion = Command.make("reflexion", {
     const m = yield* loadModel(atlas).pipe(Effect.catchTag("ModelInvalid", (e) => new AtlasError({ message: `content/model does not validate:\n${e.errors.join("\n")}` })));
     const r = yield* writeReflexion(atlas, m?.model ?? null, yield* loadFacts(atlas));
     process.stdout.write((c.json ? JSON.stringify(r, null, 2) : reflexionText(r, { level: c.level, cls: c.class, evidence: c.evidence })) + "\n");
-}))).pipe(described("declared model vs actual dependencies: convergences, divergences, absences (--level container|component|unit, --class divergence). Each regex in atlas.json reflexion.bind[].imports is tested against an import's full path, so ^@scope/pkg/sub matches a subpath import"));
+}))).pipe(described("declared model vs actual dependencies: drift, unjudged divergences, absences, undocumented and convergences (--level container|component|unit, --class drift). Each regex in atlas.json reflexion.bind[].imports is tested against an import's full path, so ^@scope/pkg/sub matches a subpath import"));
 
 const modelCmd = Command.make("model", { views: Argument.variadic(Argument.String("view")).pipe(Argument.withDescription("the view ids to list (default every view)")) }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const m = yield* loadModel(atlas).pipe(Effect.catchTag("ModelInvalid", (e) => new AtlasError({ message: `content/model does not validate:\n${e.errors.join("\n")}` })));
@@ -243,7 +243,7 @@ function report(r: CheckResult, warnings: boolean) {
   if (r.rules) console.log(`rules: ${r.rules.summary.rules} (${describeRules(r.rules.summary)}); details in build/rules.json and \`atlas rules\``);
   const rx = r.model?.reflexion;
   const found = rx && describeReflexion(rx);
-  if (found) console.log(`reflexion: ${found}; \`atlas reflexion\` lists them`);
+  if (found) console.log(`reflexion: ${found}; \`atlas reflexion --class <class>\` lists them`);
   if (warnings) for (const x of rx?.warnings ?? []) console.log("warning: " + x.text);
   console.log(problems.length ? `${problems.length} problems:` : "no problems");
   for (const p of problems.slice(0, 60)) console.log("  " + p.text);

@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-import { REFLEXION_CLASSES as CLASSES, ReflexionLevel } from "../../lib/facts.ts";
+import { REFLEXION_CLASSES as CLASSES, REFLEXION_CLASS_LABELS, ReflexionLevel } from "../../lib/facts.ts";
 
 const OpenRow = Command.make("OpenRow", { args: { row: Schema.String } }, ({ row }) => Effect.sync(() => {
   const tr = document.getElementById(row);
@@ -106,7 +106,7 @@ export const ReflexionView = Html.component({
   },
 });
 
-const Filter = Schema.Struct({ convergence: Schema.Boolean, divergence: Schema.Boolean, absence: Schema.Boolean, weak: Schema.Boolean, query: Schema.String });
+const Filter = Schema.Struct({ ...(Object.fromEntries(CLASSES.map((c) => [c, Schema.Boolean])) as Record<(typeof CLASSES)[number], typeof Schema.Boolean>), weak: Schema.Boolean, query: Schema.String });
 
 const FilterPage = Mount.make("FilterPage", { args: Filter.fields }, (node: HTMLElement, _args, changes) =>
   Stream.runForEach(changes, (f) => Effect.sync(() => {
@@ -128,7 +128,7 @@ export const ReflexionFilter = Html.component({
   model: Filter,
   message: FilterMessage,
 }).make({
-  init: () => ({ convergence: true, divergence: true, absence: true, weak: true, query: "" }),
+  init: () => ({ ...(Object.fromEntries(CLASSES.map((c) => [c, true])) as Record<(typeof CLASSES)[number], boolean>), weak: true, query: "" }),
   update: {
     ToggledClass: ($, { cls, on }) => $.set({ ...$.model, [cls]: on }),
     ToggledWeak: ($, { on }) => $.evolve({ weak: on }),
@@ -136,7 +136,7 @@ export const ReflexionFilter = Html.component({
   },
   view: (h, model) =>
     h.div.class("filter rx-controls").onMount(FilterPage(model)).children(
-      ...CLASSES.map((cls) => h.label.children(h.input.attrs({ type: "checkbox" }).checked(model[cls]).on("change", ({ checked }) => FilterMessage.ToggledClass({ cls, on: checked })), ` ${cls}s`)),
+      ...CLASSES.map((cls) => h.label.children(h.input.attrs({ type: "checkbox" }).checked(model[cls]).on("change", ({ checked }) => FilterMessage.ToggledClass({ cls, on: checked })), ` ${REFLEXION_CLASS_LABELS[cls]}`)),
       h.label.children(h.input.attrs({ type: "checkbox" }).checked(model.weak).on("change", ({ checked }) => FilterMessage.ToggledWeak({ on: checked })), " weak arrows"),
       h.input.attrs({ type: "search", placeholder: "Filter rows", "aria-label": "Filter rows" }).value(model.query).on("input", ({ value }) => FilterMessage.TypedFilter({ query: value })),
     ),

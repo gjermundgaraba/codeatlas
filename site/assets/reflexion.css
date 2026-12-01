@@ -2,11 +2,13 @@
 .rx-view svg { display: block; width: 100%; height: auto; }
 .rx-arrow { fill: none; cursor: pointer; opacity: 0.75; transition: opacity 120ms ease-out; }
 .rx-arrow.convergence { stroke: var(--success); }
-.rx-arrow.divergence { stroke: var(--destructive); }
+.rx-arrow.drift, .rx-arrow.divergence { stroke: var(--destructive); }
+.rx-arrow.undocumented { stroke: var(--muted-foreground); }
 .rx-arrow.absence { stroke: var(--warning); stroke-dasharray: 6 4; }
 .rx-arrow.weak { stroke-dasharray: 2 3; opacity: 0.5; }
 .rx-head.convergence { fill: var(--success); }
-.rx-head.divergence { fill: var(--destructive); }
+.rx-head.drift, .rx-head.divergence { fill: var(--destructive); }
+.rx-head.undocumented { fill: var(--muted-foreground); }
 .rx-head.absence { fill: var(--warning); }
 @media (hover: hover) { .rx-arrow:hover { opacity: 1; } }
 svg.focus .rx-arrow { opacity: 0.06; }
@@ -15,7 +17,8 @@ svg.focus .rx-arrow.on { opacity: 1; }
 .rx-node { cursor: default; outline: none; }
 .rx-node:focus-visible circle { stroke: var(--link); stroke-width: 2; }
 .rx-c.convergence { color: var(--success); }
-.rx-c.divergence { color: var(--destructive); }
+.rx-c.drift, .rx-c.divergence { color: var(--destructive); }
+.rx-c.undocumented { color: var(--muted-foreground); }
 .rx-c.absence { color: var(--warning); }
 .rx-controls label { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; }
 .rx-controls input[type="checkbox"] { min-width: 0; padding: 0; box-shadow: none; margin: 0; }
@@ -26,14 +29,21 @@ svg.focus .rx-arrow.on { opacity: 1; }
 .rx-class { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 9px; }
 .rx-class::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .rx-class.convergence { color: var(--success); box-shadow: 0 0 0 1px color-mix(in srgb, var(--success) 40%, transparent); }
+.rx-class.drift { color: var(--background); background: var(--destructive); }
 .rx-class.divergence { color: var(--destructive); box-shadow: 0 0 0 1px color-mix(in srgb, var(--destructive) 45%, transparent); }
+.rx-class.undocumented { color: var(--muted-foreground); box-shadow: 0 0 0 1px var(--border); }
 .rx-class.absence { color: var(--warning); box-shadow: 0 0 0 1px color-mix(in srgb, var(--warning) 45%, transparent); }
 .rx-weak { font-size: 11px; padding: 0 5px; border-radius: 4px; background: var(--muted); color: var(--muted-foreground); }
 .rx-table details summary { cursor: pointer; }
 .rx-ev { margin: 6px 0; padding-left: 16px; max-height: 360px; overflow: auto; }
 .rx-ev li { margin: 2px 0; }
 .rx-caption { margin: 0 12px 10px; }
+.rx-hide-drift .rx-arrow.drift, .rx-hide-drift .rx-table tr[data-class="drift"] { display: none; }
+.rx-hide-undocumented .rx-arrow.undocumented, .rx-hide-undocumented .rx-table tr[data-class="undocumented"] { display: none; }
 .rx-hide-convergence .rx-arrow.convergence, .rx-hide-convergence .rx-table tr[data-class="convergence"] { display: none; }
 .rx-hide-divergence .rx-arrow.divergence, .rx-hide-divergence .rx-table tr[data-class="divergence"] { display: none; }
 .rx-hide-absence .rx-arrow.absence, .rx-hide-absence .rx-table tr[data-class="absence"] { display: none; }
 .rx-hide-weak .rx-arrow.weak, .rx-hide-weak .rx-table tr[data-weak="1"] { display: none; }
+.rx-drift { max-width: 76ch; padding: 10px 14px; border-radius: var(--radius); box-shadow: 0 0 0 1px color-mix(in srgb, var(--destructive) 45%, transparent); }
+.rx-drift h2 { margin-top: 0; padding-top: 0; border-top: 0; }
+.rx-drift li { margin: 6px 0; }

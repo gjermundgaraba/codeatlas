@@ -34,6 +34,7 @@ export const AtlasConfig = Schema.Struct({
     bind: opt(Schema.Array(Schema.Struct({ element: Schema.String, imports: Strings }))),
     weak: opt(Schema.Literals(["warn", "allow"])),
     drift: opt(Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String, why: Schema.String }))),
+    undocumented: opt(Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String }))),
   })),
 });
 export type AtlasConfig = typeof AtlasConfig.Type;
