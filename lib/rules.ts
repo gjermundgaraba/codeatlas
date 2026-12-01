@@ -1,11 +1,11 @@
 import path from "node:path";
-import { CITE_RE, plural } from "./util.ts";
+import { CITE_RE, plural, pluralWord } from "./util.ts";
 import { cycles, scc, shortestCycle } from "./digraph.ts";
 import { EDGES, EDGE_RANK, declName, depEdges, packageEdges, typeOnly, type Edge, type EdgeKind, type Endpoint } from "./edges.ts";
 import type { Facts } from "./io.ts";
 import { declOf } from "./facts.ts";
 
-interface Selector { raw: string; neg: boolean; kind: string; value: string; re: RegExp; exact: RegExp; member: RegExp | null; at: string }
+interface Selector { raw: string; neg: boolean; kind: string; value: string; base: string; member: string | null; re: RegExp; exact: RegExp; memberRe: RegExp | null; at: string }
 interface Side { pos: Selector[]; neg: Selector[]; all: Selector[] }
 interface BlockLine { text: string; line: number }
 interface Block { rule: boolean; lines: BlockLine[]; line: number }
@@ -34,6 +34,8 @@ const GROUPS: Record<string, readonly EdgeKind[]> = {
 };
 const TYPES = ["forbid", "only", "independent", "acyclic"];
 const SELECTORS = ["path", "module", "component", "unit", "external", "package"];
+const MEMBER_SELECTORS = ["package", "unit"];
+const CYCLE_EVIDENCE = 20;
 const LEVELS = ["file", "module", "component", "package"];
 
 const reEsc = (s: string) => s.replace(/[.+^${}()|[\]\\]/g, "\\$&");
@@ -106,11 +108,12 @@ export function parseRules(text: string) {
 function parseSelector(raw: string, at: string, errors: RuleError[]): Selector | null {
   let s = raw.trim(), neg = false;
   if (s.startsWith("!")) { neg = true; s = s.slice(1).trim(); }
-  if (s === "*") return { raw: raw.trim(), neg, kind: "any", value: s, re: /^/, exact: /^/, member: null, at };
+  if (s === "*") return { raw: raw.trim(), neg, kind: "any", value: s, base: s, member: null, re: /^/, exact: /^/, memberRe: null, at };
   const parts = s.match(/^([a-z]+):(.+)$/) ?? [s, "path", s];
   if (!SELECTORS.includes(parts[1])) { errors.push({ at, message: `"${raw.trim()}" is not a selector; write ${SELECTORS.map((k) => k + ":").join(", ")}, a path or * for anything` }); return null; }
-  const value = parts[2].trim(), [base, member] = value.split("#");
-  return { raw: raw.trim(), neg, kind: parts[1], value, re: selectorRe(parts[1], base), exact: exactRe(value), member: member ? exactRe(member) : null, at };
+  const value = parts[2].trim(), [base, member = null] = value.split("#");
+  if (member !== null && !MEMBER_SELECTORS.includes(parts[1])) { errors.push({ at, message: `"${raw.trim()}": # names a member only after ${MEMBER_SELECTORS.map((k) => k + ":").join(" or ")}` }); return null; }
+  return { raw: raw.trim(), neg, kind: parts[1], value, base, member, re: selectorRe(parts[1], base), exact: exactRe(value), memberRe: member === null ? null : exactRe(member), at };
 }
 function parseSide(text: string, at: string, errors: RuleError[]): Side {
   const sels = text.split(",").map((x) => x.trim()).filter(Boolean).map((x) => parseSelector(x, at, errors)).filter((x): x is Selector => !!x);
@@ -178,10 +181,10 @@ function matcher(facts: RuleFacts) {
       case "path": return !!ep.file && s.re.test(ep.file);
       case "module": return !!ep.file && s.exact.test(facts.files[ep.file]?.module ?? "\0");
       case "component": { const c = ep.file && facts.compOf(ep.file); return !!c && (c.startsWith(v + ".") || s.exact.test(c)); }
-      case "unit": { if (!ep.node) return false; const [file, name = file] = ep.node.split("#"); return s.member ? s.re.test(file) && named(s.member, name) : named(s.exact, name); }
+      case "unit": { if (!ep.node) return false; const [file, name = file] = ep.node.split("#"); return s.memberRe ? s.re.test(file) && named(s.memberRe, name) : named(s.exact, name); }
       case "external": { const n = ep.external; return !!n && (n.split(".")[0] === v || n.split(".").pop() === v || n.startsWith(v + ".") || s.exact.test(n)); }
       case "any": return true;
-      case "package": return !!ep.package && s.re.test(ep.package) && (!s.member || (!!ep.export && s.member.test(ep.export)));
+      case "package": return !!ep.package && s.re.test(ep.package) && (!s.memberRe || (!!ep.export && s.memberRe.test(ep.export)));
     }
     return false;
   };
@@ -209,9 +212,8 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
   const unmatched = (s: Selector, kinds: Set<EdgeKind>) => {
     const elsewhere = [...new Set(facts.edges.filter((e) => !kinds.has(e.kind) && (one(s, e.from) || one(s, e.to))).map((e) => e.kind))];
     if (elsewhere.length) return `${s.raw} is only on ${elsewhere.join(", ")} edges, which the rule's edges: leaves out`;
-    const [spec, name] = s.value.split("#");
-    const exported = s.kind === "package" && name ? [...new Set(facts.edges.filter((e) => e.to.package && s.re.test(e.to.package) && e.to.export).map((e) => e.to.export))] : [];
-    if (exported.length) return `${s.raw} matches nothing: files import ${spec}, but never its ${name}; they import ${exported.slice(0, 6).join(", ")}${exported.length > 6 ? ", …" : ""}`;
+    const exported = s.kind === "package" && s.memberRe ? [...new Set(facts.edges.filter((e) => e.to.package && s.re.test(e.to.package) && e.to.export).map((e) => e.to.export))] : [];
+    if (exported.length) return `${s.raw} matches nothing: files import ${s.base}, but never its ${s.member}; they import ${exported.slice(0, 6).join(", ")}${exported.length > 6 ? ", …" : ""}`;
     return `${s.raw} matches nothing in the files or on any edge: either it is misspelt or the code has none; look its name up with \`atlas query\` or in facts/`;
   };
   const evidence = (es: Edge[]): EvidenceRow[] => [...es].sort((a, b) => EDGE_RANK[a.kind] - EDGE_RANK[b.kind]).slice(0, 4).map((e) => ({ file: e.file, line: e.line, kind: e.kind, what: describe(e) }));
@@ -229,7 +231,7 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
     if (errs.length) return finish(res, errs);
     res.exceptions = c.except.map((x) => x.exception);
     const unitRule = sels.some((s) => s.kind === "unit");
-    const insideFile = (e: Edge) => e.from.file === e.to.file && !(unitRule && e.from.node && e.to.node && facts.exported(e.to.node));
+    const insideFile = (e: Edge) => e.from.file === e.to.file && !(unitRule && e.from.node && e.to.node && (e.kind !== "wires" || facts.exported(e.to.node)));
     const pool = facts.edges.filter((e) => kinds.has(e.kind) && e.from.file && !insideFile(e));
     const skipped = (e: Edge) => !c.tests && !!facts.files[e.from.file!]?.test;
     if (c.type === "acyclic") return finish(acyclic(res, c, pool, skipped), errs);
@@ -287,8 +289,8 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
     for (const members of cycles(g)) {
       const cycle = shortestCycle(g, members), group = new Set(members);
       const steps = cycle.slice(0, -1).map((a, i) => pairs.get(`${a}\t${cycle[i + 1]}`)!);
-      const inside = [...steps, ...kept.filter((p) => group.has(p.a) && group.has(p.b) && !steps.includes(p)).sort((x, y) => x.a.localeCompare(y.a) || x.b.localeCompare(y.b))];
-      res.violations.push({ from: cycle[0], to: cycle.slice(1).join(" -> "), members, count: inside.length, cycle, evidence: inside.map((p) => evidence(p.edges)[0]) });
+      const inside = [...steps, ...kept.filter((p) => group.has(p.a) && group.has(p.b) && !steps.includes(p))];
+      res.violations.push({ from: cycle[0], to: cycle.slice(1).join(" -> "), members, count: inside.length, cycle, evidence: inside.slice(0, CYCLE_EVIDENCE).map((p) => evidence(p.edges)[0]) });
     }
     return res;
   }
@@ -313,11 +315,10 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
   return { head, facts: { edges: facts.edges.length, declarations: facts.decls, units: facts.units }, summary, rules: results, problems, parseProblems: parsed.problems, source: parsed.source };
 }
 
-const holds = (n: number) => (n === 1 ? "holds" : "hold");
 export const ruleCounts = (s: RulesResult["summary"]): [number, string][] => ([
-  [s.holds, holds(s.holds)],
-  [s.excepted, `${holds(s.excepted)} with ${plural(s.exceptions, "known exception")}`],
+  [s.holds, pluralWord(s.holds, "holds", "hold")],
+  [s.excepted, `${pluralWord(s.excepted, "holds", "hold")} with ${plural(s.exceptions, "known exception")}`],
   [s.violated, "violated"],
   [s.invalid, "invalid"],
 ] as [number, string][]).filter(([n]) => n);
-export const describeRules = (s: RulesResult["summary"]) => ruleCounts(s).map(([n, label]) => `${n} ${label}`).join(", ");
+export const describeRules = (s: RulesResult["summary"]) => ruleCounts(s).map(([n, label]) => `${n} ${label}`).join(", ") || "none to check";

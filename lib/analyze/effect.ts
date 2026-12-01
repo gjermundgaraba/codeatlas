@@ -13,15 +13,20 @@ const PROVIDE = new Set(["effect", "scoped", "succeed", "sync", "effectDiscard",
 const LAYER_ARGUMENTS = /^Layer\.(provide|provideMerge|merge|mergeAll)$/;
 const ROUTE_RE = /^(HttpRouter|HttpApiEndpoint|Router)\.(add|get|post|put|patch|del|delete|all|route|head|options)$/;
 
+const externalRef = ({ ts, sym, importOf, text }: TsContext, expr: ts.Expression) => {
+  let head: ts.Expression = expr;
+  while (ts.isPropertyAccessExpression(head)) head = head.expression;
+  const imp = ts.isIdentifier(head) ? importOf(sym(head)) : null;
+  return imp?.external ? { name: text(expr), module: imp.spec, imported: imp.name, member: head !== expr } : null;
+};
+const isLayerModule = (r: { module: string; imported: string | null }) => r.module === "effect/Layer" || (r.module === "effect" && r.imported === "Layer");
+
 export function serviceLookup(ctx: TsContext, services: ReadonlySet<string>) {
-  const { ts, declOfNode, topNode, symbolTarget, sym, importOf, text } = ctx;
+  const { ts, declOfNode, topNode, symbolTarget, sym } = ctx;
   const service = (id: string | null | undefined): ServiceRef | null => (id && services.has(id) ? { kind: "service", id } : null);
   const external = (expr: ts.Expression): ServiceRef | null => {
-    let left: ts.Expression = expr;
-    while (ts.isPropertyAccessExpression(left)) left = left.expression;
-    const imp = ts.isIdentifier(left) ? importOf(sym(left)) : null;
-    const name = text(expr);
-    return imp?.external && /^[A-Z]\w*(\.[A-Z]\w*)*$/.test(name) && !CONTEXT_RE.test(name) ? { kind: "external", name, module: imp.spec } : null;
+    const r = externalRef(ctx, expr);
+    return r && /^[A-Z]\w*(\.[A-Z]\w*)*$/.test(r.name) && !CONTEXT_RE.test(r.name) ? { kind: "external", name: r.name, module: r.module } : null;
   };
   return (expr: ts.Expression): ServiceRef | null => {
     if (expr.kind === ts.SyntaxKind.ThisKeyword) return service(declOfNode.get(topNode(expr)));
@@ -97,10 +102,8 @@ export function effectUnits(ctx: TsContext, { isTest }: { isTest: (f: string) =>
     if (top) layer(top + member, d);
   };
   const libraryLayer = (x: ts.Expression) => {
-    const e = ts.isCallExpression(x) ? x.expression : x;
-    let head: ts.Expression = e;
-    while (ts.isPropertyAccessExpression(head)) head = head.expression;
-    return e !== head && ts.isIdentifier(head) && head.text !== "Layer" && ctx.importOf(sym(head))?.external ? text(e) : null;
+    const r = externalRef(ctx, ts.isCallExpression(x) ? x.expression : x);
+    return r?.member && !isLayerModule(r) ? r.name : null;
   };
   const libraryLayersByOwner = new Map<string, Set<string>>();
   const serviceIn = (expr: ts.Expression) => { const r = lookup(unwrap(expr)); return r?.kind === "service" ? r.id : null; };

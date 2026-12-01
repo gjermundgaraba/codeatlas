@@ -149,6 +149,7 @@ const rules = Command.make("rules", { try: opt(Flag.String("try").pipe(Flag.with
     const show = (label: string, v: Violation, indent: string) => {
       console.log(`${indent}${label}${violationLabel(v)}${v.cycle ? `  (a group of ${v.members!.length} joined by ${v.count} edges: ${v.members!.join(", ")})` : v.count > 1 ? `  (${v.count} edges)` : ""}`);
       for (const e of v.evidence) console.log(`${indent}    ${e.file}:${e.line}  ${e.what}`);
+      if (v.cycle && v.count > v.evidence.length) console.log(`${indent}    … ${v.count - v.evidence.length} more edges inside the group`);
     };
     for (const x of r.rules) {
       console.log(`\n${x.id}: ${x.status!.toUpperCase()}  (${x.checked} edges examined${x.skippedTests ? `, ${x.skippedTests} from test files skipped (tests: include checks them)` : ""}; ${plural(x.violations.length, "violation")}, ${plural(x.exceptions.length, "known exception")})`);

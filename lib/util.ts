@@ -68,7 +68,8 @@ export function overBudget(kind: string, nodes: number, edges: number): string |
   return nodes <= b.nodes && edges <= b.edges ? null : `${plural(nodes, "node")} and ${plural(edges, b.edge)}; keep it to ${b.limit}`;
 }
 
-export const plural = (n: number, word: string, many = word + "s") => `${n} ${n === 1 ? word : many}`;
+export const pluralWord = (n: number, word: string, many = word + "s") => (n === 1 ? word : many);
+export const plural = (n: number, word: string, many?: string) => `${n} ${pluralWord(n, word, many)}`;
 export const q = (s: unknown) => String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 export const citedRange = (m: readonly (string | null | undefined)[]) => ({ path: m[1]!.trim(), start: +m[2]!, end: +(m[3] ?? m[2]!) });
 export const citation = (p: string, a: number, b = a) => (a === b ? `⟦${p}#L${a}⟧` : `⟦${p}#L${a}-L${b}⟧`);

@@ -153,7 +153,7 @@ export function analyzeTs({ target, files, jsFiles, tracked, packageDirs }: { ta
     while (d && !ts.isImportDeclaration(d) && !ts.isSourceFile(d)) d = d.parent;
     if (!d || !ts.isImportDeclaration(d) || !ts.isStringLiteral(d.moduleSpecifier)) return null;
     const spec = d.moduleSpecifier.text;
-    return { spec, external: resolve(rel(d.getSourceFile().fileName), spec) === null };
+    return { spec, external: resolve(rel(d.getSourceFile().fileName), spec) === null, name: importedName(s) };
   };
   const aliased = (s: ts.Symbol | undefined) => (s && s.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(s) : s);
   const symbolTarget = (s: ts.Symbol | undefined) => {

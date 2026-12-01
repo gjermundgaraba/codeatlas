@@ -1,4 +1,4 @@
-import { esc, type CitedMap } from "./util.ts";
+import { esc, pluralWord, type CitedMap } from "./util.ts";
 import type { CiteChip } from "./html.ts";
 import { ruleCounts, type EvidenceRow, type RuleResult, type RulesResult, type Violation } from "./rules.ts";
 
@@ -43,7 +43,7 @@ ${r.errors.length ? `<ul>${r.errors.map((e) => `<li class="marker">${esc(e)}</li
   };
   const s = result.summary;
   const tile = ([n, label]: [number, string]) => `<div class="stat"><div class="v">${n}</div><div class="l">${esc(label)}</div></div>`;
-  const summary = `<div class="stats">${[[s.rules, s.rules === 1 ? "rule" : "rules"] as [number, string], ...ruleCounts(s)].map(tile).join("")}</div>
+  const summary = `<div class="stats">${[[s.rules, pluralWord(s.rules, "rule")] as [number, string], ...ruleCounts(s)].map(tile).join("")}</div>
 <p class="ui-caption">Checked by <code>atlas check</code> at <code>${esc(result.head.slice(0, 8))}</code> against ${result.facts.edges} dependency facts: file imports, ${result.facts.declarations ? "declaration references" : "no declaration graph"}${result.facts.units ? ", Effect units" : ""}. A violation fails the check unless the rule lists it as a known exception.</p>
 <table><thead><tr><th>Rule</th><th>Statement</th><th>Status</th></tr></thead><tbody>${result.rules.map((r) => `<tr><td style="white-space:nowrap"><a href="#rule-${esc(r.id)}"><code>${esc(r.id)}</code></a></td><td>${inline(r.statement)}</td><td>${badge(r)}</td></tr>`).join("")}</tbody></table>`;
   const body = html.replace("<!--rules-summary-->", summary).replace(/<!--rule:([^>]+)-->/g, (_, id: string) => (byId.has(id) ? panel(byId.get(id)!) : ""));
