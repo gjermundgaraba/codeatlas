@@ -41,7 +41,7 @@ export const buildSite = (atlas: Atlas, checked: Checked) =>
     const input = yield* loadSite(atlas, out, checked);
     if (input.viewerOk) {
       const viewer = path.join(out, "model", "index.html");
-      yield* writeText(viewer, (yield* readText(viewer)).replace("</head>", `<link rel="stylesheet" href="../assets/viewer.css"><script src="../assets/viewer.js"></script></head>`));
+      yield* writeText(viewer, (yield* readText(viewer)).replace("</head>", `<link rel="stylesheet" href="../assets/viewer.css"></head>`));
     }
     const cited = input.claims.flatMap((c) => c.evidence.flatMap((e) => ("path" in e ? [e.path] : [])));
     const lines = yield* loadLines(atlas.at(input.head), [...Object.keys(input.graphFacts.files), ...cited, ...input.agentFiles.keys()]);

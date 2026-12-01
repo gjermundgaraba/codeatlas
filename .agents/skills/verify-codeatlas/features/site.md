@@ -7,9 +7,9 @@
 - `build-gate` refuses to build when `check` finds problems, unless `--force`.
 - `build-summary` prints the site path and its page, walkthrough, view and claim counts and whether the model viewer built.
 - `site-home` shows Home with the system's model view drawn inline, its caption linking the viewer, cards for every section and the trust line.
-- `site-page` renders a content page with its claim and audit counts, citation chips, inline diagrams, model views and `query:` answers. Diagrams and model views span the page column, wider than the text. The site draws each diagram, walkthrough and model view at build time as inline SVG at the page's text size, in one `figure.diagram`, and shrinks it to fit the column, down to 85%; past that it scrolls sideways from its left edge, with its right edge faded until it is scrolled to the end.
-- `site-popover` opens the cited lines in a popover from a citation chip or a diagram's box or edge label.
-- `site-model` shows the Architecture model page with every model view drawn inline and the LikeC4 viewer under `model/`, which opens each view whole.
+- `site-page` renders a content page with its claim and audit counts, citation chips, inline diagrams, model views and `query:` answers. Diagrams and model views span the page column, wider than the text. The site draws each diagram, walkthrough and model view at build time as inline SVG at the page's text size, in one `figure.diagram`, and shrinks it to fit the column, down to 85%; past that it scrolls sideways from its left edge, under a `Wider than the page` row whose `‹` and `›` buttons scroll it and are disabled at each end.
+- `site-popover` opens the cited lines in a popover from a citation chip or a diagram's box or edge label, never over the side navigation.
+- `site-model` shows the Architecture model page with every model view drawn inline and the LikeC4 viewer under `model/`, which opens each view whole and follows the site's theme.
 - `site-facts` shows Structure and history: the charts and `facts/SUMMARY.md`.
 - `site-claims` lists All claims and verdicts, filterable, counting claims with evidence as cited and the rest, such as an `omits` sentence, as uncited.
 - `site-chrome` keeps the side navigation, the theme switch and the narrow-screen menu on every page.

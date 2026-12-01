@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 const THEME_KEY = "atlas-theme";
+const LIKEC4_VIEWER_THEME_KEY = "mantine-color-scheme-value";
 const Theme = Schema.Literals(["", "light", "dark"]);
 type Theme = typeof Theme.Type;
 
@@ -20,7 +21,10 @@ const setTheme = (doc: Document, t: Theme) => {
 };
 
 const SaveTheme = Command.make("SaveTheme", { args: { theme: Theme } }, ({ theme }) => Effect.sync(() => {
-  try { localStorage.setItem(THEME_KEY, theme); } catch {}
+  try {
+    localStorage.setItem(THEME_KEY, theme);
+    localStorage.setItem(LIKEC4_VIEWER_THEME_KEY, theme || "auto");
+  } catch {}
   for (const f of document.querySelectorAll<HTMLIFrameElement>("iframe.view")) {
     try { if (f.contentDocument) setTheme(f.contentDocument, theme); } catch {}
   }
