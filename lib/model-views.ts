@@ -7,7 +7,7 @@ export interface DrawnView {
   leftOut: { source: string; target: string; why: string }[];
 }
 
-// LikeC4's app fits a view into the window inside fixed padding (70px top, 32px on the other sides), never above zoom 1, and its smallest text is 12px at zoom 1.
+// On first open, LikeC4's static viewer fits the view with 70px of top padding, 32px on the other sides, and a 1× zoom cap.
 const WINDOW: Size = { width: 1280, height: 800 }, FIT_PADDING = { x: 64, y: 102 }, SMALLEST_TEXT_PX = 12;
 const openingZoom = ({ width, height }: Size) => Math.min(1, (WINDOW.width - FIT_PADDING.x) / width, (WINDOW.height - FIT_PADDING.y) / height);
 
