@@ -51,6 +51,7 @@ export const loadModel = (atlas: Atlas) => Effect.gen(function* () {
       const located = [
         ...Object.values(model.elements).map(({ id }) => [`element ${id}`, ls.locate({ element: id })] as const),
         ...Object.values(model.relations).map(({ id }) => [`relation ${id}`, ls.locate({ relation: id })] as const),
+        ...Object.values(model.deployments.relations).map(({ id }) => [`deployment ${id}`, ls.locate({ relation: id })] as const),
         ...Object.values(model.deployments.elements).map(({ id }) => [`deployment ${id}`, ls.locate({ deployment: id })] as const),
         ...Object.values(model.views).map(({ id }) => [`view ${id}`, ls.locate({ view: id })] as const),
       ];

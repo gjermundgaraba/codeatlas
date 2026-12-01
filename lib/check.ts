@@ -158,10 +158,13 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   }
 
   const checkModel = (model: any, at: Record<string, string>, parsedViews: any[], crossesNoCode: Set<string>) => Effect.gen(function* () {
+    const allRelations: Record<string, any> = { ...model.relations, ...model.deployments.relations };
+    const end = (x: any): string => x.model ?? x.deployment;
     const items: [string, string, any][] = [
       ...Object.entries<any>(model.elements ?? {}).map(([k, v]): [string, string, any] => ["element", k, v]),
       ...Object.entries<any>(model.relations ?? {}).map(([k, v]): [string, string, any] => ["relation", k, v]),
-      ...Object.entries<any>(model.deployments?.elements ?? {}).filter(([, v]) => v.kind || v.metadata).map(([k, v]): [string, string, any] => ["deployment", k, v]),
+      ...Object.entries<any>(model.deployments.relations).map(([k, v]): [string, string, any] => ["deployment", k, v]),
+      ...Object.entries<any>(model.deployments.elements).filter(([, v]) => v.kind || v.metadata).map(([k, v]): [string, string, any] => ["deployment", k, v]),
     ];
     const code = new Map<string, EvidenceRange[]>();
     const relations: { where: string; target: string; ranges: EvidenceRange[] }[] = [];
@@ -170,7 +173,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     const relationEvidence = new Map<string, Evidence[]>();
     const drawn = (e: any): Evidence[] => e.relations.flatMap((id: string) => relationEvidence.get(id) ?? []);
     for (const [kind, key, item] of items) {
-      const label = kind === "relation" ? `${item.source.model} -> ${item.target.model}` : key;
+      const label = item.source ? `${end(item.source)} -> ${end(item.target)}` : key;
       const where = `${at[`${kind} ${key}`]}: model ${kind} ${label}`;
       const description = describe(item);
       if (/\bTODO:/.test(`${item.title ?? ""} ${description}`)) todos.push(where);
@@ -178,7 +181,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       if (!evidence.some((e) => "path" in e)) problem("model", `${where}: cites no lines; its evidence needs a ⟦path#La-Lb⟧ citation (see \`atlas brief model\`)`);
       const ranges = evidence.flatMap((e) => ("path" in e && e.ok ? [e] : []));
       if (kind === "element") code.set(key, ranges);
-      if (kind === "relation") relationEvidence.set(key, evidence);
+      if (item.source) relationEvidence.set(key, evidence);
       if (kind === "relation" && !generated(item) && !crossesNoCode.has(key)) relations.push({ where, target: item.target.model, ranges });
       if (!generated(item)) claims.push({ id: `model/${kind}/${label}`, key: hash16(`model\n${kind}\n${label}`), kind: "model", page: "model", claim: `${item.title ?? label}${description ? ": " + description : ""}`, evidence });
     }
@@ -205,7 +208,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const title = [v.title, describe(v)].filter(Boolean).join(": ");
       if (title) claims.push({ id: `model/view/${v.id}`, key: hash16(`model\nview\n${v.id}\n${title}`), kind: "model", page: "model", claim: title, evidence: (v.edges ?? []).flatMap(drawn) });
       for (const e of v.edges ?? []) {
-        if (!e.label || e.label === "[...]" || e.relations.some((id: string) => model.relations[id].title === e.label)) continue;
+        if (!e.label || e.label === "[...]" || e.relations.some((id: string) => allRelations[id].title === e.label)) continue;
         const claim = `${e.source} -> ${e.target}: ${e.label}`;
         claims.push({ id: `model/view/${v.id}/${e.source} -> ${e.target}`, key: hash16(`model\nview\n${v.id}\n${claim}`), kind: "model", page: "model", claim, evidence: drawn(e) });
       }
@@ -213,7 +216,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     for (const group of Map.groupBy(merged, ({ e }) => `${e.source} -> ${e.target}`).values()) {
       const { source, target } = group[0]!.e;
       const relations = new Set<string>(group.flatMap(({ e }) => e.relations));
-      const titles = [...new Set<string>([...relations].map((id) => model.relations[id].title).filter(Boolean))];
+      const titles = [...new Set<string>([...relations].map((id) => allRelations[id].title).filter(Boolean))];
       problem("model", `model ${group.length > 1 ? "views" : "view"} ${group.map((g) => g.where).join(", ")}: edge ${source} -> ${target} merges ${relations.size} relations (${sample(titles.map((t) => `'${t}'`), 3)}) and reads [...]; say what they carry in one title: include ${source} -> ${target} with { title '…' } in ${group.length > 1 ? "each" : "the"} view${model.elements[source] && model.elements[target] ? `, or declare the relation ${source} -> ${target} itself with that title and its evidence, which titles the edge in every view that draws both; a relation between their parents or children does not` : ""}`);
     }
     const refs = (x: unknown): string[] => Array.isArray(x) ? x.flatMap(refs) : x && typeof x === "object" ? Object.entries(x).flatMap(([k, v]) => (k === "model" && typeof v === "string" ? [v] : refs(v))) : [];
