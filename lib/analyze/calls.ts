@@ -32,7 +32,7 @@ const CLIENT_TYPE = /(Client|Adapter|Harness|Runtime|Api|API|Sdk|SDK|Connection|
 const IN_PROCESS_METHOD = /^(map|filter|join|find|findIndex|forEach|reduce|some|every|includes|slice|splice|push|pop|shift|concat|sort|flat|flatMap|keys|values|entries|toString|trim|split|replace|startsWith|endsWith|indexOf|at|then|catch|finally|pipe|\$?(withT|t)ransaction)$/;
 const HANDLER = /^(catch\w*|onError|retry\w*)$/;
 const HTTP_VERB = /^(get|post|put|patch|delete|del|head|options)$/i;
-const LOOKUP_METHOD = /^(get|list|find|fetch|read|search|lookup|describe|query|count)([A-Z_]\w*)?$/;
+const LOOKUP_METHOD = /^(get|list|find|read|search|lookup|describe|count)(?![A-Za-z]*(And|Or)[A-Z])([A-Z]\w*)?$/;
 const SUBSET_TYPE = /^(Pick|Omit|Partial|Required|Readonly)$/;
 
 const isStoreName = (s: string) => STORE.test(s);
@@ -468,7 +468,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
   }
   const routeOf = (verb: string, url: ts.Node | undefined) => {
     const p = url && stringOf(url, "*");
-    return p && /^(\*?\/|\w+:\/\/)/.test(p) && /\w/.test(p.replace(/^\w+:\/\//, "")) ? `${verb === "del" ? "DELETE" : verb.toUpperCase()} ${p}` : undefined;
+    return p && /^(\w+:\/\/|\*?\/).*\w/.test(p) ? `${verb === "del" ? "DELETE" : verb.toUpperCase()} ${p}` : undefined;
   };
   const argsTo = new Map<string, ts.Expression[][]>();
   const argumentsTo = ({ fn, i }: Param) => (argsTo.get(fn) ?? []).flatMap((args) => args[i] ?? []);
