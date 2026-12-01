@@ -288,7 +288,7 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
   const conditional = (n: TraceNode) => { for (let p: TraceNode | undefined = n; p; p = p.parent) if (p.cond) return true; return false; };
   const hopEnd = (seg: TraceNode) => {
     const inOrder = runOrder(seg), picked = new Set(inOrder.flatMap((n) => does(n).flatMap((st) => st.site.via === "sql" && st.site.ordered && st.site.from ? [st.site.from] : [])));
-    const acting = inOrder.filter((n) => does(n).some((st) => { const t = actsOn(st); return !!t && !picked.has(t); })), last = acting.findLast((n) => !conditional(n)) ?? acting.at(-1);
+    const acting = inOrder.filter((n) => does(n).some((st) => st.site.via === "sql" ? st.site.writes.some((t) => !picked.has(t)) : !!actsOn(st))), last = acting.findLast((n) => !conditional(n)) ?? acting.at(-1);
     return last ? caller(last) : seg;
   };
   const reached = (n: TraceNode): boolean => n.hit || n.kids.some((k) => !k.repeats && reached(k));
@@ -415,8 +415,8 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
   };
   const reachedStops = (n: TraceNode): Stop[] => [...n.stops, ...n.kids.filter((k) => !k.repeats).flatMap(reachedStops)];
   const onlyLooksUp = (n: TraceNode) => { const st = reachedStops(n); return st.length > 0 && st.every((s) => !handOff(s) && !isBound(s)); };
-  const gates = [...spine].flatMap((n) => n.kids.filter((k) => gate(k) || runtimeBound(k)));
-  const chosen = new Set<TraceNode>([...[...spine].filter((n) => !onlyHandsToLibrary(n)), ...gates]), shown = new Set([...spine, ...gates].map((n) => n.scope));
+  const beside = [...spine].flatMap((n) => n.kids.filter((k) => gate(k) || runtimeBound(k)));
+  const chosen = new Set<TraceNode>([...[...spine].filter((n) => !onlyHandsToLibrary(n)), ...beside]), shown = new Set([...spine, ...beside].map((n) => n.scope));
   let room = Math.max(3, maxSteps);
   const idle = (n: TraceNode) => !reachedStops(n).length;
   for (const [n] of cands.map((n, i) => [n, i] as const).sort((a, b) => +idle(a[0]) - +idle(b[0]) || score(a[0]) - score(b[0]) || a[1] - b[1])) {
@@ -467,11 +467,14 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     while (off.parent && !spine.has(off.parent) && !off.cond) off = off.parent;
     return off;
   };
-  const pathGoesOn = (off: TraceNode) => !!off.parent?.kids.slice(off.parent.kids.findIndex((k) => k === off) + 1).some((k) => spine.has(k));
+  const pathGoesOn = (off: TraceNode) => {
+    const via = off.via, kids = off.parent?.kids ?? [], at = kids.findIndex((k) => k === off);
+    if (!("site" in via)) return false;
+    return kids.some((k, i) => spine.has(k) && (order.get(k.via.site)! > order.get(via.site)! || (k.via.site === via.site && via.kind === "define" && i > at)));
+  };
   const sideStep = (n: TraceNode) => {
-    const off = branchOff(n);
-    if (target) return !off.cond && pathGoesOn(off) && (writesOut(n) || runtimeBound(n));
-    return n.cond ? ALTERNATIVE.has(n.cond.kind) && below(n) : pathGoesOn(off) || !ended.has(rootOf(n));
+    if (target) { const off = branchOff(n); return !off.cond && pathGoesOn(off) && (writesOut(n) || runtimeBound(n)); }
+    return n.cond ? ALTERNATIVE.has(n.cond.kind) && below(n) : pathGoesOn(branchOff(n)) || !ended.has(rootOf(n));
   };
   segments.forEach((seg) => walkNodes(seg, (n) => { if (chosen.has(n) && passesOn(n)) chosen.delete(n); }));
   const all: StepRec[] = [];
@@ -556,7 +559,7 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     const passed = ahead(n).flatMap((s) => s.unless ?? []).map((g): Span => [g.line, Math.min(g.end, g.line + 3)]);
     const marks = [...handedOver, ...keyed, ...passed], reach = Math.max(first, ...marks.map(([, b]) => b));
     const firstMark = Math.min(reach, ...marks.map(([a]) => a));
-    const lines: Span[] = last - first < BODY_LINES ? [[first, last]] : merge([[first, first + 2], ...reach - firstMark < BODY_LINES ? [[firstMark, reach] as Span] : marks], 12);
+    const lines: Span[] = last - first < BODY_LINES ? [[first, last]] : merge([[first, first + 2], ...(reach - firstMark < BODY_LINES ? [[firstMark, reach]] satisfies Span[] : marks)], 12);
     const expect: string[] = [];
     for (const s of [...(ent ? [{ line: ent.line, text: ent.label.split("(")[0].split(" ")[0] }] : []), ...ranked]) {
       const x = expectFor(s, L, lines);
