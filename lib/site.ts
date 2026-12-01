@@ -4,12 +4,12 @@ import * as Effect from "effect/Effect";
 import { marked } from "marked";
 import { diffLines } from "diff";
 import { CITE_RE, ROOT, citation, citedRange, esc, plural, q, type CitedMap } from "./util.ts";
-import { loadFacts, copyFile, exists, listFiles, makeDirectory, readDirectory, readJSON, readJSONL, readText, remove, likec4, loadLines, writeText, type Atlas } from "./io.ts";
+import { loadFacts, copyFile, exists, listFiles, makeDirectory, readDirectory, readJSON, readText, remove, likec4, loadLines, writeText, type Atlas } from "./io.ts";
 import type { Reflexion } from "./reflexion.ts";
 import type { Change } from "./diff.ts";
 import { linker, type Modules, type WalkthroughSpec } from "./facts.ts";
 import { describeRules, type RulesResult } from "./rules.ts";
-import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, auditTally, citationGroups, describeAudits, loadDiagrams, loadEvals, loadWalkthroughs, markdownLines, loadPages, pageEmbeds, type Audit, type Chart, type Claim, type Evidence, type EvidenceRange, type EvalFile, type ParsedDiagram, type WalkthroughNode } from "./content.ts";
+import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, auditTally, citationGroups, describeAudits, loadClaims, loadDiagrams, loadEvals, loadWalkthroughs, markdownLines, loadPages, pageEmbeds, type Audit, type Chart, type Claim, type EvidenceRange, type EvalFile, type ParsedDiagram, type WalkthroughNode } from "./content.ts";
 import { invariantsPage } from "./rules-site.ts";
 import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
@@ -33,7 +33,7 @@ export const buildSite = (atlas: Atlas, { model, audits }: { model: boolean; aud
     yield* writeText(path.join(out, "assets", "site.js"), siteScript());
 
     const input = yield* loadSite(atlas, out, model, audits);
-    const cited = input.claims.flatMap((c) => c.evidence.flatMap((e) => (e.path ? [e.path] : [])));
+    const cited = input.claims.flatMap((c) => c.evidence.flatMap((e) => ("path" in e ? [e.path] : [])));
     const lines = yield* loadLines(atlas.at(input.head), [...Object.keys(input.graphFacts.files), ...cited, ...input.agentFiles.keys()]);
     const site = renderSite(atlas, input, lines);
     yield* Effect.forEach(site.files, ([rel, html]) => writeText(path.join(out, rel), html), { concurrency: 16, discard: true });
@@ -65,7 +65,7 @@ const loadSite = (atlas: Atlas, out: string, model: boolean, audits: Audit[]) =>
       head: graphFacts.head,
       graphFacts,
       explore: exploreSite(atlas, graphFacts, graphFacts.head),
-      claims: (yield* readJSONL(atlas.build("claims.jsonl"))) as Claim[],
+      claims: yield* loadClaims(atlas),
       audits,
       refresh: yield* readJSON(atlas.build("refresh.json"), null),
       pages: yield* loadPages(atlas),
@@ -156,7 +156,7 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script>${body.includes("<
     const { path: p, start: a, end: b } = citedRange(m);
     const text = (claim?.claim ?? "").replace(/`|\*\*/g, "").replace(/\[\[([^\]]+)\]\]/g, (_, x: string) => bySlug.get(x)?.title ?? x);
     const short = text.length > 280 ? text.slice(0, 260).replace(/\s+\S*$/, "") + " …" : text;
-    const e = claim?.evidence?.find((x) => x.path === p && "start" in x && x.start === a && x.end === b);
+    const e = claim?.evidence?.find((x) => "path" in x && x.path === p && x.start === a && x.end === b);
     return cite(ev, { path: p, start: a, end: b, sha256: e && "sha256" in e ? e.sha256 : undefined }, short);
   };
   const badge = (c: Claim | null | undefined) => {
@@ -307,7 +307,7 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
   {
     const ev: CitedMap = {};
     const rows = claims.map((c) => {
-      const cites = c.evidence.filter((e): e is Extract<Evidence, { start: number }> => !!e.path).map((e) => cite(ev, e, "")).join(" ");
+      const cites = c.evidence.filter((e) => "path" in e).map((e) => cite(ev, e, "")).join(" ");
       const stale = refresh?.stale.some((s: Claim) => s.id === c.id);
       const note = auditOf.get(c.id)?.note;
       const embedding = c.kind === "view" && pages.find((p) => pageEmbeds(p.body).some((e) => e.kind === "view" && `view/${e.arg}` === c.page));

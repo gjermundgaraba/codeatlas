@@ -1,8 +1,8 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { plural } from "./util.ts";
-import { loadFacts, exec, exists, gitIn, makeDirectory, makeTempDirectory, readJSON, readJSONL, readText, writeJSON, type Atlas } from "./io.ts";
-import type { Claim } from "./content.ts";
+import { loadFacts, exec, exists, gitIn, makeDirectory, makeTempDirectory, readJSON, readText, writeJSON, type Atlas } from "./io.ts";
+import { loadClaims } from "./content.ts";
 import { analyzeGraph } from "./analyze/graph.ts";
 import { gitSignals } from "./analyze/git-signals.ts";
 import { writeOwners } from "./analyze/model.ts";
@@ -152,10 +152,10 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   }
 
   let claims: { id: string; page: string; claim: string }[] | null = null;
-  const all: Claim[] = yield* readJSONL(atlas.build("claims.jsonl"));
-  if (all.length && all[0].head === base) {
+  const all = yield* loadClaims(atlas);
+  if (all[0]?.head === base) {
     const oldHunks = new Map(files.map((f) => [oldPath(f), f.hunks.map((h) => h.old)]));
-    claims = all.filter((c) => c.evidence.some((e) => "start" in e && oldHunks.get(e.path)?.some((h) => touches(e.start, e.end, h)))).map((c) => ({ id: c.id, page: c.page, claim: c.claim.slice(0, 200) }));
+    claims = all.filter((c) => c.evidence.some((e) => "path" in e && oldHunks.get(e.path)?.some((h) => touches(e.start, e.end, h)))).map((c) => ({ id: c.id, page: c.page, claim: c.claim.slice(0, 200) }));
   }
 
   const order = layerOrder([...comps.keys()], lift(importGraph(H.files, H.fileEdges, { types: true }), (f) => H.owner[f]), (c) => [comps.get(c)!.files ? 0 : 1, c]);
