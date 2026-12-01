@@ -158,8 +158,6 @@ const px = (n: number) => Math.round(n * 10) / 10;
 const tspans = (lines: ReadonlyArray<string>, x: number, y: number, { line }: typeof TITLE) =>
   lines.map((l, i) => `<tspan x="${px(x)}" y="${px(y + i * line)}">${esc(l)}</tspan>`).join("");
 
-export const layout = <R>(kind: "flow" | "sequence", graph: Graph<R>) => (kind === "sequence" ? Effect.succeed(layoutSequence(graph)) : layoutGraph(graph));
-
 export const drawFigure = <R>(id: string, title: string, laid: Laid<R>, cite: (ref: R) => string) => {
   const colorOf = (a: Arrow<R>) => a.color ?? themedLine();
   const colors = [...new Set(laid.wires.flatMap((w) => (w.arrow ? [colorOf(w.arrow)] : [])))];

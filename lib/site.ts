@@ -18,7 +18,7 @@ import { changePage } from "./diff-site.ts";
 import { siteScript } from "./site-script.ts";
 import { LikeC4Styles } from "likec4/core/styles";
 import { flattenMarkdownOrString, type LayoutedView } from "likec4/core/types";
-import { drawFigure, layout, layoutGraph, layoutSequence, themedBox, themedLine, type Box, type Graph, type Laid } from "./figure.ts";
+import { drawFigure, layoutGraph, layoutSequence, themedBox, themedLine, type Box, type Graph, type Laid } from "./figure.ts";
 import { bars, chip, commitChip, figure, island, type CiteChip } from "./html.ts";
 
 const MAX_LINES = 160;
@@ -84,7 +84,7 @@ const loadSite = (atlas: Atlas, out: string, { model, audits, rules, reflexion }
       walkthroughs: (yield* loadWalkthroughs(atlas)).flatMap(({ id, value }) => (value ? [{ id, spec: value, laid: layoutSequence(walkthroughGraph(value)) }] : [])),
       views: yield* texts(atlas.content("views"), ".html"),
       diagrams: new Map(yield* Effect.forEach((yield* loadDiagrams(atlas)).flatMap((d) => (d.value && !d.problems.length ? [{ id: d.id, d: d.value }] : [])), ({ id, d }) =>
-        Effect.map(layout(d.kind, diagramGraph(d)), (laid) => [id, { d, laid }] as const))),
+        Effect.map(layoutGraph(diagramGraph(d)), (laid) => [id, { d, laid }] as const))),
       evals: Object.fromEntries((yield* loadEvals(atlas)).flatMap(({ id, value }) => (value ? [[id, value] as const] : []))),
       agentFiles: new Map((yield* texts(atlas.content("agent-files"))).map((a) => [a.rel, a.text])),
       facts: yield* loadChartFacts(atlas),
