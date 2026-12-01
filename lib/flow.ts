@@ -4,7 +4,7 @@ import { loadLines, readText, writeJSON, type Atlas } from "./io.ts";
 import { readFact, readOptionalFact } from "./load-facts.ts";
 import { AtlasError, sample } from "./util.ts";
 import type { CallEntry, Calls, Cond, Files, Scope, Site, SiteVia, Units } from "./facts.ts";
-import { FUNCTION_PARAMETER_MEMBER, boundTargets, entryNamed, callTargets, contradicts, findScopes, nearNameHint, paramTargets, scopeChain, tableName, type Bind } from "./facts.ts";
+import { CONTRACT_DISPATCH_PREFIX, FUNCTION_PARAMETER_MEMBER, boundTargets, entryNamed, callTargets, contradicts, findScopes, nearNameHint, paramTargets, scopeChain, tableName, type Bind } from "./facts.ts";
 import type { WalkthroughNode, WalkthroughStep } from "./content.ts";
 
 interface Reader { e: CallEntry; at: string; hops: number }
@@ -98,6 +98,8 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     for (const c of children.get(id) ?? []) if (c.inline) out.push(...ownSites(c.id));
     return out.sort((a, b) => condRank(a.cond) - condRank(b.cond) || order.get(a)! - order.get(b)!);
   };
+  const servedFor = new Map<string, string>();
+  for (const [key, members] of Object.entries(calls.ifaceImpls)) if (key.startsWith(CONTRACT_DISPATCH_PREFIX)) for (const xs of Object.values(members)) for (const x of xs) servedFor.set(x, key.slice(CONTRACT_DISPATCH_PREFIX.length));
   const implOf = new Map<string, { service: string; member: string }>();
   for (const [service, members] of Object.entries(impls)) for (const [member, xs] of Object.entries(members)) for (const x of xs) implOf.set(x, { service, member });
   const nameOf = (id: string) => { const im = implOf.get(id); return im ? `${shortId(im.service)}.${im.member}` : scopes[id]?.name ?? shortId(id); };
@@ -186,8 +188,9 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     const chosenBinds = new Map<string, Bind>();
     const viaFirst = (ids: string[]) => [...ids].sort((a, b) => (leadsToVia.get(b) ?? 0) - (leadsToVia.get(a) ?? 0));
     const pref = (s: Site) => Math.max(0, ...targets(s).map((t) => leadsToVia.get(t) ?? 0));
-    for (const s of ownSites(scopeId).sort((a, b) => pref(b) - pref(a))) {
-      if (range && (s.line < range[0] || s.line > range[1])) continue;
+    const served = (byScope.get(servedFor.get(scopeId) ?? "") ?? []).filter((s) => s.via === "dynamic");
+    const own = ownSites(scopeId).filter((s) => !range || (range[0] <= s.line && s.line <= range[1]));
+    for (const s of [...served, ...own.sort((a, b) => pref(b) - pref(a))]) {
       if (target?.sites(s)) { node.stops.push({ kind: "target", site: s }); node.hit = true; continue; }
       switch (s.via) {
         case "call":
@@ -555,7 +558,7 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     const [first, last] = ent ? [ent.line, ent.end] : [n.start, n.end];
     const handedOver = n.stops.flatMap((s) => s.site.via === "register" || s.site.via === "define" ? s.site.handlers : []).map((h) => scopes[h]).filter((h) => h?.file === n.file).map((h): Span => [h.start, h.start]);
     const next = new Set<Site>(onward(n).map((k) => k.via.site));
-    const ranked = n.keys.toSorted((a, b) => +!next.has(a) - +!next.has(b) || condRank(a.cond) - condRank(b.cond));
+    const ranked = n.keys.toSorted((a, b) => +!next.has(a) - +!next.has(b) || +!writtenTo(a).length - +!writtenTo(b).length || condRank(a.cond) - condRank(b.cond));
     const keyed = ranked.filter((s) => s.file === n.file).slice(0, 5).map((s): Span => [s.line, Math.min(s.end, s.line + 6)]);
     const passed = ahead(n).flatMap((s) => s.unless ?? []).map((g): Span => [g.line, Math.min(g.end, g.line + 3)]);
     const marks = [...handedOver, ...keyed, ...passed], reach = Math.max(first, ...marks.map(([, b]) => b));
