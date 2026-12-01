@@ -32,7 +32,7 @@ export const QUESTIONS: { q: string; ask: string; args: QuestionArg[]; opts: str
   { q: "blast", ask: "What can break if {thing} changes?", args: ["thing"], opts: ["types", "tests", "depth"], help: "Everything that can reach it, grouped by module." },
   { q: "who-provides", ask: "Who provides {thing}?", args: ["thing"], opts: ["tests"], help: "The layers that provide a service and the composition chain up to an entry point.", needs: "service" },
   { q: "path", ask: "How does {thing} reach {to}?", args: ["thing", "to"], opts: ["types", "tests"], help: "The shortest chain of references, imports, needs and wiring." },
-  { q: "why", ask: "Why does {thing} depend on {to}?", args: ["thing", "to"], opts: ["tests"], help: "Every direct edge from one to the other." },
+  { q: "why", ask: "Why does {thing} depend on {to}?", args: ["thing", "to"], opts: ["tests"], help: "Every direct edge from one to the other, or the shortest path when there is none." },
   { q: "entries", ask: "Where does the program start?", args: [], opts: [], help: "Main functions, routes, handlers a library serves for a contract, workers and background processes." },
   { q: "cycles", ask: "Which modules and files import each other in a cycle?", args: [], opts: ["types"], help: "Strongly connected components of the runtime import graph." },
   { q: "map", ask: "Which files matter for {focus}?", args: ["focus"], opts: ["limit"], help: "The repo map re-ranked toward files that match the words." },
@@ -164,32 +164,42 @@ export function ask(ix: Index, q: string, params: Params = {}, opts: QueryOpts =
   const rows: Row[] = [];
   const row = (...parts: (string | Part)[]): Row => { const r: Row = { parts }; rows.push(r); return r; };
   const res = (title: string, summary: string, json: unknown, empty = false) => ({ q, title, summary, rows, json, empty });
-
-  if (q === "path") {
-    const a = must(ix, q, params.thing, "start"), b = must(ix, q, params.to, "goal");
-    if ("error" in a) return a;
-    if ("error" in b) return b;
-    const goal = new Set(b.ids);
-    const starts = a.ids.filter(noTests).length ? a.ids.filter(noTests) : a.ids;
+  const shortestPath = (from: string[], to: string[], types: boolean): Edge[] | null => {
+    const goal = new Set(to);
+    const starts = from.filter(noTests).length ? from.filter(noTests) : from;
     const prev = new Map<string, Edge | null>(starts.map((id) => [id, null]));
     let frontier = [...starts], hit: string | null = null;
     while (frontier.length && !hit) {
       const next: string[] = [];
       for (const id of frontier) for (const e of ix.out.get(id) ?? []) {
-        if (!walks(e.kind) || prev.has(e.to) || !noTests(e.to)) continue;
+        if (!follows(e.kind, types) || prev.has(e.to) || !noTests(e.to)) continue;
         prev.set(e.to, e);
         if (goal.has(e.to)) { hit = e.to; break; }
         next.push(e.to);
       }
       frontier = next;
     }
-    const title = `How does ${a.label} reach ${b.label}?`;
-    if (!hit) return res(title, `No path from ${a.label} to ${b.label}${opts.types ? "" : " over value references (try --types)"}.${a.filesIn || b.filesIn ? "" : ` A hop through a queue, a callback or an agent's tool call is not a dependency: trace it with \`atlas flow ${JSON.stringify(params.thing)} --to ${JSON.stringify(params.to)}\`.`}`, { from: params.thing, to: params.to, path: null }, true);
+    if (!hit) return null;
     const chain: Edge[] = [];
     for (let e = prev.get(hit); e; e = prev.get(e.from)) chain.unshift(e);
-    row({ node: chain[0].from });
-    for (const e of chain) Object.assign(row(`${EDGES[e.kind]} → `, { node: e.to }, ...(STRUCTURAL.has(e.kind) || e.kind === "needs" ? [{ ev: evOf(e), at: true }] : [])), { depth: 1 });
-    return res(title, `${chain.length} step${chain.length === 1 ? "" : "s"} from ${a.label} to ${b.label}:`, { from: params.thing, to: params.to, steps: chain.map((e) => ({ from: e.from, to: e.to, kind: e.kind, evidence: evText(e) })) });
+    return chain;
+  };
+  const pathRows = (chain: Edge[], depth: number) => {
+    Object.assign(row({ node: chain[0].from }), { depth: depth - 1 });
+    for (const e of chain) Object.assign(row(`${EDGES[e.kind]} → `, { node: e.to }, ...(STRUCTURAL.has(e.kind) || e.kind === "needs" ? [{ ev: evOf(e), at: true }] : [])), { depth });
+  };
+  const steps = (chain: Edge[]) => chain.map((e) => ({ from: e.from, to: e.to, kind: e.kind, evidence: evText(e) }));
+  const stepCount = (chain: Edge[]) => `${chain.length} step${chain.length === 1 ? "" : "s"}`;
+
+  if (q === "path") {
+    const a = must(ix, q, params.thing, "start"), b = must(ix, q, params.to, "goal");
+    if ("error" in a) return a;
+    if ("error" in b) return b;
+    const chain = shortestPath(a.ids, b.ids, !!opts.types);
+    const title = `How does ${a.label} reach ${b.label}?`;
+    if (!chain) return res(title, `No path from ${a.label} to ${b.label}${opts.types ? "" : " over value references (try --types)"}.${a.filesIn || b.filesIn ? "" : ` A hop through a queue, a callback or an agent's tool call is not a dependency: trace it with \`atlas flow ${JSON.stringify(params.thing)} --to ${JSON.stringify(params.to)}\`.`}`, { from: params.thing, to: params.to, path: null }, true);
+    pathRows(chain, 1);
+    return res(title, `${stepCount(chain)} from ${a.label} to ${b.label}:`, { from: params.thing, to: params.to, steps: steps(chain) });
   }
 
   if (q === "who-provides") {
@@ -272,9 +282,14 @@ export function ask(ix: Index, q: string, params: Params = {}, opts: QueryOpts =
     const count = (k: string) => es.filter((e) => (k === "type") === typeOnly(e.kind)).reduce((s, e) => s + (e.count ?? 1), 0);
     for (const e of es) row({ node: e.from, plain: true }, ` ${EDGES[e.kind]} `, { node: e.to, plain: true }, `${(e.count ?? 1) > 1 ? ` ×${e.count}` : ""}  `, { ev: evOf(e), paren: true });
     for (const e of fileEs.slice(0, 30)) row("import ", { thing: `file:${e.from}`, label: e.from }, " → ", { thing: `file:${e.to}`, label: e.to }, `: ${e.names.join(", ")}${e.typeOnly ? " (types only)" : ""}`);
-    if (!es.length && !fileEs.length) row("no direct edge; try `atlas query path`");
+    const direct = es.length > 0 || fileEs.length > 0;
+    const chain = direct ? null : shortestPath(a.ids, b.ids, true);
+    if (chain) {
+      row(`no direct edge; the shortest path is ${stepCount(chain)}:`);
+      pathRows(chain, 2);
+    } else if (!direct) row("no direct edge and no path");
     const summary = `${a.label} → ${b.label}: ${es.length} declaration-level edges${lvl ? ` (${count("value")} value and ${count("type")} type-only references)` : ""}${fileEs.length ? `, ${fileEs.length} file imports` : ""}`;
-    return res(`Why does ${a.label} depend on ${b.label}?`, summary, { references: es.map((e) => ({ from: e.from, to: e.to, kind: e.kind, count: e.count ?? 1, evidence: evText(e) })), imports: fileEs }, !es.length && !fileEs.length);
+    return res(`Why does ${a.label} depend on ${b.label}?`, summary, { references: es.map((e) => ({ from: e.from, to: e.to, kind: e.kind, count: e.count ?? 1, evidence: evText(e) })), imports: fileEs, path: chain && steps(chain) }, !direct && !chain);
   }
 
   if (q === "cycles") {

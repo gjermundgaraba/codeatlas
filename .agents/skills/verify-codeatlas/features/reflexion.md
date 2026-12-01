@@ -26,7 +26,7 @@ Preconditions:
 
 - **Text.** Run `$A reflexion`. The container level reads `0 convergences, 1 divergences (0 weak), 0 absences` with `divergence  system.api -> system.store  [not declared]  uses ×1` and evidence at `packages/api/src/server.ts:5` (the import on `:1` is carried by that reference); the component level shows `system.api.src -> system.store.src` the same way.
 - **Filter.** Run `$A reflexion --level component --class divergence --evidence 1`. After the header, only the component level prints, with its one evidence line. The totals of every level print under the header, before the rows.
-- **Converge.** Write `content/model/intent.c4` as below. `$A reflexion` lists no rows, and `$A reflexion --class convergence` reads `1 convergences, 0 divergences` at both levels, with `[declared 'saves orders']` and `[allowed by system.api -> system.store]`, and `$A check` prints no `reflexion:` line. Delete the file. Tag the relation `#fromParent` instead: the same two arrows converge, allowed by `system -> system.store`. Delete it.
+- **Converge.** Write `content/model/intent.c4` as below. `$A reflexion` lists no rows, and `$A reflexion --class convergence` reads `1 convergences, 0 divergences` at both levels, with `[declared 'saves orders']` and `[allowed by system.api -> system.store]`, and `$A check` prints no `reflexion:` line. Delete the file. Tag the relation `#fromParent` instead: the same two arrows converge, each `[allowed by system.api -> system.store #fromParent]`, the relation as the file declares it. Delete it.
 
   ```c4
   model {

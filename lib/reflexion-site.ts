@@ -15,7 +15,7 @@ export function reflexionPage(r: Reflexion, cite: CiteChip) {
     const kinds = Object.entries(row.byKind).map(([k, v]) => `${EDGES[k as EdgeKind]} ×${v}`).join(", ");
     const decl = row.declared.length
       ? row.declared.map((d) => `<div>'${esc(d.title)}' <span class="ui-muted">${esc(d.evidence.replace(CITE_RE, "").replace(/\s+/g, " ").trim())}</span> ${[...d.evidence.matchAll(CITE_RE)].flatMap((m) => (m[1] ? [cite(ev, citedRange(m), d.title)] : [])).join(" ")}</div>`).join("")
-      : row.via.length ? `<div class="ui-muted">allowed by ${row.via.map((d) => `<code>${esc(short(d.from))} → ${esc(short(d.to))}</code>`).join(", ")}</div>` : `<span class="ui-muted">not declared</span>`;
+      : row.via.length ? `<div class="ui-muted">allowed by ${row.via.map((d) => `<code>${esc(d.declaredAs)}</code>`).join(", ")}</div>` : `<span class="ui-muted">not declared</span>`;
     const evid = row.total
       ? `<details><summary>${row.total} ${row.total === 1 ? "dependency" : "dependencies"} from ${row.files} ${row.files === 1 ? "file" : "files"}${row.weak ? ' <span class="rx-weak">weak</span>' : row.typeOnly ? ' <span class="rx-weak">types only</span>' : ""}<div class="ui-caption">${esc(kinds)}</div></summary><ul class="rx-ev">${row.items.slice(0, EVIDENCE_SHOWN).map(evidenceItem).join("")}</ul>${row.total > EVIDENCE_SHOWN ? `<p class="ui-caption">${row.total - EVIDENCE_SHOWN} more: <code>atlas reflexion --level ${row.level} --evidence ${row.total}</code></p>` : ""}</details>`
       : `<span class="ui-muted">no dependency in the code</span>`;
@@ -37,7 +37,7 @@ export function reflexionPage(r: Reflexion, cite: CiteChip) {
 ${r.unchecked.length ? `<p class="ui-muted"><a href="#rx-unchecked">Not checkable</a>: ${esc(describeUnchecked(r))}.</p>` : ""}
 <div data-mount="rx-filter"></div>
 ${sections.join("")}
-${r.unchecked.length ? `<h2 id="rx-unchecked">Declared but not checkable</h2><p class="ui-muted" style="max-width:76ch">The code's dependencies can't show these relations. Where the target is neither mapped to code nor bound, bind it in <code>atlas.json</code> under <code>reflexion.bind</code> to check it.</p><ul>${r.unchecked.map((u) => `<li><code>${esc(short(u.from))} → ${esc(short(u.to))}</code> '${esc(u.title)}'<div class="ui-caption">${esc(uncheckedReason(u))}</div></li>`).join("")}</ul>` : ""}
+${r.unchecked.length ? `<h2 id="rx-unchecked">Declared but not checkable</h2><p class="ui-muted" style="max-width:76ch">The code's dependencies can't show these relations. Where the target is neither mapped to code nor bound, bind it in <code>atlas.json</code> under <code>reflexion.bind</code> to check it.</p><ul>${r.unchecked.map((u) => `<li><code>${esc(u.declaredAs)}</code> '${esc(u.title)}'<div class="ui-caption">${esc(uncheckedReason(u))}</div></li>`).join("")}</ul>` : ""}
 <p class="ui-caption">Weak edges ${r.weakRule === "allow" ? "count as present, and weak divergences do not warn" : "warn like any other divergence"}. ${r.strict.length ? `atlas check fails on: ${r.strict.join(", ")}.` : "atlas check reports divergences and absences as warnings."}</p></article>
 ${island(data, "rx-data")}`;
   return { body, ev };
