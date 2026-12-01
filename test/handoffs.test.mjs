@@ -183,7 +183,7 @@ test("a claim audited wrong or partial, then rewritten and marked fixed, passes 
   const claim = fs.readFileSync(path.join(f.dir, "build/claims.jsonl"), "utf8").split("\n").map((l) => l && JSON.parse(l)).find((c) => c?.page === "overview");
   const row = { id: claim.id, key: claim.key, text: claim.claim, verdict: "wrong", note: "it is an in-memory array" };
   f.write("content/audits/v1.jsonl", JSON.stringify(row) + "\n");
-  assert.match(f.atlas("check").out, /audited wrong and not marked fixed/);
+  assert.match(f.atlas("check").out, /audited wrong: it is an in-memory array; fix the claim, then append/);
 
   f.write("content/pages/overview.md", "# Overview\n\nThe API passes each order to `saveOrder`, which keeps it in an in-memory array. ⟦packages/api/src/server.ts#L3-L6⟧\n");
   assert.match(f.atlas("check").out, /matches no current claim/, "an unfixed row for a changed claim still needs a re-audit");

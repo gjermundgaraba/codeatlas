@@ -233,19 +233,19 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const superseded = new Set(rows.map(({ row }) => row.supersedes).filter(Boolean));
   const isFix = ({ row }: (typeof rows)[number]) => !!row.fixed && row.verdict === undefined;
   const fixes = rows.filter(isFix), verdicts = rows.filter((r) => !isFix(r));
-  const fixedRefs = new Set(fixes.map(({ row }) => row.key ?? row.id));
-  const audited = new Set(verdicts.map(({ row }) => row.key ?? row.id));
-  for (const { f, row } of fixes) if (!audited.has(row.key ?? row.id)) problem(`audits/${path.basename(f)}`, `${path.basename(f)}: fix row ${row.key ?? row.id} matches no audit row; give it the key of the row it fixes`);
+  const fixedKeys = new Set(fixes.map(({ row }) => row.key).filter(Boolean));
+  const audited = new Set(verdicts.map(({ row }) => row.key).filter(Boolean));
+  for (const { f, row } of fixes) if (!audited.has(row.key)) problem(`audits/${path.basename(f)}`, `${path.basename(f)}: fix row ${row.key ?? row.id} matches no audit row; give it the key of the row it fixes`);
   for (const { f, row } of verdicts) {
     const ref = row.key ?? row.id;
     if (superseded.has(ref)) continue;
-    const fixed = !!row.fixed || fixedRefs.has(ref);
+    const fixed = fixedKeys.has(row.key);
     const page = row.page ?? String(row.id ?? "").split("#")[0];
     const c = byKey.get(row.key) ?? (row.text ? byText.get(`${page}\n${norm(row.text)}`) : undefined) ?? (row.text ? undefined : byId.get(row.id));
-    if (!c && !fixed) { problem(`audits/${path.basename(f)}`, `${path.basename(f)}: audit row ${row.id ?? ref} matches no current claim; re-audit the claim with a row for its current text and "supersedes": "${ref}", or mark this row fixed`); continue; }
+    if (!c && !fixed) { problem(`audits/${path.basename(f)}`, `${path.basename(f)}: audit row ${row.id ?? ref} matches no current claim; re-audit the claim with a row for its current text and "supersedes": "${ref}", or append a fix row for it`); continue; }
     if (!VERDICTS.includes(row.verdict)) { problem(`audits/${path.basename(f)}`, `${path.basename(f)}: ${row.id}: verdict must be one of ${VERDICTS.join(", ")}`); continue; }
     audits.push({ page: c?.page ?? page, claim: c?.id, verdict: row.verdict, note: row.note, by: row.by ?? path.basename(f, ".jsonl"), ...(fixed && { fixed }) });
-    if (row.verdict === "wrong" && !fixed) problem(c?.page ?? page, `${c?.id ?? row.id}: audited wrong and not marked fixed: ${row.note ?? ""}`);
+    if (row.verdict === "wrong" && !fixed) problem(c?.page ?? page, `${c?.id ?? row.id}: audited wrong: ${row.note ?? ""}; fix the claim, then append {"key": "${row.key}", "fixed": true} to content/audits/fixes.jsonl`);
   }
 
   yield* writeJSONL(atlas.build("claims.jsonl"), claims.map((c) => ({ head, ...c })));
