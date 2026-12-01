@@ -5,6 +5,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { DiagramSpec } from "../../lib/facts.ts";
+import { SMALL_CHAR_PX, TITLE_CHAR_PX } from "../../lib/text-width.ts";
 
 type DiagramNode = DiagramSpec["nodes"][number];
 type Drawn<M> = { readonly svg: ReadonlyArray<View.Input<M>>; readonly width: number; readonly height: number };
@@ -52,7 +53,6 @@ const markers = <M>(h: Html.H<M>) =>
       .children(h.path.attrs({ d: "M0,0L6,3L0,6z", fill })),
   ));
 
-const NAME_PX = 7, SMALL_PX = 6.2;
 const textWidth = (s: string, px: number) => s.length * px;
 
 const fit = (t: string | undefined, w: number, px: number) => {
@@ -63,8 +63,8 @@ const fit = (t: string | undefined, w: number, px: number) => {
 const box = <M>(h: Html.H<M>, x: number, y: number, w: number, hh: number, n: DiagramNode) =>
   cite(h, n.k, n.sub ? `${n.label} · ${n.sub}` : n.label,
     h.rect.attrs({ x: String(x + 0.5), y: String(y + 0.5), width: String(w - 1), height: String(hh - 1), rx: "6", fill: "var(--background)", stroke: n.highlight ? "var(--chart-1)" : "var(--border)", "stroke-width": n.highlight ? "1.5" : "1" }),
-    h.svgText.class("dg-n").attrs({ x: String(x + 10), y: String(y + (n.sub ? 18 : 25)) }).children(fit(n.label, w, NAME_PX)),
-    n.sub ? h.svgText.class("dg-s").attrs({ x: String(x + 10), y: String(y + 34) }).children(fit(n.sub, w, SMALL_PX)) : "",
+    h.svgText.class("dg-n").attrs({ x: String(x + 10), y: String(y + (n.sub ? 18 : 25)) }).children(fit(n.label, w, TITLE_CHAR_PX)),
+    n.sub ? h.svgText.class("dg-s").attrs({ x: String(x + 10), y: String(y + 34) }).children(fit(n.sub, w, SMALL_CHAR_PX)) : "",
   );
 
 const arrow = <M>(h: Html.H<M>, d: string, e: { highlight?: boolean | undefined; dashed?: boolean | undefined }) =>
@@ -140,11 +140,11 @@ function flow<M>(h: Html.H<M>, d: DiagramSpec, w: number): Drawn<M> {
 
 function sequence<M>(h: Html.H<M>, d: DiagramSpec, avail: number): Drawn<M> {
   const NH = 44, row = 36, top = NH + 24;
-  const natural = d.nodes.map((n) => textWidth(n.label, NAME_PX) + 28);
+  const natural = d.nodes.map((n) => textWidth(n.label, TITLE_CHAR_PX) + 28);
   const label = (e: DiagramSpec["edges"][number], i: number) => `${i + 1}. ${e.label ?? ""}`;
   const index = new Map(d.nodes.map((n, i) => [n.id, i]));
   const before = natural.map((_, i) => natural.slice(0, i).reduce((a, b) => a + b, 0) + natural[i] / 2);
-  const selfLabels = d.edges.flatMap((e, i) => e.from === e.to ? [{ j: index.get(e.from)!, end: 30 + textWidth(label(e, i), SMALL_PX) }] : []);
+  const selfLabels = d.edges.flatMap((e, i) => e.from === e.to ? [{ j: index.get(e.from)!, end: 30 + textWidth(label(e, i), SMALL_CHAR_PX) }] : []);
   const total = natural.reduce((a, b) => a + b, 0);
   const spare = Math.max(0, Math.min((avail - total) / d.nodes.length, ...selfLabels.map(({ j, end }) => (avail - before[j] - end) / (j + 0.5))));
   const lane = new Map(d.nodes.map((n, i) => [n.id, { x: before[i] + spare * (i + 0.5), w: natural[i] - 8 }]));
@@ -157,7 +157,7 @@ function sequence<M>(h: Html.H<M>, d: DiagramSpec, avail: number): Drawn<M> {
     const y = top + i * row + row / 2, a = lane.get(e.from)!.x, b = lane.get(e.to)!.x;
     const self = a === b;
     const line = self ? arrow(h, `M${a},${y - 6}h24v12h-22`, { highlight: e.highlight }) : arrow(h, `M${a},${y}H${b + (b > a ? -2 : 2)}`, e);
-    const text = label(e, i), half = textWidth(text, SMALL_PX) / 2;
+    const text = label(e, i), half = textWidth(text, SMALL_CHAR_PX) / 2;
     return [line, cite(h, e.k, text, h.svgText.class("dg-e").attrs({ x: String(self ? a + 30 : Math.min(Math.max((a + b) / 2, half), width - half)), y: String(y - 5), "text-anchor": self ? "start" : "middle" }).children(text))];
   });
   return { svg: [markers(h), ...lanes, ...messages], width, height: top + d.edges.length * row + 4 };

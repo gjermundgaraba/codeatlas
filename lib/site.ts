@@ -16,14 +16,16 @@ import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
 import { changePage } from "./diff-site.ts";
 import { siteScript } from "./site-script.ts";
-import { READABLE_VIEW_SCALE, type ViewFrame } from "./view-frame.ts";
+import { LikeC4Styles } from "likec4/core/styles";
+import { flattenMarkdownOrString, type LayoutedView } from "likec4/core/types";
+import { drawModelView } from "./model-figure.ts";
 import { bars, chip, commitChip, figure, island, type CiteChip } from "./html.ts";
 
 const MAX_LINES = 160;
 
 const loadChartFacts = (atlas: Atlas) => Effect.all({ hot: readFact(atlas, "hotspots"), coup: readFact(atlas, "coupling"), clusters: readOptionalFact(atlas, "clusters"), modules: readFact(atlas, "modules"), gs: readFact(atlas, "git-summary") });
 type ChartFacts = Effect.Success<ReturnType<typeof loadChartFacts>>;
-interface ModelView { id: string; title: string; description: string; frame: ViewFrame }
+interface ModelView { id: string; title: string; description: string; svg: string }
 interface NavItem { group: string; href: string; title: string; order: number }
 
 type Checked = { model: boolean; audits: Audit[]; rules: RulesResult | null; reflexion: Reflexion | null };
@@ -64,6 +66,8 @@ const loadSite = (atlas: Atlas, out: string, { model, audits, rules, reflexion }
       for (const f of yield* listFiles(mdir)) yield* writeText(path.join(src, path.relative(mdir, f)), yield* readText(f));
       yield* writeText(path.join(src, "links.generated.c4"), modelLinks(likec4Model, linker(atlas.config.repoUrl, graphFacts.head)));
     }
+    const styles = likec4Model && LikeC4Styles.from(likec4Model.project?.styles, likec4Model.specification?.customColors);
+    const modelViews: ModelView[] = styles ? yield* Effect.forEach(Object.values<LayoutedView>(likec4Model.views), (v) => Effect.map(drawModelView(v, styles), (svg) => ({ id: v.id, title: v.title ?? v.id, description: flattenMarkdownOrString(v.description) ?? "", svg }))) : [];
     return {
       head: graphFacts.head,
       graphFacts,
@@ -78,9 +82,8 @@ const loadSite = (atlas: Atlas, out: string, { model, audits, rules, reflexion }
       evals: Object.fromEntries((yield* loadEvals(atlas)).flatMap(({ id, value }) => (value ? [[id, value] as const] : []))),
       agentFiles: new Map((yield* texts(atlas.content("agent-files"))).map((a) => [a.rel, a.text])),
       facts: yield* loadChartFacts(atlas),
-      likec4Model,
-      viewerOk: yield* build(["build", src, "-o", path.join(out, "model"), "--base", "./", "--use-hash-history", "--customization", path.join(ROOT, "site/src/ModelViewer.ts"), "--title", `${atlas.config.name} architecture`], "likec4 build failed; the model page will list views without the viewer"),
-      inlineOk: yield* build(["gen", "webcomponent", src, "-o", path.join(out, "assets", "likec4-views.js")], "likec4 gen webcomponent failed; model views render as links"),
+      modelViews,
+      viewerOk: yield* build(["build", src, "-o", path.join(out, "model"), "--base", "./", "--use-hash-history", "--title", `${atlas.config.name} architecture`], "likec4 build failed; the model page will list views without the viewer"),
       rules,
       changes: yield* Effect.forEach(changes, (c) => Effect.map(changePage(atlas, c), (page) => ({ ...c, page }))),
       reflexion,
@@ -88,7 +91,7 @@ const loadSite = (atlas: Atlas, out: string, { model, audits, rules, reflexion }
     };
   });
 
-function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, audits, refresh, pages, walkthroughs, views, diagrams, evals, agentFiles: drafts, facts, likec4Model: lm, viewerOk, inlineOk, rules, changes, reflexion, summary }: Effect.Success<ReturnType<typeof loadSite>>, lines: (p: string) => string[] | null) {
+function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, audits, refresh, pages, walkthroughs, views, diagrams, evals, agentFiles: drafts, facts, modelViews, viewerOk, rules, changes, reflexion, summary }: Effect.Success<ReturnType<typeof loadSite>>, lines: (p: string) => string[] | null) {
   const short = head.slice(0, 8);
   const link = linker(atlas.config.repoUrl, head);
   const claimById = new Map(claims.map((c) => [c.id, c]));
@@ -98,15 +101,12 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, audits, r
   const pageAudits = (page: string) => audits.filter((a) => a.page === page);
   const allAudits = auditTally(audits);
 
-  let modelViews: ModelView[] = [];
-  if (lm?.views) modelViews = Object.values(lm.views as Record<string, any>).map((v) => ({ id: v.id, title: v.title ?? v.id, description: v.description?.txt ?? v.description ?? "", frame: { bounds: v.bounds, nodes: v.nodes.map(({ id, x, y, width, height, children }: ViewFrame["nodes"][number]) => ({ id, x, y, width, height, children })), edges: v.edges.map(({ source, target, labelBBox }: ViewFrame["edges"][number]) => ({ source, target, labelBBox })) } }));
   const viewerHref = (id: string) => (viewerOk ? `model/index.html#/view/${encodeURIComponent(id)}/` : "#");
-  const modelFigure = (id: string, caption: string, up: string, { whole = false } = {}) => {
+  const modelFigure = (id: string, caption: string, up: string) => {
     const v = modelViews.find((v) => v.id === id);
+    if (!v) return `<div class="cards"><a class="card" href="${up}${viewerHref(id)}"><span class="t">${esc(caption || id)}</span><span class="s">Open in the interactive model viewer</span></a></div>`;
     const open = viewerOk ? ` <a href="${up}${viewerHref(id)}">Open in the viewer</a>` : "";
-    if (!inlineOk) return `<div class="cards"><a class="card" href="${up}${viewerHref(id)}"><span class="t">${esc(caption || v?.title || id)}</span><span class="s">${esc(v?.description || "Open in the interactive model viewer")}</span></a></div>`;
-    const sized = !v ? ">" : whole ? ` style="--w:${Math.ceil(v.frame.bounds.width)}px">` : ` style="--w:${Math.ceil(v.frame.bounds.width)}px;--min-w:${Math.ceil(v.frame.bounds.width * READABLE_VIEW_SCALE)}px">${island(v.frame)}`;
-    return `<figure class="model-view"${sized}<likec4-view view-id="${esc(id)}" browser="true"></likec4-view><figcaption class="ui-caption">${esc(caption || v?.title || id)}.${open}</figcaption></figure>`;
+    return `<figure class="model-view"><div class="mv-scroll">${v.svg}</div><figcaption class="ui-caption">${esc(caption || v.title)}.${open}</figcaption></figure>`;
   };
 
   const nav: NavItem[] = [];
@@ -136,7 +136,7 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, audits, r
 <body><div data-mount="menu"></div><div class="shell"><nav class="side" aria-label="Atlas"><div class="brand">${esc(atlas.config.name)} atlas</div><div class="meta">${short}${atlas.config.repoUrl ? ` · <a href="${esc(link.commit(head))}">commit</a>` : ""}</div>${navHtml}
 <div class="theme" data-mount="theme"></div></nav>
 <main>${body}</main></div>
-${island(ev, "ev")}<script src="${up}assets/site.js"></script>${body.includes("<likec4-view") ? `<script src="${up}assets/likec4-views.js"></script>` : ""}</body></html>`;
+${island(ev, "ev")}<script src="${up}assets/site.js"></script></body></html>`;
   };
   const files: [string, string][] = [];
   const write = (rel: string, html: string) => void files.push([rel, html]);
@@ -346,7 +346,7 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
     const shape = modelViews.find((v) => v.id === "containers");
     const flows = [...walkthroughs].sort((a, b) => (a.spec.order ?? 100) - (b.spec.order ?? 100) || (a.spec.label ?? a.id).localeCompare(b.spec.label ?? b.id));
     const pictures = [
-      shape ? `<h2>The system</h2>${modelFigure(shape.id, shape.title, "", { whole: true })}` : "",
+      shape ? `<h2>The system</h2>${modelFigure(shape.id, shape.title, "")}` : "",
       flows.length ? `<h2>How work moves through it</h2>${flows.map((w) => walkthroughFigure(w.id, "", "", ev)).join("")}` : "",
       changes.length ? `<h2>Recent changes</h2><div class="cards">${changes.slice(-6).reverse().map((c) => card(`changes/${c.id}.html`, c.subject, `${c.files.length} files, ${c.edgesAdded.length} new and ${c.edgesRemoved.length} removed dependencies`)).join("")}</div>` : "",
     ].join("");
