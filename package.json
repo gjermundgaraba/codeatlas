@@ -16,6 +16,7 @@
     "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@8364f2a",
     "diff": "^8.0.0",
     "effect": "~4.1.7",
+    "elkjs": "^0.12.2",
     "esbuild": "^0.28.2",
     "likec4": "^1.61.1",
     "marked": "^16.0.0",
@@ -26,7 +27,6 @@
     "test": "npm run check && node --test \"test/*.test.mjs\""
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
-    "@types/react": "^19.3.3"
+    "@types/node": "^22.20.7"
   }
 }
