@@ -158,12 +158,13 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   }
 
   const checkModel = (model: any, at: Record<string, string>, parsedViews: any[], crossesNoCode: Set<string>) => Effect.gen(function* () {
-    const allRelations: Record<string, any> = { ...model.relations, ...model.deployments?.relations };
+    const allRelations: Record<string, any> = { ...model.relations, ...model.deployments.relations };
     const end = (x: any): string => x.model ?? x.deployment;
     const items: [string, string, any][] = [
       ...Object.entries<any>(model.elements ?? {}).map(([k, v]): [string, string, any] => ["element", k, v]),
-      ...Object.entries(allRelations).map(([k, v]): [string, string, any] => ["relation", k, v]),
-      ...Object.entries<any>(model.deployments?.elements ?? {}).filter(([, v]) => v.kind || v.metadata).map(([k, v]): [string, string, any] => ["deployment", k, v]),
+      ...Object.entries<any>(model.relations ?? {}).map(([k, v]): [string, string, any] => ["relation", k, v]),
+      ...Object.entries<any>(model.deployments.relations).map(([k, v]): [string, string, any] => ["deployment", k, v]),
+      ...Object.entries<any>(model.deployments.elements).filter(([, v]) => v.kind || v.metadata).map(([k, v]): [string, string, any] => ["deployment", k, v]),
     ];
     const code = new Map<string, EvidenceRange[]>();
     const relations: { where: string; target: string; ranges: EvidenceRange[] }[] = [];
@@ -172,7 +173,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     const relationEvidence = new Map<string, Evidence[]>();
     const drawn = (e: any): Evidence[] => e.relations.flatMap((id: string) => relationEvidence.get(id) ?? []);
     for (const [kind, key, item] of items) {
-      const label = kind === "relation" ? `${end(item.source)} -> ${end(item.target)}` : key;
+      const label = item.source ? `${end(item.source)} -> ${end(item.target)}` : key;
       const where = `${at[`${kind} ${key}`]}: model ${kind} ${label}`;
       const description = describe(item);
       if (/\bTODO:/.test(`${item.title ?? ""} ${description}`)) todos.push(where);
@@ -180,8 +181,8 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       if (!evidence.some((e) => "path" in e)) problem("model", `${where}: cites no lines; its evidence needs a ⟦path#La-Lb⟧ citation (see \`atlas brief model\`)`);
       const ranges = evidence.flatMap((e) => ("path" in e && e.ok ? [e] : []));
       if (kind === "element") code.set(key, ranges);
-      if (kind === "relation") relationEvidence.set(key, evidence);
-      if (kind === "relation" && item.target.model && !generated(item) && !crossesNoCode.has(key)) relations.push({ where, target: item.target.model, ranges });
+      if (item.source) relationEvidence.set(key, evidence);
+      if (kind === "relation" && !generated(item) && !crossesNoCode.has(key)) relations.push({ where, target: item.target.model, ranges });
       if (!generated(item)) claims.push({ id: `model/${kind}/${label}`, key: hash16(`model\n${kind}\n${label}`), kind: "model", page: "model", claim: `${item.title ?? label}${description ? ": " + description : ""}`, evidence });
     }
     const { owner, files } = yield* facts;
