@@ -101,7 +101,10 @@ const status = Command.make("status", {}, () => withAtlas((atlas) => Effect.gen(
     const has = (p: string, yes: string, no: string) => Effect.map(exists(p), (x) => (x ? yes : no));
     const n = (d: string, e?: string) => Effect.map(listFiles(d, e), (fs) => fs.length);
     const views = yield* loadModel(atlas).pipe(
-      Effect.map((m) => { const ids = Object.values<any>(m?.model.views ?? {}).filter((v) => v.sourcePath).map((v) => v.id); return ids.length ? `${ids.length}: ${ids.join(", ")}` : 0; }),
+      Effect.map((m) => {
+        const ids: string[] = Object.values<any>(m?.model.views ?? {}).filter((v) => v.sourcePath).map((v) => v.id);
+        return `${ids.length}${ids.length ? `: ${ids.join(", ")}` : ""}`;
+      }),
       Effect.catchTag("ModelInvalid", (e) => Effect.succeed(`model invalid (${plural(e.errors.length, "error")}; \`atlas check\` lists them)`)));
     const rows: [string, string | number][] = [
       ["facts (atlas analyze)", yield* has(atlas.facts("SUMMARY.md"), "yes", "MISSING")],

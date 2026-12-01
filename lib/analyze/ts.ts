@@ -184,9 +184,10 @@ export function analyzeTs({ target, files, jsFiles, tracked, packageDirs }: { ta
     const topLevelId = `${f}#(top-level)`;
     for (const stmt of sf.statements) {
       if (ts.isImportDeclaration(stmt) || ts.isImportEqualsDeclaration(stmt) || (ts.isExportDeclaration(stmt) && stmt.moduleSpecifier)) continue;
+      const isMemberOfValue = (n: ts.Identifier) => ts.isPropertyAccessExpression(n.parent) && n.parent.name === n && !((aliased(sym(n.parent.expression))?.flags ?? 0) & ts.SymbolFlags.Module);
       const visit = (n: ts.Node, owner: string | null) => {
         if (declOfNode.has(n)) owner = declOfNode.get(n)!;
-        if (ts.isIdentifier(n) && !(n.parent && ts.isPropertyAccessExpression(n.parent) && n.parent.name === n && !((aliased(sym(n.parent.expression))?.flags ?? 0) & ts.SymbolFlags.Module)) && !(n.parent && "name" in n.parent && (n.parent as ts.NamedDeclaration).name === n && declOfNode.has(n.parent))) {
+        if (ts.isIdentifier(n) && !isMemberOfValue(n) && !(n.parent && "name" in n.parent && (n.parent as ts.NamedDeclaration).name === n && declOfNode.has(n.parent))) {
           const s = checker.getSymbolAtLocation(n), to = symbolTarget(s);
           const from = owner ?? topLevelId;
           const pkg = to ? null : importOf(s), name = pkg?.external && importedName(s);

@@ -17,7 +17,7 @@ metadata {
 ```
 
 - Prose around the citations is optional; the site links each element and arrow in the views to the lines it cites.
-- An element cites what it is: its main code, its config, or the lines that name an external system (its client, its base URL). A relation cites the line that makes the call, the import, the query or the config entry, and those lines must reach the target: the files `facts/model-map.json` assigns to it or the lines it cites. Tag a relation that runs outside imports, such as an HTTP call or a queue between containers, `#runtime`, so reflexion never reports it missing; no code connects its ends, so its evidence cites the lines that make the call, whatever else they name.
+- An element cites what it is: its main code, its config, or the lines that name an external system (its client, its base URL). A relation cites the line that makes the call, the import, the query or the config entry, and those lines must reach the target: the files `facts/model-map.json` assigns to it or the lines it cites. Tag a relation that runs outside imports, such as an HTTP call or a queue between containers, `#runtime`, so reflexion never reports it missing; where no code connects its ends, its evidence cites the lines that make the call, whatever else they name.
 - What you cannot cite stays out of the model.
 - Write an apostrophe inside a single-quoted string as `\'`, and a deployment view as `deployment view <id> { … }`, not `view`.
 - `include x.**` draws only the descendants of `x` that have a relation to something drawn, so an environment or node where nothing has an edge, such as a sandbox host, silently drops out; name each such node in the include (`include sandboxes, sandboxes.host, sandboxes.host.machine`).

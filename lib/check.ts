@@ -142,7 +142,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     for (const { where, text } of texts) for (const g of citationGroups(text)) yield* citations(slug, g.items, `${slug} ${where} at ${facts.head.slice(0, 8)}`, atHead);
   }
 
-  const checkModel = (model: any, at: Record<string, string>, parsedViews: any[]) => Effect.gen(function* () {
+  const checkModel = (model: any, at: Record<string, string>, parsedViews: any[], crossesNoCode: Set<string>) => Effect.gen(function* () {
     const items: [string, string, any][] = [
       ...Object.entries<any>(model.elements ?? {}).map(([k, v]): [string, string, any] => ["element", k, v]),
       ...Object.entries<any>(model.relations ?? {}).map(([k, v]): [string, string, any] => ["relation", k, v]),
@@ -160,7 +160,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       if (!evidence.some((e) => e.path)) problem("model", `${where}: cites no lines; its evidence needs a ⟦path#La-Lb⟧ citation (see \`atlas brief model\`)`);
       const ranges = evidence.flatMap((e) => (e.path && e.ok ? [e] : []));
       if (kind === "element") code.set(key, ranges);
-      if (kind === "relation" && !generated(item) && !item.tags?.includes("runtime")) relations.push({ where, target: item.target.model, ranges });
+      if (kind === "relation" && !generated(item) && !crossesNoCode.has(key)) relations.push({ where, target: item.target.model, ranges });
       if (!generated(item)) claims.push({ id: `model/${kind}/${label}`, key: hash16(`model\n${kind}\n${label}`), kind: "model", page: "model", claim: `${item.title ?? label}${description ? ": " + description : ""}`, evidence });
     }
     const { owner, files } = yield* facts;
@@ -204,9 +204,9 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       for (const e of modelEmbeds) if (!loaded?.model.views[e.view]) problem(e.page, `${e.at}: model:${e.view} is not a view in content/model`, true);
       if (!loaded) return null;
       const before = claims.length;
-      const stats = yield* checkModel(loaded.model, loaded.at, loaded.parsedViews);
-      files.push({ at: "model", claims: claims.length - before }, ...stats.views);
       const reflexion = yield* writeReflexion(atlas, loaded.model, yield* facts);
+      const stats = yield* checkModel(loaded.model, loaded.at, loaded.parsedViews, new Set(reflexion.unchecked.filter((u) => u.why.includes("runtime")).map((u) => u.id)));
+      files.push({ at: "model", claims: claims.length - before }, ...stats.views);
       for (const p of reflexion.problems) problem("model", p);
       return { ...stats, reflexion };
     })),
