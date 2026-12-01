@@ -105,12 +105,14 @@ test("pages draw diagrams and model views inline instead of linking them", () =>
   assert.ok(fs.existsSync(path.join(f.dir, "build/site/assets/likec4-views.js")));
 });
 
-test("a model view opens on the most whole elements and relations between them, nearest the centre", () => {
+test("a model view opens on the most whole elements and relations between them, cutting the fewest boxes and labels, nearest the centre", () => {
   const bounds = { x: 10, y: 20, width: 100, height: 120 };
-  const nodes = [{ id: "a", x: 51, y: 100, width: 20, height: 15 }, { id: "b", x: 60, y: 106, width: 12, height: 15 }];
+  const nodes = [{ id: "a", x: 51, y: 100, width: 20, height: 15, children: [] }, { id: "b", x: 60, y: 106, width: 12, height: 15, children: [] }];
   assert.deepEqual(frame({ bounds, nodes, edges: [] }, 60, 70), { x: 30, y: 51 });
-  const row = ["a", "b", "c", "d"].map((id, i) => ({ id, x: [0, 15, 60, 75][i], y: 0, width: 10, height: 10 }));
+  const row = ["a", "b", "c", "d"].map((id, i) => ({ id, x: [0, 15, 60, 75][i], y: 0, width: 10, height: 10, children: [] }));
   assert.equal(frame({ bounds: { x: 0, y: 0, width: 100, height: 10 }, nodes: row, edges: [{ source: "a", target: "b" }] }, 40, 10).x, 0);
+  const gap = ["a", "b", "c"].map((id, i) => ({ id, x: [0, 30, 60][i], y: 0, width: 20, height: 10, children: [] }));
+  assert.equal(frame({ bounds: { x: 0, y: 0, width: 80, height: 10 }, nodes: gap, edges: [] }, 45, 10).x, 20);
 });
 
 test("a model view with more relations than twice its elements fails check", () => {

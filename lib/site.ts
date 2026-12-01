@@ -99,13 +99,14 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, audits, r
   const allAudits = auditTally(audits);
 
   let modelViews: ModelView[] = [];
-  if (lm?.views) modelViews = Object.values(lm.views as Record<string, any>).map((v) => ({ id: v.id, title: v.title ?? v.id, description: v.description?.txt ?? v.description ?? "", frame: { bounds: v.bounds, nodes: v.nodes.map(({ id, x, y, width, height }: ViewFrame["nodes"][number]) => ({ id, x, y, width, height })), edges: v.edges.map(({ source, target }: ViewFrame["edges"][number]) => ({ source, target })) } }));
+  if (lm?.views) modelViews = Object.values(lm.views as Record<string, any>).map((v) => ({ id: v.id, title: v.title ?? v.id, description: v.description?.txt ?? v.description ?? "", frame: { bounds: v.bounds, nodes: v.nodes.map(({ id, x, y, width, height, children }: ViewFrame["nodes"][number]) => ({ id, x, y, width, height, children })), edges: v.edges.map(({ source, target, labelBBox }: ViewFrame["edges"][number]) => ({ source, target, labelBBox })) } }));
   const viewerHref = (id: string) => (viewerOk ? `model/index.html#/view/${encodeURIComponent(id)}/` : "#");
-  const modelFigure = (id: string, caption: string, up: string) => {
+  const modelFigure = (id: string, caption: string, up: string, { whole = false } = {}) => {
     const v = modelViews.find((v) => v.id === id);
     const open = viewerOk ? ` <a href="${up}${viewerHref(id)}">Open in the viewer</a>` : "";
     if (!inlineOk) return `<div class="cards"><a class="card" href="${up}${viewerHref(id)}"><span class="t">${esc(caption || v?.title || id)}</span><span class="s">${esc(v?.description || "Open in the interactive model viewer")}</span></a></div>`;
-    return `<figure class="model-view"${v ? ` style="--w:${Math.ceil(v.frame.bounds.width)}px;--min-w:${Math.ceil(v.frame.bounds.width * READABLE_VIEW_SCALE)}px">${island(v.frame)}` : ">"}<likec4-view view-id="${esc(id)}" browser="true"></likec4-view><figcaption class="ui-caption">${esc(caption || v?.title || id)}.${open}</figcaption></figure>`;
+    const sized = !v ? ">" : whole ? ` style="--w:${Math.ceil(v.frame.bounds.width)}px">` : ` style="--w:${Math.ceil(v.frame.bounds.width)}px;--min-w:${Math.ceil(v.frame.bounds.width * READABLE_VIEW_SCALE)}px">${island(v.frame)}`;
+    return `<figure class="model-view"${sized}<likec4-view view-id="${esc(id)}" browser="true"></likec4-view><figcaption class="ui-caption">${esc(caption || v?.title || id)}.${open}</figcaption></figure>`;
   };
 
   const nav: NavItem[] = [];
@@ -344,7 +345,7 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
     const shape = modelViews.find((v) => v.id === "containers");
     const flows = [...walkthroughs].sort((a, b) => (a.spec.order ?? 100) - (b.spec.order ?? 100) || (a.spec.label ?? a.id).localeCompare(b.spec.label ?? b.id));
     const pictures = [
-      shape ? `<h2>The system</h2>${modelFigure(shape.id, shape.title, "")}` : "",
+      shape ? `<h2>The system</h2>${modelFigure(shape.id, shape.title, "", { whole: true })}` : "",
       flows.length ? `<h2>How work moves through it</h2>${flows.map((w) => walkthroughFigure(w.id, "", "", ev)).join("")}` : "",
       changes.length ? `<h2>Recent changes</h2><div class="cards">${changes.slice(-6).reverse().map((c) => card(`changes/${c.id}.html`, c.subject, `${c.files.length} files, ${c.edgesAdded.length} new and ${c.edgesRemoved.length} removed dependencies`)).join("")}</div>` : "",
     ].join("");
