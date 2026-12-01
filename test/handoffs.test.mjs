@@ -245,7 +245,7 @@ test("a claim split mid-sentence is checked against every citation in its senten
   ]);
 });
 
-test("walkthrough size counts main steps, not branches, and a field of the wrong type or a misspelt key fails check by its path", () => {
+test("walkthrough size counts main steps, not branches, a field of the wrong type or a misspelt key fails check by its path, and so do a self-arrow, more than 8 lanes, an expect that does not pin its lines and a range starting on a closing brace", () => {
   const node = (id) => ({ id, label: id, text: "Handles the request.", path: "packages/api/src/server.ts", lines: [[3, 6]], expect: ["saveOrder(order)"] });
   const step = (id) => ({ ...node(id), from: "Client", to: "API" });
   const wt = (steps) => JSON.stringify({ label: "Order", title: "t", steps });
@@ -259,6 +259,14 @@ test("walkthrough size counts main steps, not branches, and a field of the wrong
   const bad = f.atlas("check").out;
   assert.match(bad, /walkthrough\/order: Expected array.*\(steps\.1\.lines\)/);
   assert.match(bad, /walkthrough\/order: .*\(steps\.2\.expects\)/);
+  const loose = [{ ...step("s0"), to: "Client" }, { ...step("s1"), expect: ["order"] }, { ...step("s2"), expect: ["saveOrder(order)", "(order)"] }, { ...step("s3"), lines: [[6, 6]] }, step("s4")];
+  f.write("content/walkthroughs/order.json", wt(loose.map((s, i) => (i ? { ...s, from: `From ${i}`, to: `To ${i}` } : s))));
+  const weak = f.atlas("check").out;
+  assert.match(weak, /walkthrough\/order\/s0: its arrow starts and ends at Client/);
+  assert.match(weak, /walkthrough\/order: 9 lanes \(Client, From 1, To 1/);
+  assert.match(weak, /walkthrough\/order\/s1: expect "order" occurs more than once in packages\/api\/src\/server\.ts/);
+  assert.match(weak, /walkthrough\/order\/s2: expect "\(order\)" is part of expect "saveOrder\(order\)"/);
+  assert.match(weak, /walkthrough\/order\/s3: packages\/api\/src\/server\.ts#L6-L6 starts on `}`, which says nothing/);
   fs.rmSync(path.join(f.dir, "content/walkthroughs/order.json"));
 });
 
