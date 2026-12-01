@@ -7,7 +7,9 @@ import { LineEvidence, loadClaims } from "./content.ts";
 const Move = Schema.Struct({ ...LineEvidence.fields, newStart: Schema.Number, newEnd: Schema.Number });
 type Move = typeof Move.Type;
 const Stale = Schema.Struct({ id: Schema.String, page: Schema.String, line: Schema.optionalKey(Schema.Number), claim: Schema.String, evidence: Schema.Array(Schema.String) });
+type Stale = typeof Stale.Type;
 const Moved = Schema.Struct({ id: Schema.String, page: Schema.String, moves: Schema.Array(Move) });
+type Moved = typeof Moved.Type;
 const RefreshResult = Schema.Struct({
   from: Schema.String, to: Schema.String, changedFiles: Schema.Number, ok: Schema.Number,
   moved: Schema.Array(Moved), stale: Schema.Array(Stale), gone: Schema.Array(Schema.String), relinked: Schema.optionalKey(Schema.Number),
@@ -31,7 +33,7 @@ export const refresh = (atlas: Atlas, rev = "HEAD", { relink = false } = {}) => 
   const atRev = atlas.at(target);
   const changed = new Set((yield* atlas.git("diff", "--name-only", head, target)).split("\n").filter(Boolean));
   let ok = 0;
-  const moved: (typeof Moved.Type)[] = [], stale: (typeof Stale.Type)[] = [], gone: string[] = [];
+  const moved: Moved[] = [], stale: Stale[] = [], gone: string[] = [];
   for (const c of claims) {
     const evs = c.evidence.filter((e): e is LineEvidence => "path" in e && e.ok);
     if (!evs.length) continue;
@@ -52,12 +54,12 @@ export const refresh = (atlas: Atlas, rev = "HEAD", { relink = false } = {}) => 
     else if (moves.length) moved.push({ id: c.id, page: c.page, moves });
     else ok++;
   }
-  const result: RefreshResult = { from: head, to: target, changedFiles: changed.size, ok, moved, stale, gone, ...(relink ? { relinked: yield* relinkCitations(atlas, moved) } : {}) };
+  const result: RefreshResult = { from: head, to: target, changedFiles: changed.size, ok, moved, stale, gone, relinked: relink ? yield* relinkCitations(atlas, moved) : undefined };
   yield* writeJSON(atlas.build("refresh.json"), result);
   return result;
 });
 
-const relinkCitations = (atlas: Atlas, moved: (typeof Moved.Type)[]) => Effect.gen(function* () {
+const relinkCitations = (atlas: Atlas, moved: Moved[]) => Effect.gen(function* () {
   const moves = new Map(moved.flatMap((m) => m.moves).map((e) => [citation(e.path, e.start, e.end), citation(e.path, e.newStart, e.newEnd)]));
   let n = 0;
   const rules = atlas.content("rules.md");
