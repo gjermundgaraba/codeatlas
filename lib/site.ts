@@ -41,7 +41,7 @@ export const buildSite = (atlas: Atlas, checked: Checked) =>
     const input = yield* loadSite(atlas, out, checked);
     if (input.viewerOk) {
       const viewer = path.join(out, "model", "index.html");
-      yield* writeText(viewer, (yield* readText(viewer)).replace("</head>", `<link rel="stylesheet" href="../assets/viewer.css"></head>`));
+      yield* writeText(viewer, (yield* readText(viewer)).replace("</head>", `<link rel="stylesheet" href="../assets/viewer.css"><script src="../assets/viewer.js"></script></head>`));
     }
     const cited = input.claims.flatMap((c) => c.evidence.flatMap((e) => ("path" in e ? [e.path] : [])));
     const lines = yield* loadLines(atlas.at(input.head), [...Object.keys(input.graphFacts.files), ...cited, ...input.agentFiles.keys()]);
@@ -263,7 +263,7 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script></body></html>`;
     const audited = pageAudits(`walkthrough/${w.id}`);
     const footer = `<p class="ui-caption" style="margin-top: 16px">Snippets are read from ${esc(atlas.config.name)} at <code>${short}</code>, and each of the ${count} boxes is checked against its lines by <code>atlas check</code>.${audited.length ? ` Verifier audits: ${describeAudits(audited)}.` : ""}</p>`;
     const rel = `walkthroughs/${w.id}.html`;
-    write(rel, shell(rel, rel, s.label ?? s.title, `<link rel="stylesheet" href="../assets/walkthrough.css"><div class="wt"><div data-mount="walkthrough"></div>${footer}</div>${island(data, "wt-data")}`));
+    write(rel, shell(rel, rel, s.label ?? s.title, `<link rel="stylesheet" href="../assets/walkthrough.css"><h1>${esc(s.label ?? s.title)}</h1><div class="wt"><div data-mount="walkthrough"></div>${footer}</div>${island(data, "wt-data")}`));
   }
 
   for (const { rel: name, text: html } of views) {

@@ -1,5 +1,5 @@
 import path from "node:path";
-import { citation, q, type AtlasConfig } from "../util.ts";
+import { citation, plural, q, type AtlasConfig } from "../util.ts";
 import { declOf, type Entry, type Files, type Graph, type Layer, type Service, type Units } from "../facts.ts";
 import { EDGES } from "../edges.ts";
 
@@ -89,7 +89,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
   const entryUnits: EntryUnit[] = [
     ...entries.map((e) => ({ unit: e.unit, kind: e.kind, label: e.label, file: e.file, line: e.line })),
     ...[...inbound].map((u) => ({ unit: u, kind: "http", label: `${u.split("#")[1]} handles HTTP requests`, file: u.split("#")[0], line: span(declOf(u))?.start })),
-    ...units.layers.filter(isWiring).map((L) => ({ unit: L.id, wiring: true, label: `${L.name} ${EDGES.wires} ${L.composes.length} layers`, file: L.file, line: L.start })),
+    ...units.layers.filter(isWiring).map((L) => ({ unit: L.id, wiring: true, label: `${L.name} ${EDGES.wires} ${plural(L.composes.length, "layer")}`, file: L.file, line: L.start })),
   ];
   for (const e of entryUnits) {
     const d = declOf(e.unit);

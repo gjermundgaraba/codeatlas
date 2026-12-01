@@ -10,7 +10,7 @@ export type CiteChip = (ev: CitedMap, evidence: { path: string; start: number; e
 export const commitChip = (href: string, sha: string) => `<a class="commit" href="${esc(href)}" target="_blank" rel="noopener">${esc(sha.slice(0, 8))}</a>`;
 
 export const figure = (svg: string, captionHtml: string, title?: string) =>
-  `<figure class="diagram">${title ? `<p class="dg-heading">${esc(title)}</p>` : ""}<div class="dg-scroll">${svg}</div><figcaption class="ui-caption">${captionHtml}</figcaption></figure>`;
+  `<figure class="diagram">${title ? `<p class="dg-heading">${esc(title)}</p>` : ""}<div class="dg-pan" data-mount="pan"></div><div class="dg-scroll">${svg}</div><figcaption class="ui-caption">${captionHtml}</figcaption></figure>`;
 
 export interface Bar { label: string; value: number; ctx?: boolean }
 export function bars(items: Bar[], fmt: (v: number) => string) {
