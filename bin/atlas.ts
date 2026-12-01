@@ -238,6 +238,7 @@ const atlas = Command.make("atlas").pipe(
   Command.withSubcommands([init, analyze, checkCmd, rules, refreshCmd, build, status, brief, queryCmd, reflexion, diffCmd, flowCmd]),
   Command.withGlobalFlags([AtlasDir]),
 );
+process.stdout.on("error", (e: NodeJS.ErrnoException) => { if (e.code !== "EPIPE") throw e; });
 readJSON(path.join(ROOT, "package.json")).pipe(
   Effect.flatMap((pkg) => Command.run(atlas, { version: pkg.version })),
   Effect.catchTag("AtlasError", (e) => Effect.sync(() => { console.error(`atlas: ${e.message}`); process.exitCode = 1; })),
