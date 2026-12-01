@@ -142,7 +142,7 @@ test("a declared relation from an element nested in a component is checked as th
 }
 `);
   const r = JSON.parse(f.atlas("reflexion", "--json").out);
-  assert.deepEqual(r.unchecked.map((u) => `${u.from} -> ${u.to}`).sort(), ["payments -> system.api", "system.api.src.handler -> system.api.cache", "system.store -> system.api"], "a store nested in a container is not the container, code never depends out of an element outside it, and a #runtime relation is not checkable only where no code connects its ends");
+  assert.deepEqual(r.unchecked.map((u) => `${u.why}: ${u.from} -> ${u.to}`).sort(), ["outside: payments -> system.api", "runtime: system.store -> system.api", "unbound: system.api.src.handler -> system.api.cache"], "a store nested in a container is not the container, code never depends out of an element outside it, and a #runtime relation is not checkable only where no code connects its ends");
   assert.ok(!r.levels.container.some((x) => x.class === "absence"), "a #runtime relation with no code behind it is no absence");
   const row = r.levels.container.find((x) => x.from === "system.api" && x.to === "system.store");
   assert.equal(row.class, "convergence");
@@ -1165,7 +1165,8 @@ test("rule sides: package globs select imports, not Effect services, a rule must
   f.writeRepo("packages/store/src/test-orders.ts", `import { fakeOrder } from "./testing.js";\nexport const orders = [fakeOrder];\n`);
   f.writeRepo("packages/api/src/server.test.ts", `import { saveOrder } from "../../store/src/orders.js";\nimport { orders } from "../../store/src/test-orders.js";\nsaveOrder(orders[0]);\n`);
   f.git("add", ".");
-  f.writeRepo("packages/api/src/wired.ts", `import { Context, Layer } from "effect";\nconst toolkit = { layer: Layer.empty };\nexport class Tools extends Context.Service<Tools, { readonly n: number }>()("Tools") {}\nexport const ToolsLive = Layer.succeed(Tools, { n: 1 }).pipe(\n  Layer.provide(toolkit.layer)\n);\n`);
+  f.writeRepo("packages/api/src/wired.ts", `import { Context, Layer } from "effect";\nimport * as FetchHttpClient from "@effect/platform/FetchHttpClient";\nexport const toolkit = { layer: Layer.empty };\nconst local = { layer: Layer.empty };\nexport class Tools extends Context.Service<Tools, { readonly n: number }>()("Tools") {}\nexport const ToolsLive = Layer.succeed(Tools, { n: 1 }).pipe(\n  Layer.provide(toolkit.layer), Layer.provide(local.layer), Layer.provide(FetchHttpClient.layer)\n);\n`);
+  f.writeRepo("packages/store/src/order-fixtures.ts", `import { it } from "vitest";\nexport const orderTest = it;\n`);
   f.git("add", ".");
   f.git("commit", "-qm", "schema, an http client and a test");
   assert.equal(f.atlas("analyze").code, 0);
@@ -1178,10 +1179,14 @@ test("rule sides: package globs select imports, not Effect services, a rule must
   assert.match(testSupport.out, /try: HOLDS  \(\d+ edges examined, \d+ from test files skipped/, testSupport.out);
   assert.equal(f.atlas("query", "why", "api.src", "store.src").out, f.atlas("query", "why", "component:api.src", "component:store.src").out);
   assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/src/status.ts -> package:effect").out, /violation: packages\/api\/src\/status\.ts -> package:effect  \(2 edges\)$/m, "a package-level rule names the package");
-  const named = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:effect/Schema#Struct");
+  const named = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:effect/Schema#Str*");
   assert.match(named.out, /violation: packages\/api\/src\/ids\.ts -> package:effect\/Schema#Struct$/m, named.out);
   assert.doesNotMatch(named.out, /schema\.ts/, named.out);
-  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/src/wired.ts -> unit:*; edges: wires").out, /wired\.ts:4  ToolsLive wires in toolkit\.layer/, "a layer passed to Layer.provide is wired in, whatever made it");
+  const wired = f.atlas("rules", "--try", "forbid: path:packages/api/src/wired.ts -> unit:*; edges: wires").out;
+  assert.match(wired, /wired\.ts:6  ToolsLive wires in toolkit\.layer/, "a layer passed to Layer.provide is wired in, whatever made it");
+  assert.doesNotMatch(wired, /local\.layer/, "a file's own unexported layers stay inside it");
+  assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/src/wired.ts -> external:FetchHttpClient; edges: wires").out, /violation: packages\/api\/src\/wired\.ts -> external:FetchHttpClient\.layer$/m, "a library layer is an external the layer wires in");
+  assert.match(f.atlas("rules", "--try", "forbid: path:packages/store/src/order-fixtures.ts -> *").out, /examines no edge[^\n]*1 start in test files/, "a file that imports a test runner is test code");
   const testsOnly = f.atlas("rules", "--try", "forbid: path:**/*.test.ts -> path:packages/store/**");
   assert.match(testsOnly.out, /error: [^\n]*examines no edge once its ! exclusions, tests: and edges: apply/);
   assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> external:HttpClient; edges: imports").out, /INVALID[\s\S]*external:HttpClient is only on needs edges, which the rule's edges: leaves out/);
@@ -1190,7 +1195,7 @@ test("rule sides: package globs select imports, not Effect services, a rule must
   assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> path:packages/store/**; except: component:api -> component:store: the API owns orders").out, /HOLDS WITH EXCEPTIONS/);
   assert.match(f.atlas("rules", "--try", "forbid: path:packages/api/** -> path:packages/store/**; except: bogus:api -> component:store: typo").out, /INVALID[\s\S]*--try option 2: "bogus:api" is not a selector/);
   const oneLine = f.atlas("rules", "--try", "forbid: path:packages/api/** -> package:effect/Schema; except: packages/api/src/schema.ts, packages/api/src/ids.ts -> *: schemas -> shared");
-  assert.match(oneLine.out, /, 1 known exceptions\)/, oneLine.out);
+  assert.match(oneLine.out, /, 1 known exception\)/, oneLine.out);
   assert.match(oneLine.out, /schemas -> shared[\s\S]*ids\.ts -> package:effect\/Schema/, oneLine.out);
   assert.match(oneLine.out, /schemas -> shared[\s\S]*schema\.ts -> package:effect\/Schema/, oneLine.out);
   f.write("content/rules.md", "## api-not-store\n\nThe API never reaches into the store.\n\nReason: the API stays thin ⟦README.md#L3⟧.\n\n```rule\nforbid: path:packages/api/** -> path:packages/store/**\nexcept: packages/api/src/server.ts -> packages/store/**: the handler stores orders\nexcept: packages/api/src/health.ts -> packages/store/**: stale\n```\n");

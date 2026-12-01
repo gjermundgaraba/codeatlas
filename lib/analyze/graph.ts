@@ -25,6 +25,7 @@ const DEFAULT_EXCLUDE = [
 const TEST_DIR = /(^|\/)(tests?|__tests__|spec|specs|testdata|fixtures?|e2e)\//;
 const TEST_NAME = /\.(test|spec|stories|story)(?=\.[a-z]+$)|_test(?=\.(go|py)$)/;
 const TEST_SUPPORT = /(^|\/)(conftest\.py|testing\.[a-z]+|tests?[-_][^/]*\.[a-z]+)$/;
+const TEST_RUNNER = /^(vitest|@effect\/vitest|jest|@jest\/globals|mocha|ava|node:test|bun:test|@playwright\/test|pytest|unittest|testing)(\/|$)/;
 const isTest = (f: string) => TEST_DIR.test(f) || TEST_NAME.test(f) || TEST_SUPPORT.test(f);
 const MANIFESTS = /(^|\/)(package\.json|pyproject\.toml|setup\.py|setup\.cfg|go\.mod|Cargo\.toml|pom\.xml|build\.gradle(\.kts)?|[^/]+\.csproj|mix\.exs|Gemfile|composer\.json|deno\.json)$/;
 const RULE_FILES = /(^|\/)(\.importlinter|importlinter\.ini|\.dependency-cruiser\.[cm]?js(on)?|tach\.toml|nx\.json|project\.json|\.depguard\.ya?ml|deny\.toml|archunit\.properties|CODEOWNERS|\.github\/CODEOWNERS|AGENTS\.md|CLAUDE\.md|ARCHITECTURE\.md|CONTRIBUTING\.md|\.cursor\/rules\/[^/]+|\.github\/copilot-instructions\.md|docs\/adr\/[^/]+|docs\/decisions\/[^/]+)$/i;
@@ -70,6 +71,7 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
   };
 
   const files: Files = {};
+  const importsTestRunner = (fs: string[]) => { for (const f of fs) if (files[f].imports.some((i) => i.external && TEST_RUNNER.test(i.spec))) files[f].test = true; };
   const include = (config.scope?.include ?? []).map((r) => new RegExp(r));
   for (const f of inScope) {
     if (/^\.(?!github\/)[^/]+\//.test(f) && !include.some((r) => r.test(f))) continue;
@@ -92,6 +94,7 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
   if (jsFiles.length) {
     tsGraph = analyzeTs({ target, files, jsFiles, tracked: inScope, packageDirs: new Map(packageJsons.flatMap(([m, pkg]) => (pkg.name ? [[pkg.name, path.posix.dirname(m)]] : []))) });
     adapters.typescript = { files: jsFiles.length, parseErrors: tsGraph.parseErrors, tsconfigs: tsGraph.tsconfigs, declarations: Object.keys(tsGraph.decls).length, references: tsGraph.refs.length };
+    importsTestRunner(jsFiles);
     const testFile = (f: string) => files[f]?.test;
     const effect = jsFiles.some((f) => files[f].imports.some((i) => i.external && EFFECT_IMPORT.test(i.spec))) ? effectUnits(tsGraph.ctx, { isTest: testFile }) : null;
     if (effect) {
@@ -121,6 +124,7 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
 
   const go = yield* analyzeGo(files, manifests, source);
   if (go) adapters.go = go;
+  importsTestRunner(Object.keys(files));
 
   const edges: Record<string, { from: string; to: string; weight: number; names: Set<string>; typeOnly: boolean; line: number }> = {};
   const inbound: Record<string, number> = {};

@@ -17,6 +17,12 @@ export interface ReflexionRow {
 export type Reflexion = ReturnType<typeof reflexion>;
 
 type ReflexionClass = (typeof REFLEXION_CLASSES)[number];
+const UNCHECKED = { outside: "start outside the code", unbound: "end at an element neither mapped nor bound", runtime: "are #runtime with no code between their ends", inside: "have both ends inside one element" } as const;
+type UncheckedWhy = keyof typeof UNCHECKED;
+export const describeUnchecked = (r: Pick<Reflexion, "unchecked">) => (Object.keys(UNCHECKED) as UncheckedWhy[]).flatMap((why) => {
+  const n = r.unchecked.filter((u) => u.why === why).length;
+  return n ? [`${n} ${UNCHECKED[why]}`] : [];
+}).join(", ");
 const MAX_ITEMS = 200;
 
 export const loadModel = (atlas: Atlas) => Effect.gen(function* () {
@@ -100,7 +106,7 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     for (const b of binds) if (b.imports.some((re) => re.test(e.to.package!))) add(keyOf(e.file, e.from.node), b.element, { kind: e.kind, file: e.file, line: e.line, detail: `${e.from.node ? `${declName(e.from.node)} ` : ""}${EDGES[e.kind]} ${e.to.package}` });
   }
 
-  const declared: Declared[] = [], unchecked: (Declared & { reason: string })[] = [];
+  const declared: Declared[] = [], unchecked: (Declared & { why: UncheckedWhy; reason: string })[] = [];
   const parentOf = (e: string) => (e.includes(".") ? e.slice(0, e.lastIndexOf(".")) : e);
   for (const [id, r] of Object.entries<any>(model?.relations ?? {})) {
     if (r.tags?.includes("generated")) continue;
@@ -108,13 +114,14 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     const asCode = (e: string) => (checkable(e) ? e : [...components].filter((k) => e.startsWith(k + ".")).sort((x, y) => y.length - x.length)[0] ?? e);
     const d: Declared = { id, from: asCode(from), to: asCode(to), title: r.title ?? "", evidence: r.metadata?.evidence ?? "" };
     if (d.from !== r.source.model || d.to !== r.target.model) d.declaredAs = `${r.source.model} -> ${r.target.model}`;
-    if (d.from === d.to) { unchecked.push({ ...d, from, to, reason: `both ends are inside ${d.from}` }); continue; }
-    const bad = [
-      !mapped(d.from) && `${d.from} is outside the code, and the code only shows dependencies that start in it`,
-      !checkable(d.to) && `${d.to} is neither mapped to code nor bound in reflexion.bind or model.externals`,
-    ].filter(Boolean);
-    if (!bad.length && r.tags?.includes("runtime") && ![...deps.values()].some((p) => covers(d.from, p.from) && covers(d.to, p.to))) bad.push("no import or service connects its ends, and it is tagged #runtime: it runs outside imports, such as over HTTP or a queue, so it is no absence");
-    if (bad.length) unchecked.push({ ...d, from, to, reason: bad.join("; ") });
+    const bad: [UncheckedWhy, string][] = [];
+    if (d.from === d.to) bad.push(["inside", `both ends are inside ${d.from}`]);
+    else {
+      if (!mapped(d.from)) bad.push(["outside", `${d.from} is outside the code, and the code only shows dependencies that start in it`]);
+      if (!checkable(d.to)) bad.push(["unbound", `${d.to} is neither mapped to code nor bound in reflexion.bind or model.externals`]);
+    }
+    if (!bad.length && r.tags?.includes("runtime") && ![...deps.values()].some((p) => covers(d.from, p.from) && covers(d.to, p.to))) bad.push(["runtime", "no import or service connects its ends, and it is tagged #runtime: it runs outside imports, such as over HTTP or a queue, so it is no absence"]);
+    if (bad.length) unchecked.push({ ...d, from, to, why: bad[0]![0], reason: bad.map(([, t]) => t).join("; ") });
     else declared.push(d);
   }
 
@@ -175,6 +182,8 @@ export function reflexion(config: AtlasConfig, model: any, { head, files, owner,
     if (strict.includes(row.class)) problems.push(msg); else warnings.push({ class: row.class, level: row.level, from: row.from, to: row.to, text: msg });
   }
   const counts = Object.fromEntries(REFLEXION_LEVELS.map((l) => [l, { ...Object.fromEntries(REFLEXION_CLASSES.map((c) => [c, levels[l].filter((r) => r.class === c).length])), weakDivergence: levels[l].filter((r) => r.class === "divergence" && r.weak).length }])) as Record<ReflexionLevelId, Record<ReflexionClass | "weakDivergence", number>>;
+  const whys = Object.keys(UNCHECKED);
+  unchecked.sort((a, b) => whys.indexOf(a.why) - whys.indexOf(b.why));
   return { head, weakRule, strict, counts, declared: declared.length, unchecked, levels, warnings, problems, bound: [...bound] };
 }
 
@@ -194,10 +203,10 @@ export const describeReflexion = (r: Reflexion) => REFLEXION_LEVELS.flatMap((l) 
 export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { level?: ReflexionLevelId; cls?: ReflexionClass; evidence?: number } = {}) {
   const levels = level ? [level] : REFLEXION_LEVELS.filter((x) => r.levels[x].length);
   const L: string[] = [];
-  L.push(`reflexion @ ${r.head.slice(0, 8)}: ${r.declared} declared relations checked against the code, ${r.unchecked.length} not checkable; weak edges ${r.weakRule === "allow" ? "count as present, weak divergences do not warn" : "warn"}${cls ? "" : "; --class convergence lists the convergences"}`);
+  L.push(`reflexion @ ${r.head.slice(0, 8)}: ${plural(r.declared, "declared relation")} checked against the code, ${r.unchecked.length} not checkable${r.unchecked.length ? ` (${describeUnchecked(r)})` : ""}; weak edges ${r.weakRule === "allow" ? "count as present, weak divergences do not warn" : "warn"}${cls ? "" : "; --class convergence lists the convergences"}`);
   for (const l of levels) {
     const c = r.counts[l];
-    L.push(`  ${`${l}:`.padEnd(10)} ${c.convergence} convergences, ${c.divergence} divergences (${c.weakDivergence} weak), ${c.absence} absences`);
+    L.push(`  ${`${l}:`.padEnd(10)} ${plural(c.convergence, "convergence")}, ${plural(c.divergence, "divergence")} (${c.weakDivergence} weak), ${plural(c.absence, "absence")}`);
   }
   for (const l of levels) {
     const rows = r.levels[l].filter((x) => (cls ? x.class === cls : x.class !== "convergence"));
@@ -212,7 +221,7 @@ export function reflexionText(r: Reflexion, { level, cls, evidence = 5 }: { leve
   }
   if (r.unchecked.length && !cls) {
     L.push(`\nnot checkable:`);
-    for (const u of r.unchecked) L.push(`  ${u.from} -> ${u.to} '${u.title}': ${u.reason}`);
+    for (const u of r.unchecked) L.push(`  ${u.why.padEnd(8)} ${u.from} -> ${u.to} '${u.title}': ${u.reason}`);
   }
   return L.join("\n");
 }
