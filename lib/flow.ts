@@ -581,11 +581,8 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
       if (x && !expect.some((e) => e.includes(x) || x.includes(e))) expect.push(x);
       if (expect.length >= 3) break;
     }
-    if (!expect.length) {
-      const shown = lines.flatMap(([a, b]) => L.slice(a - 1, b)).map((l) => l.trim().slice(0, 60)).filter((l) => l.length > 3);
-      const t = shown.find((l) => pinsLines(L.join("\n"), l));
-      if (t) expect.push(t);
-    }
+    const anyShown = !expect.length && expectFor({ line: lines[0][0], end: lines.at(-1)![1], text: "" }, L, lines);
+    if (anyShown) expect.push(anyShown);
     const rootBound = (v: Via) => v.kind === "then"
       ? { kind: "handoff", note: `nothing traced reaches ${v.named} from the step before; it was named with --then, so explain what hands control over here (another process, a scheduler, a person, an outside system)` }
       : v.kind === "library"
@@ -711,7 +708,8 @@ const resolveEnd = (calls: Calls, units: Units, q: string) => Effect.gen(functio
 });
 
 const writtenTo = (s: Site): readonly string[] => s.via === "sql" ? s.writes : s.via === "external" && !s.lookup ? s.routes ?? [s.system] : [];
-const apiOf = (s: SiteVia<"external">) => s.routes?.[0]?.match(/^\S+ https?:\/\/([^/]+)/)?.[1] ?? (s.routes && s.bind?.match(/^(.+):\d+$/) ? `HTTP API in ${path.posix.basename(s.bind.replace(/:\d+$/, ""))}` : s.system);
+const apiOf = (s: SiteVia<"external">) => !s.api ? s.system : "host" in s.api ? s.api.host : `HTTP API in ${path.posix.basename(s.api.file)}`;
+const routeText = (s: SiteVia<"external">) => s.routes?.join(" or ");
 const siteActs = (s: Site) => s.via === "sql" ? s.writes[0] : s.via === "external" ? apiOf(s) : undefined;
 const actsOn = (s: Stop): string | undefined => {
   switch (s.kind) {
@@ -799,13 +797,13 @@ function describeVia(v: Via, through: string[] | undefined, nameOf: (id: string)
 function stopText(s: Stop): string {
   const at = `${s.site.file}:${s.site.line}`;
   switch (s.kind) {
-    case "target": return `--to: ${(s.site.via === "external" ? s.site.routes?.join(" or ") : undefined) ?? siteActs(s.site) ?? s.site.text} \`${s.site.text}\` (${at})`;
+    case "target": return `--to: ${(s.site.via === "external" ? routeText(s.site) : undefined) ?? siteActs(s.site) ?? s.site.text} \`${s.site.text}\` (${at})`;
     case "store": {
       if (s.site.via === "external") return `store: ${s.site.system} \`${s.site.text}\` (${at})`;
       const { writes, reads } = s.site;
       return `store: ${writes.length ? `writes ${writes.join(", ")}` : ""}${writes.length && reads.length ? ", " : ""}${reads.length ? `reads ${reads.join(", ")}` : ""} (${at})`;
     }
-    case "external": return `external: ${s.site.system}${s.site.routes ? ` ${s.site.routes.join(" or ")}` : ""} \`${s.site.text}\` (${at})`;
+    case "external": return `external: ${s.site.system}${s.site.routes ? ` ${routeText(s.site)}` : ""} \`${s.site.text}\` (${at})`;
     case "unresolved": case "dynamic": case "register": case "callback": case "queue": return `${s.kind}: ${s.note} (${at})`;
     default: return s satisfies never;
   }

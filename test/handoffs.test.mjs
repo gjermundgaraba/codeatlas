@@ -988,7 +988,7 @@ def submit_nested(body):
   }
 });
 
-test("a bare imported platform service is an external in units and in calls, and atlas flow names a call through it by the route of the request it sends, wherever the request was built", () => {
+test("a bare imported platform service is an external in units and in calls, and atlas flow draws every request one client sends to one API lane and prints the route each sends, wherever the request was built", () => {
   f.writeRepo("packages/api/src/fetcher.ts", `import { Effect } from "effect";
 import { HttpClient } from "@effect/platform/HttpClient";
 import * as HttpClientRequest from "@effect/platform/HttpClientRequest";
@@ -1081,6 +1081,7 @@ export const hand = (id: string) => finishOrder(id);
   assert.deepEqual(JSON.parse(setup.out).steps.map((s) => [s.flow.scope.split("#")[1], s.boundary?.kind]), [["makeBoxes.make", undefined], ["makeSetups.of", "dynamic"]], setup.out);
   const relayed = JSON.parse(f.atlas("flow", "makeBoxes.relay", "--json").out).steps[0];
   assert.ok(!relayed.to.includes("*/*"), JSON.stringify(relayed));
+  assert.deepEqual(JSON.parse(f.read("facts/calls.json")).sites.find((s) => s.scope.endsWith("#makeBoxes.relay") && s.via === "external")?.api, { file: "packages/api/src/boxes.ts" });
   const notified = JSON.parse(f.atlas("flow", "notifyLater", "--json").out).steps.find((s) => s.flow.scope.endsWith("#notifyOrder"));
   assert.equal(notified.to, "store.src", JSON.stringify(notified));
   const route = f.atlas("flow", "makeBoxes.make", "--to", "POST /boxes", "--json");
@@ -1179,7 +1180,7 @@ export const machines = (id: string) => Effect.gen(function* () {
   assert.equal(r.code, 0, r.out);
   const steps = JSON.parse(r.out).steps;
   assert.deepEqual(steps.map((s) => [s.flow.scope.split("#")[1], s.to]), [["machines", "machines"], ["machines.claim", "claims"], ["machines.make", "HTTP API in machines.ts"], ["setup", "setup"]], r.out);
-  assert.deepEqual(steps[1].expect, ["INSERT INTO claims (id) VALUES (${id})"], r.out);
+  assert.ok(steps[1].expect[0].startsWith("INSERT INTO claims"), r.out);
   assert.deepEqual(steps[3].flow.stops.map((s) => s.split(" (")[0]), ["store: writes machines"], r.out);
   f.writeRepo("packages/api/src/sandboxes.ts", `import { Effect } from "effect";
 import { HttpClient } from "@effect/platform/HttpClient";

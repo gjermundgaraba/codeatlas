@@ -73,7 +73,7 @@ const SITES_BUT_SQL = [
   Schema.Struct({ ...AtFields, via: Schema.Literal("call"), to: Str, ref: opt(Schema.Literal(true)), input: opt(Lookup), passedTo: opt(PassedTo) }),
   Schema.Struct({ ...AtFields, via: Schema.Literal("service"), service: Str, member: Str, input: opt(Lookup), passedTo: opt(PassedTo) }),
   Schema.Struct({ ...AtFields, via: Schema.Literal("dynamic"), iface: Str, member: Str, decl: Str, dispatch: Dispatch, passedTo: opt(PassedTo) }),
-  Schema.Struct({ ...AtFields, via: Schema.Literal("external"), system: Str, bind: opt(Str), store: opt(Schema.Literal(true)), routes: opt(Strings), lookup: opt(Schema.Literal(true)) }),
+  Schema.Struct({ ...AtFields, via: Schema.Literal("external"), system: Str, bind: opt(Str), store: opt(Schema.Literal(true)), routes: opt(Strings), api: opt(Schema.Union([Schema.Struct({ host: Str }), Schema.Struct({ file: Str })])), lookup: opt(Schema.Literal(true)) }),
   Schema.Struct({ ...AtFields, via: Schema.Literal("register"), system: Str, bind: Str, member: Str, handlers: Strings }),
   Schema.Struct({ ...AtFields, via: Schema.Literal("define"), system: Str, handlers: Strings, name: opt(Str) }),
   Schema.Struct({ ...AtFields, via: Schema.Literal("next"), to: Str, system: Str, when: opt(Schema.Array(Guard)), with: opt(Strings), constant: opt(LineSpan) }),
