@@ -129,6 +129,8 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       const ev = yield* evidenceFor(slug, r.path, r.start, r.end, `${slug} ${r.where}`);
       claims.push({ id: `${slug}#${r.where}`, key: hash16(`${slug}\n${r.where}\n${r.text}`), kind: "view", page: slug, line: 0, claim: r.text, evidence: [ev] });
     }
+    const title = [dg.value?.title, dg.value?.caption].filter(Boolean).join(": ");
+    if (title) claims.push({ id: `${slug}#title`, key: hash16(`${slug}\ntitle\n${title}`), kind: "view", page: slug, claim: title, evidence: claims.slice(before).flatMap((c) => c.evidence) });
     files.push({ at: slug, claims: claims.length - before, ...(dg.value && { size: describeSize(dg.value.kind, dg.value.nodes.length, dg.value.edges.length) }) });
   }
 
@@ -252,6 +254,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const audited = new Set(verdicts.map(({ row }) => row.key));
   for (const { file, line, value } of rows.fixes) if (value && !audited.has(value.key)) problem(`audits/${file}`, `${file}:${line}: fix row ${value.key} matches no audit row; give it the key of the row it fixes`);
   for (const { file, row } of current.values()) {
+    if (!model && row.id.startsWith("model/")) continue;
     const fixed = fixedKeys.has(row.key);
     const c = byKey.get(row.key);
     if (!c && !fixed) { problem(`audits/${file}`, `${file}: audit row ${row.id} matches no current claim; re-audit the claim with a row for its current text and "supersedes": "${row.key}", or append a fix row for it`); continue; }
