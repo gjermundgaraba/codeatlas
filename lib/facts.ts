@@ -79,6 +79,7 @@ const SITES_BUT_SQL = [
 ] as const;
 const Site = Schema.Union([...SITES_BUT_SQL, Schema.Struct({ ...AtFields, via: Schema.Literal("sql"), system: Str, writes: Strings, reads: Strings, from: opt(Str), keyword: Str, ordered: Schema.Boolean })]);
 export type Site = typeof Site.Type;
+export const tableName = (named: string) => named.replace(/["`]/g, "").split(".").pop()!.toLowerCase();
 export type SiteBody = Site extends infer S ? (S extends Site ? Omit<S, keyof At> : never) : never;
 export type SiteVia<V extends Site["via"]> = Extract<Site, { via: V }>;
 export const contradicts = (when: readonly Guard[], input: Readonly<Record<string, string>>) => when.some((g) => g.field in input && g.values.includes(input[g.field]) !== g.is);
