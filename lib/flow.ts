@@ -437,8 +437,7 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
   };
   const fromOf = (n: TraceNode) => n.via.kind === "queue" ? n.via.table : viaSystem(n.via) ?? (n.parent ? unitOf(n.parent) : undefined);
   const pastReturn = (n: TraceNode, s: Site) => n.kids.some((k) => spine.has(k) && k.cond?.kind === "guard" && !!s.unless?.some((g) => g.line === k.cond!.line));
-  const handOffs = (n: TraceNode, name: (x: string) => string = (x) => x) => [...n.stops.map((s) => ({ at: s.site, site: s.site, passed: unlessCount(s.site), to: handOff(s) })), ...folded(n).flatMap((k) => passing(k, unlessCount(k.via.site)).map((h) => ({ at: k.via.site, site: h.s.site, passed: h.passed, to: handOff(h.s) })))]
-    .filter((h) => !pastReturn(n, h.at))
+  const handOffs = (n: TraceNode, name: (x: string) => string = (x) => x) => [...ran(n).map((s) => ({ at: s.site, site: s.site, passed: unlessCount(s.site), to: handOff(s) })), ...folded(n).flatMap((k) => passing(k, unlessCount(k.via.site)).map((h) => ({ at: k.via.site, site: h.s.site, passed: h.passed, to: handOff(h.s) })))]
     .flatMap((h) => h.to && name(h.to) !== name(fromOf(n) ?? "") ? [{ ...h, to: name(h.to) }] : []);
   const handing = (n: TraceNode, from: string | undefined): { to: string; into?: TraceNode } => {
     const own = lane(unitOf(n));
@@ -450,9 +449,13 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
   };
   const below = (n: TraceNode): boolean => n.kids.some((k) => chosen.has(k) || below(k));
   const stepIn = (n: TraceNode): TraceNode => chosen.has(n) ? n : stepIn(n.kids.find((k) => chosen.has(k) || below(k))!);
-  const folded = (n: TraceNode) => n.kids.filter((k) => !k.cond && !chosen.has(k) && !below(k));
+  const folded = (n: TraceNode) => n.kids.filter((k) => !k.cond && !chosen.has(k) && !below(k) && !pastReturn(n, k.via.site));
+  const ran = (n: TraceNode) => n.stops.filter((s) => !pastReturn(n, s.site));
   const unlessCount = (s: Site) => s.unless?.length ?? 0;
-  const passing = (n: TraceNode, passed: number): { s: Stop; passed: number }[] => n.repeats ? acts(n) ? passing(n.repeats, passed) : [] : [...n.stops.map((s) => ({ s, passed: passed + unlessCount(s.site) })), ...folded(n).flatMap((k) => passing(k, passed + unlessCount(k.via.site)))];
+  const passing = (n: TraceNode, passed: number): { s: Stop; passed: number }[] => {
+    if (n.repeats) return acts(n) ? passing(n.repeats, passed) : [];
+    return [...ran(n).map((s) => ({ s, passed: passed + unlessCount(s.site) })), ...folded(n).flatMap((k) => passing(k, passed + unlessCount(k.via.site)))];
+  };
   const foldedStops = (n: TraceNode) => passing(n, 0).map((h) => h.s);
   const goal = (n: TraceNode) => n.hit || !!n.crossed || viaScopes.has(n.scope);
   const onward = (n: TraceNode) => n.kids.filter((k) => chosen.has(k) || below(k));
@@ -564,7 +567,7 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     const [first, last] = ent ? [ent.line, ent.end] : [n.start, n.end];
     const handedOver = n.stops.flatMap((s) => s.site.via === "register" || s.site.via === "define" ? s.site.handlers : []).map((h) => scopes[h]).filter((h) => h?.file === n.file).map((h): Span => [h.start, h.start]);
     const next = new Set<Site>(onward(n).map((k) => k.via.site));
-    const ranked = n.keys.toSorted((a, b) => +!next.has(a) - +!next.has(b) || +!writtenTo(a).length - +!writtenTo(b).length || condRank(a.cond) - condRank(b.cond));
+    const ranked = n.keys.filter((s) => !pastReturn(n, s)).toSorted((a, b) => +!next.has(a) - +!next.has(b) || +!writtenTo(a).length - +!writtenTo(b).length || condRank(a.cond) - condRank(b.cond));
     const keyed = ranked.filter((s) => s.file === n.file).slice(0, 5).map((s): Span => [s.line, Math.min(s.end, s.line + 6)]);
     const passed = ahead(n).flatMap((s) => s.unless ?? []).map((g): Span => [g.line, Math.min(g.end, g.line + 3)]);
     const marks = [...handedOver, ...keyed, ...passed], reach = Math.max(first, ...marks.map(([, b]) => b));
@@ -742,10 +745,9 @@ const slug = (s: string) => s.toLowerCase().replace(/\(.*$/, "").replace(/[^a-z0
 const stripOut = ({ out, from, to, branches, ...rest }: Step): Branch => rest;
 const joined = (a: Step, b: Step): Step => ({
   ...a,
-  ...(b.from ? { from: b.from } : {}),
   to: b.to ?? "",
   lines: merge([...a.lines, ...b.lines].map(([x, y = x]): Span => [x, y]), 0),
-  expect: [...new Set([...a.expect, ...b.expect])],
+  expect: [...new Set([...a.expect, ...b.expect])].slice(0, 4),
   ...(a.boundary || b.boundary ? { boundary: a.boundary && b.boundary ? { kind: a.boundary.kind, note: `${a.boundary.note}; then ${b.boundary.note}` } : (a.boundary ?? b.boundary)! } : {}),
   flow: { ...a.flow, calls: [...a.flow.calls, ...b.flow.calls], stops: [...a.flow.stops, ...b.flow.stops] },
 });

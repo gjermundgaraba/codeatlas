@@ -1146,7 +1146,7 @@ export const outboxWorker = Layer.effectDiscard(Effect.gen(function* () {
   assert.deepEqual([plainSteps.at(-1).flow.scope.split("#")[1], plainSteps.flatMap((s) => (s.branches ?? []).map((b) => b.flow.scope.split("#")[1]))], ["post", ["markSent"]], plain.out);
 });
 
-test("atlas flow --to shows what the target step does, points a step at the next step it calls when that step hands work on and else draws the arrow into the called step, and joins a step that hands nothing on with the step it calls in the same file, past an early return the path takes", () => {
+test("atlas flow --to shows what the target step does and leaves no step without an arrow where the trace knows one", () => {
   f.writeRepo("packages/machines/src/machines.ts", `import { Effect } from "effect";
 import { HttpClient } from "@effect/platform/HttpClient";
 import { sql } from "some-db";
