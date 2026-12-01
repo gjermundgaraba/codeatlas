@@ -169,7 +169,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
       const besides = (lit: ts.Node): string[] => {
         const out: string[] = [];
         for (let c: ts.Node = lit, up: any = lit.parent; ts.isPropertyAssignment(up) || ts.isObjectLiteralExpression(up) || ts.isParenthesizedExpression(up) || ts.isAsExpression(up) || ts.isSatisfiesExpression(up) || (ts.isConditionalExpression(up) && c !== up.condition); c = up, up = up.parent)
-          if (ts.isObjectLiteralExpression(up)) out.push(...up.properties.filter((x: ts.Node) => x !== c).map((x: ts.Node) => x.getText().replace(/\s+/g, " ")));
+          if (ts.isObjectLiteralExpression(up)) out.push(...up.properties.filter((x: ts.Node) => x !== c).map((x: ts.Node) => x.getText().replace(/\s+/g, " ").slice(0, 80)));
         return out;
       };
       const pick = (lit: ts.Node, at: ts.Node) => {
