@@ -32,6 +32,7 @@ const CLIENT_TYPE = /(Client|Adapter|Harness|Runtime|Api|API|Sdk|SDK|Connection|
 const IN_PROCESS_METHOD = /^(map|filter|join|find|findIndex|forEach|reduce|some|every|includes|slice|splice|push|pop|shift|concat|sort|flat|flatMap|keys|values|entries|toString|trim|split|replace|startsWith|endsWith|indexOf|at|then|catch|finally|pipe|\$?(withT|t)ransaction)$/;
 const HANDLER = /^(catch\w*|onError|retry\w*)$/;
 const HTTP_VERB = /^(get|post|put|patch|delete|del|head|options)$/i;
+const LOOKUP_METHOD = /^(get|list|find|read|search|lookup|describe|count)(?![A-Za-z]*(And|Or)[A-Z])([A-Z]\w*)?$/;
 const SUBSET_TYPE = /^(Pick|Omit|Partial|Required|Readonly)$/;
 
 const isStoreName = (s: string) => STORE.test(s);
@@ -467,7 +468,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
   }
   const routeOf = (verb: string, url: ts.Node | undefined) => {
     const p = url && stringOf(url, "*");
-    return p && /^(\*?\/|\w+:\/\/)/.test(p) ? `${verb === "del" ? "DELETE" : verb.toUpperCase()} ${p}` : undefined;
+    return p && /^(\w+:\/\/|\*?\/).*\w/.test(p) ? `${verb === "del" ? "DELETE" : verb.toUpperCase()} ${p}` : undefined;
   };
   const argsTo = new Map<string, ts.Expression[][]>();
   const argumentsTo = ({ fn, i }: Param) => (argsTo.get(fn) ?? []).flatMap((args) => args[i] ?? []);
@@ -643,6 +644,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
       entries.push({ kind: "handler", label: m === FUNCTION_PARAMETER_MEMBER ? contractName(key) : `${contractName(key)}.${m}`, file: scopes[h].file, line: scopes[h].start, end: scopes[h].end, unit: h });
   for (const s of sites) if (s.via === "define" && s.name) entries.push({ kind: "handler", label: s.name, file: s.file, line: s.line, end: s.line, unit: s.scope });
   for (const [site, { call }] of requests) { const routes = sentRoutes(call); if (routes.length && site.via === "external") site.routes = routes; }
+  for (const s of sites) if (s.via === "external" && (s.routes ? s.routes.every((r) => /^(GET|HEAD) /.test(r)) : LOOKUP_METHOD.test(s.text.split(".").pop()!))) s.lookup = true;
   for (let i = sites.length - 1; i >= 0; i--) {
     const s = sites[i];
     if (s.via === "dynamic" && s.dispatch.kind === "param" && !paramTargets(binds, s.dispatch.param, s.member).length) sites.splice(i, 1);
