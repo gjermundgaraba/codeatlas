@@ -16,9 +16,9 @@ import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
 import { changePage } from "./diff-site.ts";
 import { siteScript } from "./site-script.ts";
-import { LikeC4Styles } from "likec4/core/styles";
 import { flattenMarkdownOrString, type LayoutedView } from "likec4/core/types";
-import { drawFigure, layoutGraph, layoutSequence, themedBox, themedLine, type Box, type Graph, type Laid } from "./figure.ts";
+import { drawFigure, layoutGraph, layoutSequence, themedBox, themedLine, type Graph, type Laid } from "./figure.ts";
+import { modelGraph, modelStyles, viewerLayout } from "./model-views.ts";
 import { bars, chip, commitChip, figure, island, type CiteChip } from "./html.ts";
 
 const MAX_LINES = 160;
@@ -64,15 +64,16 @@ const loadSite = (atlas: Atlas, out: string, { model, audits, rules, reflexion }
     const changes = (yield* Effect.forEach(yield* listFiles(atlas.facts("changes"), ".json"), (f) => readChange(atlas, path.basename(f, ".json")))).flatMap((c) => (c ? [c] : [])).sort((a, b) => a.date.localeCompare(b.date));
     const graphFacts = yield* loadFacts(atlas);
     const likec4Model = model ? yield* readJSON(atlas.build("likec4-model.json")) : null;
-    const linked = !!likec4Model && !!atlas.config.repoUrl;
-    const src = linked ? atlas.build("model-src") : mdir;
-    if (linked) {
+    const src = atlas.build("model-src");
+    const styles = likec4Model && modelStyles(likec4Model);
+    const views = styles ? Object.values<LayoutedView>(likec4Model.views) : [];
+    if (styles) {
       yield* remove(src);
       for (const f of yield* listFiles(mdir)) yield* writeText(path.join(src, path.relative(mdir, f)), yield* readText(f));
-      yield* writeText(path.join(src, "links.generated.c4"), modelLinks(likec4Model, linker(atlas.config.repoUrl, graphFacts.head)));
+      if (atlas.config.repoUrl) yield* writeText(path.join(src, "links.generated.c4"), modelLinks(likec4Model, linker(atlas.config.repoUrl, graphFacts.head)));
+      for (const v of views) yield* writeText(path.join(src, ".likec4", `${v.id}.likec4.snap`), JSON.stringify(yield* viewerLayout(v, styles)));
     }
-    const styles = likec4Model && LikeC4Styles.from(likec4Model.project?.styles, likec4Model.specification?.customColors);
-    const modelViews: ModelView[] = styles ? yield* Effect.forEach(Object.values<LayoutedView>(likec4Model.views), (v) => Effect.map(layoutGraph(modelGraph(v, styles)), (laid) => ({ id: v.id, title: v.title ?? v.id, description: flattenMarkdownOrString(v.description) ?? "", laid }))) : [];
+    const modelViews: ModelView[] = styles ? yield* Effect.forEach(views, (v) => Effect.map(layoutGraph(modelGraph(v, styles)), (laid) => ({ id: v.id, title: v.title ?? v.id, description: flattenMarkdownOrString(v.description) ?? "", laid }))) : [];
     return {
       head: graphFacts.head,
       graphFacts,
@@ -395,20 +396,6 @@ function modelLinks(model: any, link: ReturnType<typeof linker>) {
     "",
   ].join("\n");
 }
-
-const modelGraph = (view: LayoutedView, styles: LikeC4Styles): Graph<never> => {
-  const byId = new Map<string, LayoutedView["nodes"][number]>(view.nodes.map((n) => [n.id, n]));
-  const box = (n: LayoutedView["nodes"][number], depth: number): Box<never> => {
-    const { elements } = styles.colors(n.color);
-    if (!n.children.length) return { id: n.id, title: n.title, sub: n.technology ?? undefined, tip: flattenMarkdownOrString(n.description) ?? undefined, paint: { fill: elements.fill, stroke: elements.stroke, text: elements.hiContrast, sub: elements.loContrast } };
-    const c = styles.colorsForCompounds(elements)[depth]!;
-    return { id: n.id, title: n.title, paint: { fill: c.fill, stroke: c.stroke, text: `color-mix(in srgb, ${c.stroke}, var(--foreground))`, sub: c.stroke, opacity: (n.style.opacity ?? styles.defaults.group.opacity) / 100 }, children: n.children.map((id) => box(byId.get(id)!, depth + 1)) };
-  };
-  return {
-    boxes: view.nodes.filter((n) => !n.parent).map((n) => box(n, 0)),
-    arrows: view.edges.map((e) => ({ from: e.source, to: e.target, label: e.label ?? undefined, line: e.line, head: e.dir !== "back" && e.head !== "none", tail: e.dir === "back" || e.dir === "both" || (!!e.tail && e.tail !== "none") })),
-  };
-};
 
 const diagramGraph = (d: ParsedDiagram): Graph<Ref> => ({
   boxes: d.nodes.map((n) => ({ id: n.id, title: n.label, sub: n.sub, paint: themedBox(n.highlight), ref: n.ref && { ...n.ref, text: n.label } })),
