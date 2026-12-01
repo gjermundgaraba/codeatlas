@@ -11,6 +11,7 @@ import { linker, type Modules, type WalkthroughSpec } from "./facts.ts";
 import { describeRules, type RulesResult } from "./rules.ts";
 import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, auditTally, citationGroups, describeAudits, loadClaims, loadDiagrams, loadEvals, loadWalkthroughs, markdownLines, loadPages, pageEmbeds, type Audit, type Chart, type Claim, type EvidenceRange, type EvalFile, type ParsedDiagram, type WalkthroughNode } from "./content.ts";
 import { invariantsPage } from "./rules-site.ts";
+import { loadRefresh } from "./refresh.ts";
 import { exploreSite } from "./explore.ts";
 import { reflexionPage } from "./reflexion-site.ts";
 import { changePage } from "./diff-site.ts";
@@ -67,7 +68,7 @@ const loadSite = (atlas: Atlas, out: string, model: boolean, audits: Audit[]) =>
       explore: exploreSite(atlas, graphFacts, graphFacts.head),
       claims: yield* loadClaims(atlas),
       audits,
-      refresh: yield* readJSON(atlas.build("refresh.json"), null),
+      refresh: yield* loadRefresh(atlas),
       pages: yield* loadPages(atlas),
       walkthroughs: (yield* loadWalkthroughs(atlas)).flatMap(({ id, value }) => (value ? [{ id, spec: value }] : [])),
       views: yield* texts(atlas.content("views"), ".html"),
@@ -238,7 +239,7 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script>${body.includes("<
     const { html, ev } = renderMarkdown(p.body, rel, p.slug);
     const own = claims.filter((c) => c.page === p.slug);
     const audited = pageAudits(p.slug);
-    const meta = `<div class="pagemeta"><span>${own.length} claims</span>${audited.length ? `<span>${describeAudits(audited)}</span><span data-mount="badges"></span>` : ""}${refresh ? `<span>${refresh.stale.filter((s: Claim) => s.page === p.slug).length} stale at ${refresh.to.slice(0, 8)}</span>` : ""}<span>commit ${short}</span></div>`;
+    const meta = `<div class="pagemeta"><span>${own.length} claims</span>${audited.length ? `<span>${describeAudits(audited)}</span><span data-mount="badges"></span>` : ""}${refresh ? `<span>${refresh.stale.filter((s) => s.page === p.slug).length} stale at ${refresh.to.slice(0, 8)}</span>` : ""}<span>commit ${short}</span></div>`;
     write(rel, shell(rel, rel, p.title, `<article class="prose">${own.length ? meta : ""}${html}</article>`, ev));
   }
 
@@ -308,7 +309,7 @@ ${agentFiles.map((f) => `<h2><code>${esc(f)}</code></h2>${agentDiff(f)}`).join("
     const ev: CitedMap = {};
     const rows = claims.map((c) => {
       const cites = c.evidence.filter((e) => "path" in e).map((e) => cite(ev, e, "")).join(" ");
-      const stale = refresh?.stale.some((s: Claim) => s.id === c.id);
+      const stale = refresh?.stale.some((s) => s.id === c.id);
       const note = auditOf.get(c.id)?.note;
       const embedding = c.kind === "view" && pages.find((p) => pageEmbeds(p.body).some((e) => e.kind === "view" && `view/${e.arg}` === c.page));
       const pageHref = c.kind === "page" || c.kind === "rules" ? `${c.page}.html` : c.kind === "walkthrough" ? `walkthroughs/${c.page.split("/")[1]}.html` : c.kind === "model" ? "architecture.html" : embedding ? `${embedding.slug}.html` : null;

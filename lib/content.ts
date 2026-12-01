@@ -7,7 +7,7 @@ import { AtlasError, CITE_RE, decodeJSON, decodeJSONL, overBudget } from "./util
 
 export const VERDICTS = ["confirmed", "partial", "wrong", "unsupported"] as const;
 export type Verdict = (typeof VERDICTS)[number];
-const LineEvidence = Schema.Struct({ path: Schema.String, start: Schema.Number, end: Schema.Number, ok: Schema.Boolean, sha256: Schema.optionalKey(Schema.String), error: Schema.optionalKey(Schema.String) });
+export const LineEvidence = Schema.Struct({ path: Schema.String, start: Schema.Number, end: Schema.Number, ok: Schema.Boolean, sha256: Schema.optionalKey(Schema.String), error: Schema.optionalKey(Schema.String) });
 export type LineEvidence = typeof LineEvidence.Type;
 const Evidence = Schema.Union([LineEvidence, Schema.Struct({ commit: Schema.String, ok: Schema.Boolean })]);
 export type Evidence = typeof Evidence.Type;
