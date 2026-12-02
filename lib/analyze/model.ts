@@ -9,7 +9,7 @@ import type { FileEdge, Files } from "../facts.ts";
 import { generatedSpec, ident, unitsModel } from "./units-model.ts";
 
 interface Comp { id: string; container: string; members: string[]; loc: number; rule: ComponentRule | undefined; module: string | null }
-interface GroupView { id: string; seed: string; members: string[]; text: string }
+interface GroupView { id: string; members: string[]; text: string }
 const PAGE_WIDTH_VIEW = { nodes: 5, edgesPerNode: 1.5 };
 
 export const generateModel = (atlas: Atlas, inScope: readonly string[]) => Effect.gen(function* () {
@@ -112,7 +112,7 @@ export const generateModel = (atlas: Atlas, inScope: readonly string[]) => Effec
     const small = new Set<string>(yield* unreadableViews(atlas));
     const shrink = views.filter((v) => small.has(v.id) && v.members.length > 2);
     if (!shrink.length) break;
-    for (const v of shrink) limits.set(v.seed, v.members.length - 1);
+    for (const v of shrink) limits.set(v.members[0], v.members.length - 1);
   }
   yield* writeJSON(atlas.facts("unit-map.json"), unitsOn?.unitOf ?? {});
   return { components: Object.keys(comp).length, relations, unmatched, units: units && ("stats" in units ? units.stats : { note: units.note }) };
@@ -218,7 +218,7 @@ function componentViews(containers: readonly Container[], comp: Record<string, C
         const t = a !== b && titles[`${c.id}.${a} -> ${c.id}.${b}`];
         return t ? [`\n    include system.${c.id}.${a} -> system.${c.id}.${b} with { title '${q(t)}' }`] : [];
       }));
-      views.push({ id: `${c.id}Components${suffix}`, seed: `${c.id}.${g[0]}`, members: g, text: `  view ${c.id}Components${suffix} {
+      views.push({ id: `${c.id}Components${suffix}`, members: g.map((id) => `${c.id}.${id}`), text: `  view ${c.id}Components${suffix} {
     #generated
     title '${title}'${description}
     include ${g.map((id) => `system.${c.id}.${id}`).join(", ")}${titled.join("")}
