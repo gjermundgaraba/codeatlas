@@ -256,7 +256,7 @@ test("a claim audited wrong or partial, then rewritten and marked fixed or delet
   f.write("content/audits/fixes.jsonl", JSON.stringify({ key: row.key, fixed: true }) + "\n");
   const fixed = f.atlas("check");
   assert.equal(fixed.code, 0, fixed.out);
-  assert.match(fixed.out, /audits: 1 audited \(1 confirmed\); 1 fix row marks text no claim has now/, "a fix row for rewritten text is accounted for");
+  assert.match(fixed.out, /audits: 1 audited \(1 confirmed\); 1 fixed by a rewrite or deletion/, "a fix row for rewritten text is accounted for");
   f.write("content/audits/v2.jsonl", JSON.stringify({ id: modelClaim.id, key: modelClaim.key, text: modelClaim.claim, verdict: "confirmed", note: "", by: "v2" }) + "\n");
   const built = f.atlas("build", "--no-model");
   assert.equal(built.code, 0, `--no-model skips the model's audit rows with the model: ${built.out}`);

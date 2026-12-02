@@ -275,16 +275,17 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     const id = value && auditedId.get(value.key);
     return id && checked(id) && !byKey.has(value.key);
   }).length;
+  const appendFix = (key: string) => `append {"key": "${key}", "fixed": true} to content/audits/fixes.jsonl`;
   for (const { file, row } of current.values()) {
     if (!checked(row.id)) continue;
     const fixed = fixedKeys.has(row.key);
     const c = byKey.get(row.key);
     if (!c) {
-      if (!fixed && ids.has(row.id)) problem(`audits/${file}`, `${file}: audit row ${row.id} (${row.verdict}) is for text no claim has now: ${JSON.stringify(row.text)}; have the verifier re-audit each claim that replaced it with a row whose "supersedes" is "${row.key}", or append {"key": "${row.key}", "fixed": true} to content/audits/fixes.jsonl`);
+      if (!fixed && ids.has(row.id)) problem(`audits/${file}`, `${file}: audit row ${row.id} (${row.verdict}) is for text no claim has now: ${JSON.stringify(row.text)}; re-audit each claim that replaced it with a row whose "supersedes" is "${row.key}", or, once it is fixed or deleted, ${appendFix(row.key)}`);
       continue;
     }
     audits.push({ page: c.page, claim: c.id, verdict: row.verdict, note: row.note, by: row.by, ...(fixed && { fixed }) });
-    if (row.verdict === "wrong" && !fixed) problem(c.page, `${c.id}: audited wrong: ${row.note}; fix the claim, then append {"key": "${row.key}", "fixed": true} to content/audits/fixes.jsonl`);
+    if (row.verdict === "wrong" && !fixed) problem(c.page, `${c.id}: audited wrong: ${row.note}; fix the claim, then ${appendFix(row.key)}`);
   }
 
   const unchecked = model ? [] : (yield* loadClaims(atlas).pipe(Effect.orElseSucceed(() => []))).filter((c) => c.kind === "model" && c.head === head);
