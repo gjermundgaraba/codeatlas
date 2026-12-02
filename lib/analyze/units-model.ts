@@ -21,11 +21,11 @@ const KNOWN: [RegExp, string][] = [
   [/^(Socket|SocketServer)\b/, "Network sockets"],
   [/^CommandExecutor\b/, "Child processes"],
 ];
-function relationLabel(rs: Relation[]) {
+function relationLabel(rs: Relation[], named: readonly string[] = []) {
   return (["needs", "wires"] as const).flatMap((kind) => {
     const n: Record<string, number> = {};
     for (const r of rs) for (const x of r[kind]) n[x] = (n[x] ?? 0) + 1;
-    const names = Object.keys(n).sort((a, b) => n[b] - n[a] || a.localeCompare(b));
+    const names = Object.keys(n).filter((x) => kind !== "needs" || !named.includes(x)).sort((a, b) => n[b] - n[a] || a.localeCompare(b));
     return names.length ? [`${EDGES[kind]} ${sample(names, 2)}`] : [];
   }).join("; ");
 }
@@ -118,7 +118,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
     }
   }
 
-  const taken: Record<string, Set<string>> = {};
+  const taken: Record<string, Set<string>> = {}, namedBy: Record<string, string[]> = {};
   for (const c of Object.values(comps).sort((a, b) => a.key.localeCompare(b.key))) {
     let names = c.kind === "service" ? c.services.map((s) => s.name) : [...new Set(c.entries.map((e) => declOf(e.unit).split("#")[1].replace(/^\(top-level\)$/, path.posix.basename(e.file))))];
     const shared = c.services.length > 1 && [...c.providers].find((p) => c.services.every((s) => providersOf(s).includes(p)));
@@ -132,6 +132,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
     c.id = id;
     c.ref = `system.${c.area}.${id}`;
     c.title = sample(names, 3);
+    namedBy[c.ref] = names.slice(0, 3);
   }
 
   const compOfService: Record<string, UnitComp> = {};
@@ -211,10 +212,12 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
   for (const x of Object.values(externals).filter((x) => x.own && x.users.length)) {
     lines.push(`  ${x.ref} = external '${q(x.title)}' {`, "    #generated", "    #unit", `    description '${q(`Required from ${x.module}, not provided in the repository; ${new Set(x.requiredBy).size} declarations yield it.`)}'`, "    metadata {", `      evidence '${q(`yield* ${x.name} at ${x.users.slice(0, 6).join(" ")}`)}'`, "    }", "  }");
   }
+  for (const x of Object.values(externals)) if (x.own) namedBy[x.ref] = [x.name.split(".")[0]];
   let relations = 0;
   for (const r of Object.values(rel).sort((a, b) => (a.from + a.to).localeCompare(b.from + b.to))) {
     relations++;
-    lines.push(`  ${r.from} -> ${r.to} '${q(relationLabel([r]))}' {`, "    #generated");
+    const label = relationLabel([r], namedBy[r.to]);
+    lines.push(`  ${r.from} -> ${r.to}${label ? ` '${q(label)}'` : ""} {`, "    #generated");
     if (!r.needs.size) lines.push("    #wiring");
     const how = [r.needs.size && "yield*", r.wires.size && "Layer composition"].filter(Boolean).join(" and ");
     lines.push("    metadata {", `      evidence '${q(`${how} (${r.count}x) at ${[...new Set(r.ev)].slice(0, 5).join(" ")}`)}'`, "    }", "  }");

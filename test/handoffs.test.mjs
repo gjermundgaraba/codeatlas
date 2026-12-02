@@ -888,12 +888,14 @@ export class ${name} extends Context.Service<${name}, { readonly run: () => numb
   setConfig((c) => { c.model.componentsFrom = "units"; c.reflexion = { ...c.reflexion, undocumented: [...(c.reflexion?.undocumented ?? []), { from: "system.store.jobs", to: "system.store.src" }] }; });
   assert.equal(f.atlas("analyze").code, 0);
   f.write("content/model/views.c4", "views {\n  view containers {\n    include system, system.*\n  }\n  view apiStore {\n    include system.api, system.store\n  }\n}\n");
+  f.write("content/model/units.c4", "model {\n  system.api.src.checkout -> system.store.src.orders 'reads orders' {\n    metadata {\n      evidence '⟦packages/api/src/checkout-flow.ts#L6⟧'\n    }\n  }\n  system.api.src.checkout -> system.store.src.stock 'reserves stock' {\n    metadata {\n      evidence '⟦packages/api/src/checkout-flow.ts#L7⟧'\n    }\n  }\n}\n");
   const r = f.atlas("check");
-  assert.match(r.out, /model views views\.c4:\d+ containers, views\.c4:\d+ apiStore: edge system\.api -> system\.store merges 2 relations/);
+  assert.match(r.out, /model views views\.c4:\d+ containers, views\.c4:\d+ apiStore: edge system\.api -> system\.store merges \d+ relations \('reads orders' and 'reserves stock'\)/);
   f.write("content/model/declared.c4", "model {\n  system.api -> system.store 'orders and stock' {\n    metadata {\n      evidence '⟦packages/api/src/checkout-flow.ts#L6-L7⟧'\n    }\n  }\n}\n");
   const declared = f.atlas("check");
   assert.equal(declared.code, 0, declared.out);
   fs.rmSync(path.join(f.dir, "content/model/declared.c4"));
+  fs.rmSync(path.join(f.dir, "content/model/units.c4"));
   f.write("content/model/intended.c4", intended);
   assert.doesNotMatch(r.out, /views\.c4:\d+ storeComponents/);
   f.write("content/model/views.c4", "views {\n  view containers {\n    include system, system.*\n    include system.api -> system.store with { title 'orders and stock' }\n  }\n}\n");
@@ -951,7 +953,7 @@ export class Greeter extends Context.Service<Greeter, { readonly hi: () => strin
   assert.equal(a.code, 0, a.out);
   const generated = f.read("content/model/components.generated.c4");
   assert.match(generated, /component 'Clock' \{[\s\S]*?description 'Provided by Clock\.layer\. 1 file/);
-  assert.match(generated, /system\.api\.src\.ledger -> system\.store\.src\.clock 'needs Clock'/);
+  assert.match(generated, /system\.api\.src\.ledger -> system\.store\.src\.clock \{/, "an edge into a unit leaves out the services its title already names");
   f.write("content/model/clock.c4", `model {
   system.api.src -> system.store.src 'reads the clock' {
     metadata {
