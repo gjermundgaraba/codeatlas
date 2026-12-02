@@ -283,7 +283,7 @@ test("a claim split mid-sentence is checked against every citation in its senten
 test("check judges a walkthrough's size by main steps, its shape by field path, and fails a self-arrow, more than 8 lanes, an expect found elsewhere in its file and a range starting on a closing brace", () => {
   const cite = { path: "packages/api/src/server.ts", lines: [[3, 6]], expect: ["saveOrder(order)"] };
   const node = (id, c = {}) => ({ id, label: id, text: "Handles the request.", code: [{ ...cite, ...c }] });
-  const step = (id) => ({ ...node(id), from: "Client", to: "API" });
+  const step = (id, c) => ({ ...node(id, c), from: "Client", to: "API" });
   const wt = (steps) => JSON.stringify({ label: "Order", title: "t", steps });
   f.write("content/walkthroughs/order.json", wt([1, 2, 3, 4, 5].map((i) => ({ ...step(`s${i}`), branches: [node(`s${i}a`), node(`s${i}b`)] }))));
   const ok = f.atlas("check");
@@ -295,7 +295,7 @@ test("check judges a walkthrough's size by main steps, its shape by field path, 
   const bad = f.atlas("check").out;
   assert.match(bad, /walkthrough\/order: Expected array.*\(steps\.1\.code\.0\.lines\)/);
   assert.match(bad, /walkthrough\/order: .*\(steps\.2\.code\.0\.expects\)/);
-  const loose = [{ ...step("s0"), to: "Client" }, { ...node("s1", { expect: ["order"] }), from: "Client", to: "API" }, { ...node("s3", { lines: [[6, 6]] }), from: "Client", to: "API" }, step("s4"), step("s5")];
+  const loose = [{ ...step("s0"), to: "Client" }, step("s1", { expect: ["order"] }), step("s3", { lines: [[6, 6]] }), step("s4"), step("s5")];
   f.write("content/walkthroughs/order.json", wt(loose.map((s, i) => (i ? { ...s, from: `From ${i}`, to: `To ${i}` } : s))));
   const weak = f.atlas("check").out;
   assert.match(weak, /walkthrough\/order\/s0: its arrow starts and ends at Client/);
