@@ -9,7 +9,7 @@ import { analyzeGraph } from "./analyze/graph.ts";
 import { gitSignals } from "./analyze/git-signals.ts";
 import { writeOwners } from "./analyze/model.ts";
 import { cycles, layerOrder, lift } from "./digraph.ts";
-import { EDGES, importGraph } from "./edges.ts";
+import { componentImports, EDGES, importGraph } from "./edges.ts";
 import { parseRules, ruleFacts, runRules, violationLabel } from "./rules.ts";
 import { OUTSIDE, type Change, type Decl, type FileEdge } from "./facts.ts";
 import { reflexion, type ReflexionRow } from "./reflexion.ts";
@@ -84,19 +84,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title
     if (byPath.has(now) && !H.graph.decls[`${now}#${d.name}`]) decls.push({ id: k, file: d.file, name: d.name, kind: d.kind, change: "removed", start: d.start, end: d.end, headFile: now });
   }
 
-  const compEdges = (S: Snapshot) => {
-    const m = new Map<string, { from: string; to: string; edges: FileEdge[] }>();
-    for (const e of S.fileEdges) {
-      if (S.files[e.from]?.test) continue;
-      const a = S.owner[e.from], b = S.owner[e.to];
-      if (!a || !b || a === b) continue;
-      const k = `${a} -> ${b}`;
-      (m.get(k) ?? m.set(k, { from: a, to: b, edges: [] }).get(k)!).edges.push(e);
-    }
-    return m;
-  };
-  type CompEdges = ReturnType<typeof compEdges>;
-  const eB = compEdges(B), eH = compEdges(H);
+  const eB = componentImports(B.files, B.fileEdges, B.owner), eH = componentImports(H.files, H.fileEdges, H.owner);
   const edgeEv = (list: FileEdge[]) => { const e = list[0]; return { file: e.from, line: e.line, detail: `${e.from} ${EDGES.import} ${(e.names ?? []).slice(0, 3).join(", ") || "*"} from ${e.to}`, count: list.length }; };
   const edgesAdded = [...eH].filter(([k]) => !eB.has(k)).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(e.edges) }));
   const edgesRemoved = [...eB].filter(([k]) => !eH.has(k)).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(e.edges) }));

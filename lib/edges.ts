@@ -75,6 +75,17 @@ export function packageEdges(files: Files, graph: Pick<Graph, "decls" | "package
   return edges;
 }
 
+export function componentImports(files: Record<string, { test?: boolean }>, fileEdges: readonly FileEdge[], owner: Readonly<Record<string, string>>) {
+  const pairs = new Map<string, { from: string; to: string; edges: FileEdge[] }>();
+  for (const e of fileEdges) {
+    const a = owner[e.from], b = owner[e.to];
+    if (files[e.from]?.test || !a || !b || a === b) continue;
+    const k = `${a} -> ${b}`;
+    (pairs.get(k) ?? pairs.set(k, { from: a, to: b, edges: [] }).get(k)!).edges.push(e);
+  }
+  return pairs;
+}
+
 export function importGraph(files: Record<string, { test?: boolean }>, fileEdges: readonly Pick<FileEdge, "from" | "to" | "typeOnly">[], { types }: { types: boolean }): Digraph {
   const g: Digraph = {};
   for (const e of fileEdges) if (!files[e.from]?.test && (types || !e.typeOnly)) (g[e.from] ??= []).push(e.to);
