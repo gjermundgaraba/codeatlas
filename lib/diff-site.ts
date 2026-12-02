@@ -137,15 +137,16 @@ ${diagram}${review}${risks}${blast}
   return { body, ev, cited, svg };
 });
 
-export const standalonePage = (atlas: Atlas, r: Change) =>
+const inline = (text: string) => text.replace(/<\/script/gi, "<\\/script");
+const assets = (names: string[]) => Effect.map(Effect.forEach(names, (f) => readText(path.join(ROOT, "site/assets", f))), (t) => inline(t.join("\n")));
+
+export const standalonePage = (atlas: Atlas, r: Change, { body, ev }: Effect.Success<ReturnType<typeof changePage>>) =>
   Effect.gen(function* () {
-  const { body, ev, svg } = yield* changePage(atlas, r);
-  const inline = (text: string) => text.replace(/<\/script/gi, "<\\/script");
-  const assets = Object.fromEntries(yield* Effect.forEach(["kit.css", "site.css", "diagram.css", "change.css"], (f) => Effect.map(readText(path.join(ROOT, "site/assets", f)), (t) => [f, inline(t)] as const)));
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(r.title)} · ${esc(atlas.config.name)}</title>
-<style>${assets["kit.css"]}\n${assets["site.css"]}\n${assets["diagram.css"]}\n${assets["change.css"]}\nmain.solo { max-width: 1000px; margin: 0 auto; padding: 24px 20px 48px; }</style></head>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(r.title)} · ${esc(atlas.config.name)}</title>
+<style>${yield* assets(["kit.css", "site.css", "diagram.css", "change.css"])}\nmain.solo { max-width: 1000px; margin: 0 auto; padding: 24px 20px 48px; }</style></head>
 <body><main class="solo">${body}</main>
 ${island(ev, "ev")}<script>${inline(siteScript())}</script></body></html>`;
-  const image = svg && svg.replace("<svg ", `<svg xmlns="http://www.w3.org/2000/svg" `).replace("<defs>", `<style>${assets["kit.css"]}\n${assets["diagram.css"]}\n.dg { background: var(--background); }</style><defs>`);
-  return { html, image };
   });
+
+export const diagramImage = (svg: string) =>
+  Effect.map(assets(["kit.css", "diagram.css"]), (css) => svg.replace("<defs>", `<style>${css}\n.dg { background: var(--background); }</style><defs>`));

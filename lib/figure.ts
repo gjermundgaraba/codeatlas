@@ -221,7 +221,7 @@ export const drawFigure = <R>(id: string, title: string, laid: Laid<R>, cite: (r
   const marker = (color: string) => `dg-${id.replace(/[^\w-]/g, "_")}-${colors.indexOf(color)}`;
   const cited = (ref: R | undefined, label: string, at: string, inner: string) =>
     ref === undefined ? `<g${at}>${inner}</g>` : `<g class="cite dg-cite" tabindex="0" role="button" aria-label="${esc(label)}" data-k="${esc(cite(ref))}"${at}>${inner}</g>`;
-  const mark = (x: { mark?: boolean | undefined }) => (x.mark ? ` data-mark` : "");
+  const mark = (x: { mark?: boolean | undefined }) => (x.mark ? ` data-mark=""` : "");
   const node = (b: Box<R>) => ` data-node="${esc(b.id)}"${mark(b)}`, ends = (a: Arrow<R>) => ` data-from="${esc(a.from)}" data-to="${esc(a.to)}"${mark(a)}`;
   const groups: string[] = [], titles: string[] = [], boxes: string[] = [];
   for (const { box: b, x, y, w, h, titleX = x + PAD } of laid.boxes) {
@@ -243,5 +243,5 @@ export const drawFigure = <R>(id: string, title: string, laid: Laid<R>, cite: (r
   });
   const labels = laid.labels.map((l) => cited(l.arrow.ref, l.text, ends(l.arrow), `<rect class="dg-label-bg" x="${px(l.x)}" y="${px(l.y)}" width="${px(l.w)}" height="${px(l.h)}"/><text class="dg-label" text-anchor="${l.anchor}">${tspans(l.lines, l.anchor === "middle" ? l.x + l.w / 2 : l.x, l.y + SMALL.px - 1, SMALL)}</text>`));
   const defs = colors.map((c) => `<marker id="${marker(c)}" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0L6,3L0,6z" fill="${c}"/></marker>`);
-  return `<svg class="dg" viewBox="0 0 ${laid.width} ${laid.height}" width="${laid.width}" style="min-width:${Math.ceil(laid.width * READABLE_SCALE)}px" role="group" aria-label="${esc(plainText(title))}"><defs>${defs.join("")}</defs>${groups.join("")}${wires.join("")}${titles.join("")}${boxes.join("")}${labels.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" class="dg" viewBox="0 0 ${laid.width} ${laid.height}" width="${laid.width}" style="min-width:${Math.ceil(laid.width * READABLE_SCALE)}px" role="group" aria-label="${esc(plainText(title))}"><defs>${defs.join("")}</defs>${groups.join("")}${wires.join("")}${titles.join("")}${boxes.join("")}${labels.join("")}</svg>`;
 };

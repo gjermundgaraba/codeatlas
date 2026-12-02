@@ -18,7 +18,7 @@ jobs:
         run: |
           node tools/codeatlas/bin/atlas.ts init . --out "$RUNNER_TEMP/atlas"
           cd "$RUNNER_TEMP/atlas"
-          node "$GITHUB_WORKSPACE/tools/codeatlas/bin/atlas.ts" diff "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}" --id pr-${{ github.event.number }} --title "$TITLE" | tee diff.txt
+          node "$GITHUB_WORKSPACE/tools/codeatlas/bin/atlas.ts" diff "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}" --id pr-${{ github.event.number }} --title "$TITLE" | tee diff.txt
           { echo '```'; cat diff.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
