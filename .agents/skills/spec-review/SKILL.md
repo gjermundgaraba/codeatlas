@@ -9,4 +9,4 @@ Read the spec, the issue and the code the spec changes, load the `architecture` 
 
 Hold the spec to principle 3.
 
-Report what is wrong, what is missing and what is more complex than it needs to be. Each finding names the principle and gives the simpler alternative when you see one. Questions only the owner can answer include a call that the spec decides itself but AGENTS.md's "Questions for the owner" gives them, and a break that loses production data.
+Report what is wrong, what is missing and what is more complex than it needs to be. Each finding names the principle. Questions only the owner can answer include a call that the spec decides itself but AGENTS.md's "Questions for the owner" gives them, and a break that loses production data.
