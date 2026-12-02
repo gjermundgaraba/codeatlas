@@ -23,10 +23,10 @@ export const changePage = (atlas: Atlas, r: Change) =>
     const { value: story } = yield* loadChangeNarration(atlas, r.id);
     const hunks = new Map(yield* Effect.forEach(r.files.filter((f) => !f.binary), (f) =>
       atlas.git("diff", "-M", "--no-color", "-U2", r.base, r.head, "--", ...(f.from ? [f.from, f.path] : [f.path])).pipe(Effect.orElseSucceed(() => ""), Effect.map((t) => [f.path, t] as const))));
-    const { body, ev, cited } = yield* renderChange(atlas, r, story, hunks);
+    const { body, ev, cited, svg } = yield* renderChange(atlas, r, story, hunks);
     const at = { base: yield* loadLines(atlas.at(r.base), cited.filter((c) => c.rev === "base").map((c) => c.p)), head: yield* loadLines(atlas.at(r.head), cited.filter((c) => c.rev === "head").map((c) => c.p)) };
     for (const { k, rev, p } of cited) ev[k].lines = (at[rev](p) ?? []).slice(ev[k].start - 1, ev[k].end);
-    return { body, ev };
+    return { body, ev, svg };
   });
 
 const renderChange = (atlas: Atlas, r: Change, story: ChangeNarration | undefined, hunks: Map<string, string>) => Effect.gen(function* () {
@@ -81,8 +81,9 @@ const renderChange = (atlas: Atlas, r: Change, story: ChangeNarration | undefine
     return [{ id: n.id, title, sub: c ? `${c.change === "edited" ? "" : c.change + " · "}+${c.added} −${c.removed}, ${plural(c.files, "file")}` : n.change === "unchanged" ? "unchanged" : undefined, paint: themedBox(n.change !== "unchanged"), children }];
   }), ...(kids.get("") ?? [])];
   const title = r.headline;
-  const diagram = `<div id="change-diagram">${boxes.length
-    ? figure(drawFigure(`change-${r.id}`, title, yield* layoutGraph({ boxes, arrows }), (k) => k), `Dashed boxes are components, with the declarations and files the change adds (green), edits (blue) and removes (red) inside, and unchanged code that uses what it edits (gray). Blue arrows are references the change adds, dashed arrows ones it removes.${risksOn("undeclared") ? " Arrows marked undeclared are new dependencies the architecture model does not declare (amber unless a rule or cycle also marks them)." : ""}${risksOn("rule") || risksOn("cycle") ? " Red arrows break an architecture rule or close an import cycle." : ""}${ghosts.length ? " Dotted amber boxes are files that usually change together with the one they are joined to, which this change leaves alone." : ""} Select a box or an arrow for its code.`, title)
+  const svg = boxes.length ? drawFigure(`change-${r.id}`, title, yield* layoutGraph({ boxes, arrows }), (k) => k) : undefined;
+  const diagram = `<div id="change-diagram">${svg
+    ? figure(svg, `Dashed boxes are components, with the declarations and files the change adds (green), edits (blue) and removes (red) inside, and unchanged code that uses what it edits (gray). Blue arrows are references the change adds, dashed arrows ones it removes.${risksOn("undeclared") ? " Arrows marked undeclared are new dependencies the architecture model does not declare (amber unless a rule or cycle also marks them)." : ""}${risksOn("rule") || risksOn("cycle") ? " Red arrows break an architecture rule or close an import cycle." : ""}${ghosts.length ? " Dotted amber boxes are files that usually change together with the one they are joined to, which this change leaves alone." : ""} Select a box or an arrow for its code.`, title)
     : `<p class="dg-heading">${withCode(title)}</p>`}</div>`;
 
   const tree = r.blast.tree, drawnRoots = tree.nodes.filter((n) => n.role === "root").length;
@@ -133,16 +134,19 @@ ${treeBoxes.length ? figure(drawFigure(`blast-${r.id}`, treeTitle, yield* layout
 <p class="pagemeta"><span><code>${r.base.slice(0, 8)}..${r.head.slice(0, 8)}</code></span><span>${plural(r.commits, "commit")}</span><span>${plural(r.files.length, "file")} <span class="ui-num">+${plus} −${minus}</span></span><span>${plural(r.decls.length, "declaration")} changed</span></p>
 ${diagram}${review}${risks}${blast}
 <p class="ui-caption">${story ? "The intent, chapters and callouts were written by an agent (<code>atlas check</code> verifies their citations at the head commit); everything else was computed" : "Computed"} by <code>atlas diff</code> from the code at both commits${story ? "" : "; no model wrote any of it"}.</p></article>`;
-  return { body, ev, cited };
+  return { body, ev, cited, svg };
 });
 
-export const standalonePage = (atlas: Atlas, r: Change) =>
+const inline = (text: string) => text.replace(/<\/script/gi, "<\\/script");
+const assets = (names: string[]) => Effect.map(Effect.forEach(names, (f) => readText(path.join(ROOT, "site/assets", f))), (t) => inline(t.join("\n")));
+
+export const standalonePage = (atlas: Atlas, r: Change, { body, ev }: Effect.Success<ReturnType<typeof changePage>>) =>
   Effect.gen(function* () {
-  const { body, ev } = yield* changePage(atlas, r);
-  const inline = (text: string) => text.replace(/<\/script/gi, "<\\/script");
-  const assets = Object.fromEntries(yield* Effect.forEach(["kit.css", "site.css", "change.css"], (f) => Effect.map(readText(path.join(ROOT, "site/assets", f)), (t) => [f, inline(t)] as const)));
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(r.title)} · ${esc(atlas.config.name)}</title>
-<style>${assets["kit.css"]}\n${assets["site.css"]}\n${assets["change.css"]}\nmain.solo { max-width: 1000px; margin: 0 auto; padding: 24px 20px 48px; }</style></head>
+<style>${yield* assets(["kit.css", "site.css", "diagram.css", "change.css"])}\nmain.solo { max-width: 1000px; margin: 0 auto; padding: 24px 20px 48px; }</style></head>
 <body><main class="solo">${body}</main>
 ${island(ev, "ev")}<script>${inline(siteScript())}</script></body></html>`;
   });
+
+export const diagramImage = (svg: string) =>
+  Effect.map(assets(["kit.css", "diagram.css"]), (css) => svg.replace("<defs>", `<style>${css}\n.dg { background: var(--background); }</style><defs>`));
