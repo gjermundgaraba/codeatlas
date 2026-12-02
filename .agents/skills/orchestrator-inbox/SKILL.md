@@ -13,7 +13,8 @@ Ask in plain words and say what changes in practice, not what changes in the cod
 
 1. Get this thread's reply URL. In an orb thread, call `inbox_callback_url`. In a Space's own thread, it is the `configured/reply` webhook URL of the Space's `inbox-reply` plugin, which `list_plugins` returns. Anyone who has the URL can put words in your thread as a person's answer, so pass it only to `inbox_open` as `callbackUrl` and never write it anywhere else.
 2. Open one question for each thing you wait on with `inbox_open`:
-   - `blocks`: who must answer it, by name, then the question, then links to what they need to read, such as the spec and examples worth seeing, the background, and your recommendation and why.
+   - `blocks`: the question, then links to what they need to read, such as the spec and examples worth seeing, the background, and your recommendation and why.
+   - `for`: only when the answer must come from particular people, such as a yes on a spec, from the people your brief names.
    - `options`: the answers they are likely to give, with your recommendation marked `recommended`.
    - `space`: "Codeatlas", the Space the work belongs to, so the question shows in that Space's section.
    - `context`: in a ticket thread, its issue's key and title, such as "GG-203 Install the software factory in codeatlas"; in the Space's coordinator, "Codeatlas coordinator".
