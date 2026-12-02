@@ -9,7 +9,7 @@ const ShowChapter = Mount.make("ShowChapter", { args: { at: Schema.Number } }, (
     const page = node.closest("article")!;
     const chapters = [...page.querySelectorAll<HTMLElement>("section.chapter")];
     chapters.forEach((c, i) => { c.hidden = i !== at; });
-    const lit = new Set<string>(JSON.parse(chapters[at]?.dataset.lit ?? "[]"));
+    const lit = new Set<string>(JSON.parse(chapters[at]!.dataset.lit!));
     const figure = page.querySelector<HTMLElement>(`#${node.closest<HTMLElement>("[data-for]")!.dataset.for}`)!;
     figure.classList.toggle("playing", lit.size > 0);
     for (const el of figure.querySelectorAll<SVGElement>("[data-node]")) el.classList.toggle("lit", lit.has(el.dataset.node!));

@@ -223,7 +223,7 @@ export const drawFigure = <R>(id: string, title: string, laid: Laid<R>, cite: (r
   for (const { box: b, x, y, w, h, titleX = x + PAD } of laid.boxes) {
     const rect = `<rect x="${px(x)}" y="${px(y)}" width="${px(w)}" height="${px(h)}" rx="6" fill="${b.paint.fill}"${b.paint.opacity === undefined ? "" : ` fill-opacity="${b.paint.opacity}"`} stroke="${b.paint.stroke}"`;
     if (b.children?.length) {
-      groups.push(`${rect} stroke-dasharray="4 3"${node(b)}/>`);
+      groups.push(`${rect} stroke-dasharray="4 3"/>`);
       titles.push(`<text class="dg-group" x="${px(titleX)}" y="${px(y + 17)}" fill="${b.paint.text}">${esc(b.title)}</text>`);
       continue;
     }
