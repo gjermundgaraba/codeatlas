@@ -1,8 +1,8 @@
 import { CITE_RE, citedRange, esc, type CitedMap } from "./util.ts";
 import { code, island, type CiteChip } from "./html.ts";
 import { describeUnchecked, uncheckedReason, type Reflexion, type ReflexionRow } from "./reflexion.ts";
-import { REFLEXION_CLASSES, REFLEXION_CLASS_LABELS, REFLEXION_LEVELS, type ReflexionLevel, type ReflexionLevelId } from "./facts.ts";
-import { EDGES, type EdgeKind } from "./edges.ts";
+import { REFLEXION_CLASSES, REFLEXION_CLASS_LABELS, REFLEXION_LEVELS, type ReflexionLevel, type ReflexionLevelId, type EdgeKind } from "./facts.ts";
+import { EDGES } from "./edges.ts";
 
 const EVIDENCE_SHOWN = 40;
 const HEADINGS: Record<ReflexionLevelId, string> = { container: "Containers", component: "Components", unit: "Units" };

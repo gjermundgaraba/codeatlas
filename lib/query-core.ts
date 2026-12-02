@@ -1,6 +1,6 @@
-import { declOf, entryId, entryNamed, findScopes, nearNameHint, type Decl, type Def, type Entry, type FileEdge, type FileRecord, type Graph, type Layer, type Names, type Service, type Units } from "./facts.ts";
+import { declOf, entryId, entryNamed, findScopes, nearNameHint, type Decl, type Def, type Entry, type FileEdge, type FileRecord, type Graph, type Layer, type Names, type Service, type Units, type EdgeKind } from "./facts.ts";
 import { cycles, layerOrder, lift, pageRank } from "./digraph.ts";
-import { EDGES, EDGE_RANK, finestEdges, follows, importGraph, typeOnly, type EdgeKind } from "./edges.ts";
+import { EDGES, EDGE_RANK, finestEdges, follows, importGraph, typeOnly } from "./edges.ts";
 
 type IndexFile = Pick<FileRecord, "module" | "test" | "loc"> & { defs: readonly Pick<Def, "name" | "start">[] };
 export interface IndexFacts {
@@ -17,7 +17,7 @@ export interface Node {
   id: string; label: string; file?: string; line?: number; end?: number; kind?: string; test?: boolean; module?: string;
   layer?: Layer; service?: Service;
 }
-interface Edge { from: string; to: string; kind: EdgeKind; file: string; line: number; count?: number | undefined; names?: readonly string[] }
+export interface Edge { from: string; to: string; kind: EdgeKind; file: string; line: number; count?: number | undefined; names?: readonly string[] }
 export type Index = ReturnType<typeof buildIndex>;
 export type QueryOpts = { types?: unknown; tests?: unknown; depth?: unknown; limit?: unknown };
 export type Params = Record<string, string | undefined>;
@@ -163,6 +163,20 @@ const show = (ix: Index, id: string) => {
 };
 const evOf = (e: Edge) => (e.file ? { file: e.file, line: e.line } : null);
 
+export function reach(ix: Index, from: readonly string[], { types = false, tests = false, depth = Infinity, toUsers = true } = {}) {
+  const seen = new Map<string, { depth: number; via?: Edge }>(from.map((id) => [id, { depth: 0 }]));
+  let frontier = [...from];
+  for (let d = 1; d <= depth && frontier.length; d++) {
+    const next: string[] = [];
+    for (const id of frontier) for (const e of (toUsers ? ix.inn : ix.out).get(id) ?? []) {
+      const n = toUsers ? e.from : e.to;
+      if (follows(e.kind, types) && !seen.has(n) && (tests || !ix.nodes.get(n)?.test)) { seen.set(n, { depth: d, via: e }); next.push(n); }
+    }
+    frontier = next;
+  }
+  return seen;
+}
+
 export function ask(ix: Index, q: string, params: Params = {}, opts: QueryOpts = {}): Answer {
   const walks = (k: EdgeKind) => follows(k, !!opts.types);
   const noTests = (id: string) => !ix.nodes.get(id)?.test || opts.tests;
@@ -250,14 +264,7 @@ export function ask(ix: Index, q: string, params: Params = {}, opts: QueryOpts =
   if (q === "blast") {
     const r = must(ix, q, params.thing);
     if ("error" in r) return r;
-    const depth = +(opts.depth ?? 99);
-    const seen = new Map<string, number>(r.ids.map((id) => [id, 0]));
-    let frontier = [...r.ids];
-    for (let d = 1; d <= depth && frontier.length; d++) {
-      const next: string[] = [];
-      for (const id of frontier) for (const e of ix.inn.get(id) ?? []) if (walks(e.kind) && !seen.has(e.from) && noTests(e.from)) { seen.set(e.from, d); next.push(e.from); }
-      frontier = next;
-    }
+    const seen = new Map([...reach(ix, r.ids, { types: !!opts.types, tests: !!opts.tests, depth: +(opts.depth ?? 99) })].map(([id, x]) => [id, x.depth]));
     for (const id of r.ids) seen.delete(id);
     const byModule: Record<string, { id: string; depth: number }[]> = {};
     for (const [id, d] of seen) {

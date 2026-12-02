@@ -195,6 +195,15 @@ const DiagramNode = Schema.Union([
 export type DiagramNode = typeof DiagramNode.Type;
 const DiagramEdge = Schema.Struct({ from: Str, to: Str, change: Schema.Literals(["added", "removed", "unchanged"]), file: Str, line: Num, count: Num });
 export type DiagramEdge = typeof DiagramEdge.Type;
+export const EDGE_KINDS = ["needs", "wires", "runs", "provides", "provided-by", "ref", "import", "package", "member", "ref-type", "import-type", "package-type"] as const;
+const EdgeKind = Schema.Literals(EDGE_KINDS);
+export type EdgeKind = typeof EdgeKind.Type;
+const BlastNode = Schema.Union([
+  Schema.Struct({ role: Schema.Literal("changed"), id: Str, name: Str, change: Changed, file: Str, line: Num }),
+  Schema.Struct({ role: Schema.Literal("between"), id: Str, names: Strings, file: Str, line: Num }),
+  Schema.Struct({ role: Schema.Literal("root"), id: Str, kind: Str, label: Str, file: Str, line: Num }),
+]);
+export type BlastNode = typeof BlastNode.Type;
 export const Change = Schema.Struct({
   id: Str, base: Str, head: Str, title: Str, headline: Str, date: Str, commits: Num,
   files: Schema.Array(Schema.Struct({ path: Str, from: opt(Str), change: Changed, added: Num, removed: Num, binary: Schema.Boolean, hunks: Schema.Array(Schema.Struct({ old: Span, new: Span })) })),
@@ -202,7 +211,11 @@ export const Change = Schema.Struct({
   components: Schema.Array(Schema.Struct({ id: Str, files: Num, added: Num, removed: Num, change: Changed })),
   diagram: Schema.Struct({ nodes: Schema.Array(DiagramNode), edges: Schema.Array(DiagramEdge) }),
   edgesAdded: Schema.Array(CompEdge), edgesRemoved: Schema.Array(CompEdge),
-  blast: Schema.Struct({ files: Num, components: Schema.Record(Str, Num), entries: Schema.Array(Schema.Struct({ kind: Str, label: Str, file: Str, line: Num })) }),
+  blast: Schema.Struct({
+    files: Num,
+    roots: Schema.Array(Schema.Struct({ kind: Str, label: Str, file: Str, line: Num, steps: Num })),
+    tree: Schema.Struct({ nodes: Schema.Array(BlastNode), edges: Schema.Array(Schema.Struct({ from: Str, to: Str, kind: EdgeKind, file: Str, line: Num })) }),
+  }),
   risks: Schema.Struct({
     newCycles: Schema.Array(Strings),
     rulesBroken: Schema.NullOr(Schema.Array(Schema.Struct({ rule: Str, statement: Str, what: Str, evidence: Schema.Array(EvidenceRow) }))),

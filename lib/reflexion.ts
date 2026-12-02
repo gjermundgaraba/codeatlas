@@ -2,8 +2,8 @@ import * as Effect from "effect/Effect";
 import { writeJSON, type Atlas } from "./io.ts";
 import type { Facts } from "./load-facts.ts";
 import { globRe, plural, type AtlasConfig } from "./util.ts";
-import { REFLEXION_CLASSES, REFLEXION_LEVELS, declOf, type ReflexionLevelId } from "./facts.ts";
-import { EDGES, EDGE_RANK, declName, finestEdges, packageEdges, typeOnly, type Edge, type EdgeKind } from "./edges.ts";
+import { REFLEXION_CLASSES, REFLEXION_LEVELS, declOf, type ReflexionLevelId, type EdgeKind } from "./facts.ts";
+import { EDGES, EDGE_RANK, declName, finestEdges, packageEdges, typeOnly, type Edge } from "./edges.ts";
 
 interface Item { kind: EdgeKind; file: string; line: number; target?: string; targetLine?: number; detail: string }
 interface Declared { id: string; from: string; to: string; title: string; evidence: string; declaredAs: string }

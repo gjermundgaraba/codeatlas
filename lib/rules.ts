@@ -1,9 +1,9 @@
 import path from "node:path";
 import { CITE_RE, globBody, globRe, plural, pluralWord, sample } from "./util.ts";
 import { cycles, scc, shortestCycle } from "./digraph.ts";
-import { EDGES, EDGE_RANK, declName, depEdges, packageEdges, typeOnly, type Edge, type EdgeKind, type Endpoint } from "./edges.ts";
+import { EDGES, EDGE_RANK, declName, depEdges, packageEdges, typeOnly, type Edge, type Endpoint } from "./edges.ts";
 import type { Facts } from "./load-facts.ts";
-import { declOf, type EvidenceRow } from "./facts.ts";
+import { declOf, type EvidenceRow, type EdgeKind } from "./facts.ts";
 
 interface Selector { raw: string; neg: boolean; kind: string; value: string; base: string; member: string | null; re: RegExp; exact: RegExp; memberRe: RegExp | null; at: string }
 interface Side { pos: Selector[]; neg: Selector[]; all: Selector[] }

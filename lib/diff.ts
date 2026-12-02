@@ -9,11 +9,12 @@ import { analyzeGraph } from "./analyze/graph.ts";
 import { gitSignals } from "./analyze/git-signals.ts";
 import { writeOwners } from "./analyze/model.ts";
 import { cycles, layerOrder, lift } from "./digraph.ts";
-import { EDGES, depEdges, follows, importGraph } from "./edges.ts";
+import { EDGES, importGraph } from "./edges.ts";
 import { parseRules, ruleFacts, runRules, violationLabel } from "./rules.ts";
 import { OUTSIDE, type Change, type Decl, type FileEdge } from "./facts.ts";
 import { reflexion } from "./reflexion.ts";
 import { changeDiagram } from "./change-diagram.ts";
+import { blast } from "./blast.ts";
 
 const COUPLING_MIN = 50;
 const LIMIT = 40;
@@ -68,7 +69,6 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title
   const touches = (a: number, b: number, [x, y]: Range) => (y >= x ? a <= y && b >= x : x >= a && x <= b);
 
   const decls: Types.Mutable<Change["decls"]> = [];
-  const touched = new Set<string>();
   const declsIn = Map.groupBy(Object.values(H.graph.decls).filter((d) => d.name !== "(top-level)"), (d) => d.file);
   const ownLines = (d: Decl, [x, y]: Range) => d.name !== "(top-level)" || Array.from({ length: Math.max(1, y - x + 1) }, (_, i) => x + i).some((l) => !declsIn.get(d.file)?.some((o) => l >= o.start && l <= o.end));
   for (const [k, d] of Object.entries(H.graph.decls)) {
@@ -76,7 +76,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title
     if (!f) continue;
     const was = B.graph.decls[`${oldPath(f)}#${d.name}`];
     const change = !was ? "added" : f.hunks.some((h) => touches(d.start, d.end, h.new) && ownLines(d, h.new)) ? "edited" : null;
-    if (change) { decls.push({ id: k, file: d.file, name: d.name, kind: d.kind, change, start: d.start, end: d.end }); touched.add(k); }
+    if (change) { decls.push({ id: k, file: d.file, name: d.name, kind: d.kind, change, start: d.start, end: d.end }); }
   }
   const renamedFrom = new Map(files.filter((f) => f.from).map((f) => [f.from!, f.path]));
   for (const [k, d] of Object.entries(B.graph.decls)) {
@@ -111,19 +111,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title
   const headComps = new Set(Object.values(H.owner)), baseComps = new Set(Object.values(B.owner));
   for (const c of comps.values()) c.change = !baseComps.has(c.id) ? "added" : !headComps.has(c.id) ? "removed" : "edited";
 
-  const users = new Map<string, Set<string>>();
-  const link = (to: string, from: string) => { if (!users.has(to)) users.set(to, new Set()); users.get(to)!.add(from); };
-  for (const e of depEdges(H)) if (follows(e.kind, false)) link(e.to.id, e.from.id);
-  for (const decl of Object.keys(H.graph.decls)) link(decl, decl.split("#")[0]);
-  const seeds = [...touched, ...files.filter((f) => H.files[f.path]).map((f) => f.path)];
-  const seen = new Set(seeds), queue = [...seeds];
-  while (queue.length) for (const u of users.get(queue.shift()!) ?? []) if (!seen.has(u)) { seen.add(u); queue.push(u); }
-  const reachedFiles = [...new Set([...seen].map((x) => x.split("#")[0]))].filter((f) => H.files[f] && !H.files[f].test);
-  const entries = H.entries.length
-    ? H.entries.filter((e) => reachedFiles.includes(e.file) || seen.has(e.unit)).map((e) => ({ kind: e.kind, label: e.label, file: e.file, line: e.line }))
-    : reachedFiles.filter((f) => !H.files[f].inbound).map((f) => ({ kind: "file", label: f, file: f, line: 1 }));
-  const blastComps: Record<string, number> = {};
-  for (const f of reachedFiles) { const c = H.owner[f]; if (c && !byPath.has(f)) blastComps[c] = (blastComps[c] ?? 0) + 1; }
+  const blastRadius = blast(H, new Map([...files.map((f) => [f.path, f.change] as const), ...decls.map((d) => [d.id, d.change] as const)]));
 
   const compCycles = (S: Snapshot) => cycles(lift(importGraph(S.files, S.fileEdges, { types: false }), (f) => S.owner[f]));
   const baseCycles = new Set(compCycles(B).map((c) => c.join(",")));
@@ -169,7 +157,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title
   const result: Change = {
     id, base, head, title, date: (yield* atlas.git("log", "-1", "--format=%cI", head)).trim(), commits: +(yield* atlas.git("rev-list", "--count", `${base}..${head}`)).trim(),
     files, decls, components: [...comps.values()], ...changeDiagram(B, H, { files, decls, components: [...comps.values()] }), edgesAdded, edgesRemoved,
-    blast: { files: reachedFiles.filter((f) => !byPath.has(f)).length, components: blastComps, entries: entries.slice(0, LIMIT) },
+    blast: blastRadius,
     risks: { newCycles, rulesBroken, divergences, missingPartners: missingPartners.sort((a, b) => b.degree - a.degree).slice(0, LIMIT), staleClaims: claims },
     review: filesByComp,
   };
@@ -187,7 +175,7 @@ export function diffText(r: Change) {
   for (const c of r.components) L.push(`  ${c.change.padEnd(7)} ${c.id}  ${plural(c.files, "file")} +${c.added} −${c.removed}`);
   for (const e of r.edgesAdded) L.push(`  new dependency ${e.from} -> ${e.to}  (${e.file}:${e.line})`);
   for (const e of r.edgesRemoved) L.push(`  removed dependency ${e.from} -> ${e.to}`);
-  L.push(`blast: ${plural(r.blast.files, "other file")} reach the change, in ${plural(Object.keys(r.blast.components).length, "component")}; ${plural(r.blast.entries.length, "entry point")}${r.blast.entries.length ? ": " + r.blast.entries.slice(0, 6).map((e) => e.label).join(", ") : ""}`);
+  L.push(`blast: ${plural(r.blast.files, "other file")} use the change, reached from ${plural(r.blast.roots.length, "root")}${r.blast.roots.length ? ": " + r.blast.roots.slice(0, 6).map((x) => `${x.label} (${plural(x.steps, "step")})`).join(", ") : ""}`);
   const k = r.risks;
   for (const c of k.newCycles) L.push(`risk: new cycle ${c.join(" <-> ")}`);
   for (const v of k.rulesBroken ?? []) L.push(`risk: rule ${v.rule} newly broken: ${v.what}`);
