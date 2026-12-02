@@ -1,0 +1,21 @@
+name: probe
+on: pull_request
+permissions:
+  pull-requests: write
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          cat > probe.svg <<'SVG'
+          <svg xmlns="http://www.w3.org/2000/svg" width="240" height="80" viewBox="0 0 240 80"><style>:root{--c:#2563eb}@media (prefers-color-scheme: dark){:root{--c:#fbbf24}}</style><rect x="4" y="4" width="232" height="72" rx="6" fill="none" stroke="var(--c)" stroke-width="3"/><text x="20" y="46" font-family="sans-serif" font-size="18" fill="var(--c)">artifact svg inline</text></svg>
+          SVG
+      - id: up
+        uses: actions/upload-artifact@v7
+        with:
+          path: probe.svg
+          archive: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment ${{ github.event.number }} -R ${{ github.repository }} --body "![probe](${{ steps.up.outputs.artifact-url }}) [link](${{ steps.up.outputs.artifact-url }})"
