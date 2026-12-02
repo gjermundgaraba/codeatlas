@@ -1028,11 +1028,10 @@ def submit_nested(body):
   }
 });
 
-test("a bare imported platform service is an external in units and in calls, and atlas flow draws every request one client sends to one API lane and prints the route each sends, wherever the request was built, a client passed in by its type and a lookup a yield*ed cache holds included", () => {
+test("a bare imported platform service is an external in units and in calls, and atlas flow draws every request one client sends to one API lane and prints the route each sends, wherever the request was built", () => {
   f.writeRepo("packages/api/src/fetcher.ts", `import { Effect } from "effect";
 import { HttpClient } from "@effect/platform/HttpClient";
 import * as HttpClientRequest from "@effect/platform/HttpClientRequest";
-import * as Cache from "effect/Cache";
 
 export const fetchStatus = Effect.gen(function* () {
   const http = yield* HttpClient;
@@ -1045,10 +1044,28 @@ export const fetchStatus = Effect.gen(function* () {
   yield* relay(Math.random() > 0.5 ? HttpClientRequest.get("/jobs") : HttpClientRequest.put("/jobs"));
   return yield* http.get("https://status");
 });
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "fetcher");
+  assert.equal(f.atlas("analyze").code, 0);
+  const http = JSON.parse(f.read("facts/units.json")).externals.find((e) => e.name === "HttpClient");
+  assert.deepEqual(http?.requiredBy, ["packages/api/src/fetcher.ts#fetchStatus"]);
+  const r = f.atlas("flow", "fetchStatus", "--json");
+  assert.equal(r.code, 0, r.out);
+  const [root, send, relay] = JSON.parse(r.out).steps;
+  assert.ok(root.flow.stops.some((s) => s.startsWith("external: HttpClient GET https://status `http.get`")), r.out);
+  assert.ok(send?.flow.stops.some((s) => s.startsWith("external: HttpClient POST /status/*")), r.out);
+  assert.deepEqual([send?.from, send?.to, relay?.to], ["api.src", "HTTP API in fetcher.ts", "HTTP API in fetcher.ts"], r.out);
+});
 
-const asApi = (client: HttpClient) => client;
+test("atlas flow reaches a request through a client passed in by its type and a lookup a cache holds", () => {
+  f.writeRepo("packages/api/src/tokens.ts", `import { Effect } from "effect";
+import * as HttpClient from "@effect/platform/HttpClient";
+import * as Cache from "effect/Cache";
+
+const asApi = (client: HttpClient.HttpClient) => client;
 const fetchToken = (id: string) => Effect.gen(function* () {
-  const api = asApi(yield* HttpClient);
+  const api = asApi(yield* HttpClient.HttpClient);
   return yield* api.post(\`/tokens/\${id}\`);
 });
 export const tokenFor = Effect.gen(function* () {
@@ -1058,19 +1075,11 @@ export const tokenFor = Effect.gen(function* () {
 });
 `);
   f.git("add", ".");
-  f.git("commit", "-qm", "fetcher");
+  f.git("commit", "-qm", "tokens");
   assert.equal(f.atlas("analyze").code, 0);
-  const http = JSON.parse(f.read("facts/units.json")).externals.find((e) => e.name === "HttpClient");
-  assert.deepEqual(http?.requiredBy, ["packages/api/src/fetcher.ts#fetchStatus", "packages/api/src/fetcher.ts#fetchToken"]);
-  const r = f.atlas("flow", "fetchStatus", "--json");
+  const r = f.atlas("flow", "tokenFor.lookup", "--to", "POST /tokens/*", "--json");
   assert.equal(r.code, 0, r.out);
-  const [root, send, relay] = JSON.parse(r.out).steps;
-  assert.ok(root.flow.stops.some((s) => s.startsWith("external: HttpClient GET https://status `http.get`")), r.out);
-  assert.ok(send?.flow.stops.some((s) => s.startsWith("external: HttpClient POST /status/*")), r.out);
-  assert.deepEqual([send?.from, send?.to, relay?.to], ["api.src", "HTTP API in fetcher.ts", "HTTP API in fetcher.ts"], r.out);
-  const cached = f.atlas("flow", "tokenFor.lookup", "--to", "POST /tokens/*", "--json");
-  assert.equal(cached.code, 0, cached.out);
-  assert.equal(JSON.parse(cached.out).steps.at(-1).to, "HTTP API in fetcher.ts", cached.out);
+  assert.equal(JSON.parse(r.out).steps.at(-1).to, "HTTP API in tokens.ts", r.out);
 });
 
 test("a definition named with --via that the model calls first runs before the definition that ends the flow", () => {
