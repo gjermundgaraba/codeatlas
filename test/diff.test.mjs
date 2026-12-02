@@ -62,7 +62,8 @@ test("claims citing a deleted file are stale, and refresh relinks only a block i
 test("orders review from the component others depend on", () => {
   const order = r.review.map((g) => g.component);
   assert.ok(order.indexOf("store.audit") < order.indexOf("store.src"), order.join(", "));
-  assert.equal(r.blast.entries.find((e) => e.file === "packages/api/src/server.ts")?.kind, "file");
+  assert.deepEqual(r.blast.entries.map((e) => e.label), ["handleRequest"]);
+  assert.deepEqual(r.blast.tree.edges.map((e) => `${e.from} -> ${e.to}`), ["packages/api/src/server.ts#handleRequest -> packages/store/src/orders.ts#saveOrder"]);
 });
 
 test("writes one self-contained page, and the site adds it", () => {
