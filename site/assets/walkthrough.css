@@ -1,3 +1,5 @@
+.ui-header { max-width: 65ch; }
+.ui-title { text-wrap: pretty; }
 .h { font-size: 13px; font-weight: 500; margin: 24px 0 6px; }
 .prose, .bg li { max-width: 65ch; text-wrap: pretty; margin: 0 0 8px; }
 .bg { margin: 0; padding-left: 16px; }

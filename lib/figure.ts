@@ -29,7 +29,7 @@ export interface Metrics {
   readonly box: (b: Box<unknown>) => Size;
   readonly label: (a: Arrow<unknown>, i: number) => Size & { lines: string[] };
   readonly group: { readonly top: number; readonly pad: number; readonly inset: number; readonly char: number; readonly titleSlides: boolean };
-  readonly spacing: { readonly node: number; readonly layer: number; readonly label: number };
+  readonly spacing: { readonly node: number; readonly layer: number };
 }
 
 interface Point { x: number; y: number }
@@ -72,7 +72,7 @@ export const pageMetrics: Metrics = {
     return { lines, w: widthOf(lines, SMALL), h: lines.length * SMALL.line };
   },
   group: { top: GROUP_TOP, pad: PAD, inset: PAD, char: GROUP_CHAR, titleSlides: true },
-  spacing: { node: 24, layer: 32, label: 10 },
+  spacing: { node: 24, layer: 32 },
 };
 
 const elk = new ELK.default();
@@ -84,7 +84,7 @@ export const layoutGraph = <R>(graph: Graph<R>, metrics: Metrics = pageMetrics) 
 
 const layoutPass = <R>(graph: Graph<R>, m: Metrics, widen: ReadonlyMap<string, number>) => Effect.gen(function* () {
   const { group } = m;
-  const spacing = { "elk.spacing.nodeNode": String(m.spacing.node), "elk.layered.spacing.nodeNodeBetweenLayers": String(m.spacing.layer), "elk.spacing.edgeLabel": String(m.spacing.label) };
+  const spacing = { "elk.spacing.nodeNode": String(m.spacing.node), "elk.layered.spacing.nodeNodeBetweenLayers": String(m.spacing.layer) };
   const byId = new Map<string, Box<R>>();
   const node = (b: Box<R>): ElkNode => {
     byId.set(b.id, b);
@@ -107,7 +107,7 @@ const layoutPass = <R>(graph: Graph<R>, m: Metrics, widen: ReadonlyMap<string, n
       id: String(i),
       sources: [a.from],
       targets: [a.to],
-      labels: labels[i] ? [{ text: a.label!, width: labels[i].w, height: labels[i].h }] : [],
+      labels: labels[i] ? [{ text: a.label!, width: labels[i].w, height: labels[i].h, layoutOptions: { "elk.edgeLabels.inline": "true" } }] : [],
     })),
   };
   const laid = yield* Effect.promise(() => elk.layout(root));
@@ -139,7 +139,7 @@ const layoutPass = <R>(graph: Graph<R>, m: Metrics, widen: ReadonlyMap<string, n
 });
 
 export const layoutSequence = <R>(graph: Graph<R>): Laid<R> => {
-  const GAP = 24, ROW = 22, INSET = 8, CUT = 2;
+  const GAP = 24, ROW = 22, INSET = 8;
   const lanes = graph.boxes.map((box) => ({ box, ...size(box) }));
   const index = new Map(lanes.map((l, i) => [l.box.id, i]));
   const messages = graph.arrows.map((arrow, i) => {
@@ -153,25 +153,16 @@ export const layoutSequence = <R>(graph: Graph<R>): Laid<R> => {
   )));
   const last = lanes.length - 1, h = Math.max(...lanes.map((l) => l.h));
   const out: Laid<R> = { width: Math.ceil(xs[last] + lanes[last].w / 2), height: 0, boxes: lanes.map((l, i) => ({ box: l.box, x: xs[i] - l.w / 2, y: 0, w: l.w, h })), wires: [], labels: [] };
-  const cuts = xs.map(() => [] as { y0: number; y1: number }[]);
   let top = h + 24;
   for (const m of messages) {
     const lines = wrap(m.text, { ...SMALL, max: xs[m.hi] - xs[m.lo] - 2 * INSET });
     const y = top + 4 + lines.length * SMALL.line, a = xs[m.a], b = xs[m.b], mid = (a + b) / 2, half = widthOf(lines, SMALL) / 2;
     out.wires.push({ points: [{ x: a, y }, { x: b + (b > a ? -2 : 2), y }], arrow: m.arrow });
-    out.labels.push({ x: mid, y: y - 1 - lines.length * SMALL.line, w: 2 * half, h: lines.length * SMALL.line, text: m.text, lines, anchor: "middle", arrow: m.arrow });
-    for (let k = m.lo + 1; k < m.hi; k++) if (Math.abs(xs[k] - mid) < half + CUT) cuts[k].push({ y0: y - 5 - lines.length * SMALL.line - CUT, y1: y - 2 });
+    out.labels.push({ x: mid - half, y: y - 1 - lines.length * SMALL.line, w: 2 * half, h: lines.length * SMALL.line, text: m.text, lines, anchor: "middle", arrow: m.arrow });
     top += ROW + lines.length * SMALL.line;
   }
   out.height = top + 4;
-  xs.forEach((x, k) => {
-    let y = h;
-    for (const c of cuts[k]) {
-      out.wires.push({ points: [{ x, y }, { x, y: c.y0 }], arrow: null });
-      y = c.y1;
-    }
-    out.wires.push({ points: [{ x, y }, { x, y: top }], arrow: null });
-  });
+  for (const x of xs) out.wires.push({ points: [{ x, y: h }, { x, y: top }], arrow: null });
   return out;
 };
 
@@ -203,7 +194,7 @@ export const drawFigure = <R>(id: string, title: string, laid: Laid<R>, cite: (r
     const m = `url(#${marker(colorOf(a))})`;
     return `<path d="${d}" class="dg-edge" stroke="${colorOf(a)}"${DASH[a.line]}${a.tail ? ` marker-start="${m}"` : ""}${a.head ?? true ? ` marker-end="${m}"` : ""}/>`;
   });
-  const labels = laid.labels.map((l) => cited(l.arrow.ref, l.text, `<text class="dg-label" text-anchor="${l.anchor}">${tspans(l.lines, l.x, l.y + SMALL.px - 1, SMALL)}</text>`));
+  const labels = laid.labels.map((l) => cited(l.arrow.ref, l.text, `<rect class="dg-label-bg" x="${px(l.x)}" y="${px(l.y)}" width="${px(l.w)}" height="${px(l.h)}"/><text class="dg-label" text-anchor="${l.anchor}">${tspans(l.lines, l.anchor === "middle" ? l.x + l.w / 2 : l.x, l.y + SMALL.px - 1, SMALL)}</text>`));
   const defs = colors.map((c) => `<marker id="${marker(c)}" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0L6,3L0,6z" fill="${c}"/></marker>`);
   return `<svg class="dg" viewBox="0 0 ${laid.width} ${laid.height}" width="${laid.width}" style="min-width:${Math.ceil(laid.width * READABLE_SCALE)}px" role="group" aria-label="${esc(title)}"><defs>${defs.join("")}</defs>${groups.join("")}${wires.join("")}${titles.join("")}${boxes.join("")}${labels.join("")}</svg>`;
 };
