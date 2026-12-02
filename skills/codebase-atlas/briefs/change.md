@@ -26,7 +26,9 @@ Work read-only on the target. Write only `{{ATLAS}}/content/changes/<id>.json`, 
 
 - `chapters`: 1–5, in the order a reviewer should read them: what the rest builds on first (schemas, types, ports), then the code that uses it, then entry points, then tests. Together they list every changed code file exactly once; leave out lockfiles and generated files.
 - `callouts`: 0–5. Start from `risks` and `edgesAdded` in the facts and keep only those you confirmed in the code; add what the facts cannot see. Say nothing when nothing needs saying.
-- Every sentence in `text` ends with ⟦path#La-Lb⟧ citations of the lines **at `head`** that show it, or, for something the change removes, `commit:<base>`. Open the lines before you cite them; cite code, not comments.
+- Every sentence in `text` ends with citations of the lines **at `head`** that show it, or, for something the change removes, `commit:<base>`, as Citations below says.
+
+{{CITATIONS}}
 
 ## Done when
 

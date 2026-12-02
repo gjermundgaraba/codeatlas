@@ -24,13 +24,9 @@ The CLI does everything that can be computed; agents do only what needs judgment
 - `atlas diff [<base>..<head>] [--id ID] [--json]` describes a code change from the code at both commits, without needing `analyze` first: touched components and the dependencies the change adds or removes (with the import lines), declarations added, edited and removed, the blast radius up to entry points, new cycles, rules newly broken, new undeclared dependencies, files changed without their usual co-change partners, and atlas claims whose lines it edits. It writes `facts/changes/<id>.json` and one self-contained page, `build/changes/<id>.html`; `atlas build` adds the page to the site. When someone asks what a change or pull request does, run it and show the page before reading the diff yourself.
 - `atlas refresh [rev] [--relink]` sorts every claim into unchanged, moved, stale or gone at `rev` (default: the target's HEAD). `--relink` rewrites citations that only moved.
 
-## Citations, the one format everything shares
+## Citations
 
-- Code: `⟦path/from/repo/root#L10-L24⟧` (or `#L10` for one line), placed right after the sentence, bullet or table cell it supports. Several citations in a row support the same claim.
-- History: `commit:<sha>`, at least 7 hex characters.
-- Links between pages: `[[slug]]`, where the slug is the path under `content/pages/` without `.md`, such as `[[wiki/billing]]`.
-- `UNVERIFIED:` at the start of a sentence marks a claim the writer could not check. It is counted and shown, so use it instead of guessing.
-- Facts from `facts/` (graph, co-change, hotspots) are written as plain text such as "(facts: coupling)", never as ⟦⟧ citations, because they are not repository files.
+[`citations.md`](citations.md) holds the citation format and the test the verifier holds every claim to: the cited lines show every part of it. `atlas brief` puts it into the briefs; read it before you fix a claim the verifier returned. Links between pages are `[[slug]]`, where the slug is the path under `content/pages/` without `.md`, such as `[[wiki/billing]]`.
 
 ## Pipeline
 
@@ -57,8 +53,8 @@ These are the failure patterns the briefs are written against; keep them in mind
 
 - Diagrams fail more often than prose. In a one-shot overview, 4 of 30 diagram edges were misleading against 1 of 31 prose claims, usually an edge drawn to the service that seems responsible instead of the code that makes the call. Model edges therefore come from the import graph or cite the call site.
 - Omissions are the bigger risk than errors. Check the page plan against every module in `facts/SUMMARY.md`.
-- Writers copy doc comments as if they were code, and a stale comment becomes a wrong claim. Briefs say to cite the code, not the comment.
-- A table row that lists several symbols tends to cite only some of them. Each backticked symbol in a row needs its own citation or a range that covers it.
+- Writers copy doc comments as if they were code, and a stale comment becomes a wrong claim. A table row that lists several symbols tends to cite only some of them.
+- Writers cite the line that names a claim's subject and leave the rest of the claim uncited, and write "only" or "every" from one example: on one rebuild 40 of 128 claims failed the verifier's first pass, most of them true. `citations.md` states the verifier's test for every writer, so a claim is written to pass it.
 - An independent verifier finds wrong claims that pass the writer's own check: 8 of 91 claims in a first-draft guide, and 2 of 60 sampled claims in a wiki written with citations from the start. Always audit before showing the result as verified.
 - A grounded wiki made an agent name the right file first more often, but it did not find more of the files a real change touched. Present the wiki as orientation, not as a change plan.
 - A minimal, hand-checked AGENTS.md mainly saved effort on "run the repo's checks" tasks. Keep agent files short and limited to facts an agent cannot discover from the code.

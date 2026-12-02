@@ -31,7 +31,7 @@ summary: <one line for the home page card>
 6. `## Glossary`: the domain words a newcomer will meet, one line each.
 7. `## Check yourself`: 4–6 questions with answers in a collapsed `<details>` block.
 
-Every factual sentence ends with ⟦path#La-Lb⟧ citations: open the lines first, cite code rather than comments, count rather than round. That includes the opening paragraph, each Glossary line and each Check yourself answer: `atlas check` fails any paragraph, bullet or table row on the page that ends without a citation, a `(facts: …)` note or an `UNVERIFIED:` mark, except a question.
+Every factual sentence ends with citations that show all of it, as Citations below says. That includes the opening paragraph, each Glossary line and each Check yourself answer.
 
 ## Embeds
 
@@ -52,6 +52,8 @@ Draw your own diagram only for a mechanism no walkthrough or model view shows, s
 ```
 
 The site lays it out as a flow, boxes placed along the arrows; for calls in order between parts of the system, embed the walkthrough that traces them instead. Every edge needs a label saying what it carries or does and `evidence` (`path#La-Lb`) pointing at the line that makes the call, write or read, drawn from the node that makes it; `check` fails an edge whose range does not exist, and an edge whose target node is labelled with a declaration (`saveOrder`, `Billing.charge`) that no call in its range reaches. A node's evidence is optional. Mark the path the title is about with `highlight: true`, and responses or async hops with `dashed: true`. Keep it to 12 nodes and at most twice as many edges as nodes; draw the mechanism the title names, not an inventory.
+
+{{CITATIONS}}
 
 ## Done when
 
