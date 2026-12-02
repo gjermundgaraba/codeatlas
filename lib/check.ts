@@ -4,7 +4,7 @@ import { exists, listFiles, readText, remove, trackedFiles, writeJSON, writeJSON
 import { loadFacts, readChange, type Facts } from "./load-facts.ts";
 import { CITE_RE, citedRange, describeSize, hash16, overBudget, sample } from "./util.ts";
 import { within } from "./model-views.ts";
-import { CHARTS, EMBED_RE, citationGroups, pinsLines, walkthroughLanes, uncitedEndings, loadAudits, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type Problem, type Evidence, type EvidenceRange, type LineEvidence, type ParsedDiagram } from "./content.ts";
+import { CHARTS, EMBED_RE, citationGroups, pinsLines, walkthroughLanes, uncitedEndings, loadAudits, loadClaims, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type Problem, type Evidence, type EvidenceRange, type LineEvidence, type ParsedDiagram } from "./content.ts";
 import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
 import { parseRules, ruleFacts, runRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./query.ts";
@@ -266,21 +266,23 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   }
   const fixedKeys = new Set(rows.fixes.flatMap(({ value }) => (value ? [value.key] : [])));
   const audited = new Set(verdicts.map(({ row }) => row.key));
+  const ids = new Set(claims.map((c) => c.id));
   for (const { file, line, value } of rows.fixes) if (value && !audited.has(value.key)) problem(`audits/${file}`, `${file}:${line}: fix row ${value.key} matches no audit row; give it the key of the row it fixes`);
   for (const { file, row } of current.values()) {
     if (!modelStats && row.id.startsWith("model/")) continue;
     const fixed = fixedKeys.has(row.key);
     const c = byKey.get(row.key);
     if (!c) {
-      if (!fixed) problem(`audits/${file}`, `${file}: audit row ${row.id} matches no current claim; re-audit the claim with a row for its current text and "supersedes": "${row.key}", or append a fix row for it`);
+      if (!fixed && ids.has(row.id)) problem(`audits/${file}`, `${file}: audit row ${row.id} matches no current claim; re-audit the claim with a row for its current text and "supersedes": "${row.key}", or append a fix row for it`);
       continue;
     }
     audits.push({ page: c.page, claim: c.id, verdict: row.verdict, note: row.note, by: row.by, ...(fixed && { fixed }) });
     if (row.verdict === "wrong" && !fixed) problem(c.page, `${c.id}: audited wrong: ${row.note}; fix the claim, then append {"key": "${row.key}", "fixed": true} to content/audits/fixes.jsonl`);
   }
 
-  yield* writeJSONL(atlas.build("claims.jsonl"), claims.map((c) => ({ head, ...c })));
-  return { head, claims: claims.length, files, unverified, todos, problems, model: modelStats, modelSkipped: model ? null : modelEmbeds.map((e) => `${e.at} model:${e.view}`), audits, rules };
+  const unchecked = model ? [] : (yield* loadClaims(atlas).pipe(Effect.orElseSucceed(() => []))).filter((c) => c.kind === "model" && c.head === head);
+  yield* writeJSONL(atlas.build("claims.jsonl"), [...claims.map((c) => ({ head, ...c })), ...unchecked]);
+  return { head, claims, files, unverified, todos, problems, model: modelStats, modelSkipped: model ? null : modelEmbeds.map((e) => `${e.at} model:${e.view}`), audits, rules };
 });
 
 interface Use { file: string; line: number; to: string }
