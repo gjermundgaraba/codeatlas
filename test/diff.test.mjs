@@ -24,7 +24,6 @@ before(() => {
   fs.rmSync(path.join(f.repo, "packages/api/src/health.ts"));
   f.git("add", "-A");
   f.git("commit", "-qm", "Audit every saved order");
-  f.write("content/rules.md", "## orders-stay-quiet\n\nOrders never log.\n\nReason: orders stay pure ⟦README.md#L3⟧.\n\n```rule\nforbid: path:packages/store/src/orders.ts -> path:packages/store/src/audit/**\n```\n");
   out = f.atlas("diff", "HEAD~1..HEAD", "--id", "audit", "--json");
   assert.equal(out.code, 0, out.out);
   r = JSON.parse(out.out);
@@ -49,15 +48,16 @@ test("draws the changed declarations, the added and deleted files, and the uncha
   assert.equal(edge["packages/api/src/server.ts#handleRequest -> packages/store/src/orders.ts#saveOrder"], "unchanged");
 });
 
-test("places a broken rule and an undeclared dependency on the diagram edge their evidence lands on, and lists only what the diagram cannot show", () => {
-  const edge = "packages/store/src/orders.ts#saveOrder>packages/store/src/audit/log.ts";
-  assert.ok(r.risks.rulesBroken[0].edges.some((e) => `${e.from}>${e.to}` === edge), JSON.stringify(r.risks.rulesBroken));
-  assert.ok(r.risks.divergences.some((d) => `${d.from}>${d.to}` === edge), JSON.stringify(r.risks.divergences));
-  const page = f.read("build/changes/audit.html");
-  assert.match(page, /data-from="packages\/store\/src\/orders\.ts#saveOrder" data-to="packages\/store\/src\/audit\/log\.ts" data-mark="risk"/);
-  assert.match(page, /aria-label="breaks orders-stay-quiet"/);
-  assert.doesNotMatch(page, /Breaks rule/, "a rule drawn on the diagram is not listed again");
+test("marks a broken rule and an undeclared dependency on the arrow their code lands on, and lists neither again", () => {
+  f.write("content/rules.md", "## orders-stay-quiet\n\nOrders never log.\n\nReason: orders stay pure ⟦README.md#L3⟧.\n\n```rule\nforbid: path:packages/store/src/orders.ts -> path:packages/store/src/audit/**\n```\n");
+  const d = f.atlas("diff", "HEAD~1..HEAD", "--id", "rules", "--json");
   fs.rmSync(path.join(f.dir, "content/rules.md"));
+  assert.equal(d.code, 0, d.out);
+  const edge = JSON.parse(d.out).diagram.edges.find((e) => e.from === "packages/store/src/orders.ts#saveOrder" && e.to === "packages/store/src/audit/log.ts");
+  assert.deepEqual(edge.risks.map((x) => x.kind).sort(), ["rule", "undeclared"]);
+  const page = f.read("build/changes/rules.html");
+  assert.match(page, /aria-label="new, breaks orders-stay-quiet, undeclared"/, "both risks stay visible on one arrow");
+  assert.doesNotMatch(page, /Breaks rule|does not declare: /, "a risk drawn on the diagram is not listed again");
 });
 
 test("sorts declarations into added, edited and removed", () => {

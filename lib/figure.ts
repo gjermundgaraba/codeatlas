@@ -13,7 +13,7 @@ export interface Box<R> {
   readonly children?: ReadonlyArray<Box<R>> | undefined;
   readonly ref?: R | undefined;
   readonly line?: "dashed" | "dotted" | undefined;
-  readonly mark?: string | undefined;
+  readonly mark?: boolean | undefined;
 }
 export interface Arrow<R> {
   readonly from: string;
@@ -24,7 +24,7 @@ export interface Arrow<R> {
   readonly head?: boolean | undefined;
   readonly tail?: boolean | undefined;
   readonly ref?: R | undefined;
-  readonly mark?: string | undefined;
+  readonly mark?: boolean | undefined;
 }
 export interface Graph<R> { readonly boxes: ReadonlyArray<Box<R>>; readonly arrows: ReadonlyArray<Arrow<R>>; readonly direction?: "DOWN" | "UP" | "RIGHT" | "LEFT" | undefined }
 
@@ -221,7 +221,7 @@ export const drawFigure = <R>(id: string, title: string, laid: Laid<R>, cite: (r
   const marker = (color: string) => `dg-${id.replace(/[^\w-]/g, "_")}-${colors.indexOf(color)}`;
   const cited = (ref: R | undefined, label: string, at: string, inner: string) =>
     ref === undefined ? `<g${at}>${inner}</g>` : `<g class="cite dg-cite" tabindex="0" role="button" aria-label="${esc(label)}" data-k="${esc(cite(ref))}"${at}>${inner}</g>`;
-  const mark = (x: { mark?: string | undefined }) => (x.mark ? ` data-mark="${esc(x.mark)}"` : "");
+  const mark = (x: { mark?: boolean | undefined }) => (x.mark ? ` data-mark` : "");
   const node = (b: Box<R>) => ` data-node="${esc(b.id)}"${mark(b)}`, ends = (a: Arrow<R>) => ` data-from="${esc(a.from)}" data-to="${esc(a.to)}"${mark(a)}`;
   const groups: string[] = [], titles: string[] = [], boxes: string[] = [];
   for (const { box: b, x, y, w, h, titleX = x + PAD } of laid.boxes) {
