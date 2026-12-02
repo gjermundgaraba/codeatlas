@@ -5,6 +5,7 @@ import { linker, type Change, type Changed, type EdgeRisk, type Shown } from "./
 import { drawFigure, layoutGraph, themedBox, themedLine, type Arrow, type Box, type Paint } from "./figure.ts";
 import { loadLines, readText, type Atlas } from "./io.ts";
 import { loadChangeNarration, type ChangeNarration } from "./content.ts";
+import { fileOf } from "./change-diagram.ts";
 import { lineTotals } from "./diff.ts";
 import { siteScript } from "./site-script.ts";
 import { chip, code, commitChip, figure, island, withCode } from "./html.ts";
@@ -80,9 +81,9 @@ const renderChange = (atlas: Atlas, r: Change, story: ChangeNarration | undefine
     return [{ id: n.id, title, sub: c ? `${c.change === "edited" ? "" : c.change + " · "}+${c.added} −${c.removed}, ${plural(c.files, "file")}` : n.change === "unchanged" ? "unchanged" : undefined, paint: themedBox(n.change !== "unchanged"), children }];
   }), ...(kids.get("") ?? [])];
   const title = r.headline;
-  const diagram = boxes.length
-    ? `<div id="change-diagram">${figure(drawFigure(`change-${r.id}`, title, yield* layoutGraph({ boxes, arrows }), (k) => k), `Dashed boxes are components, with the declarations and files the change adds (green), edits (blue) and removes (red) inside, and unchanged code that uses what it edits (gray). Blue arrows are references the change adds, dashed arrows ones it removes.${risksOn("undeclared") ? " Arrows marked undeclared are new dependencies the architecture model does not declare (amber unless a rule or cycle also marks them)." : ""}${risksOn("rule") || risksOn("cycle") ? " Red arrows break an architecture rule or close an import cycle." : ""}${ghosts.length ? " Dotted amber boxes are files that usually change together with the one they are joined to, which this change leaves alone." : ""} Select a box or an arrow for its code.`, title)}</div>`
-    : `<p class="dg-heading">${withCode(title)}</p>`;
+  const diagram = `<div id="change-diagram">${boxes.length
+    ? figure(drawFigure(`change-${r.id}`, title, yield* layoutGraph({ boxes, arrows }), (k) => k), `Dashed boxes are components, with the declarations and files the change adds (green), edits (blue) and removes (red) inside, and unchanged code that uses what it edits (gray). Blue arrows are references the change adds, dashed arrows ones it removes.${risksOn("undeclared") ? " Arrows marked undeclared are new dependencies the architecture model does not declare (amber unless a rule or cycle also marks them)." : ""}${risksOn("rule") || risksOn("cycle") ? " Red arrows break an architecture rule or close an import cycle." : ""}${ghosts.length ? " Dotted amber boxes are files that usually change together with the one they are joined to, which this change leaves alone." : ""} Select a box or an arrow for its code.`, title)
+    : `<p class="dg-heading">${withCode(title)}</p>`}</div>`;
 
   const tree = r.blast.tree, drawnRoots = tree.nodes.filter((n) => n.role === "root").length;
   const treeBoxes = tree.nodes.map((n): Box<string> => {
@@ -115,11 +116,11 @@ ${treeBoxes.length ? figure(drawFigure(`blast-${r.id}`, treeTitle, yield* layout
     return `<pre class="hunk">${L.slice(0, MAX_HUNK_LINES).map((l) => `<span class="${l[0] === "+" ? "add" : l[0] === "-" ? "del" : l.startsWith("@@") ? "at" : ""}">${esc(l) || " "}</span>`).join("\n")}${cut ? `\n<span class="at">… ${cut} more lines</span>` : ""}</pre>`;
   };
   const narrated = !!story?.chapters.length;
-  const drawnIn = (files: readonly string[]) => r.diagram.nodes.filter((n) => n.kind !== "component" && files.includes(n.id.split("#")[0])).map((n) => n.id);
+  const drawnIn = (files: readonly string[]) => r.diagram.nodes.filter((n) => n.kind !== "component" && files.includes(fileOf(n.id))).map((n) => n.id);
   const groups: { title: string; text?: string; files: readonly string[]; nodes: readonly string[] }[] = narrated
     ? story!.chapters.map((c) => ({ title: c.title, text: c.text, files: [...new Set(c.files)].filter((p) => r.files.some((x) => x.path === p)), nodes: c.nodes }))
     : r.review.map((g) => ({ title: g.component, files: g.files, nodes: drawnIn(g.files) }));
-  if (narrated) { const listed = new Set(groups.flatMap((g) => g.files)); const rest = r.files.map((f) => f.path).filter((p) => !listed.has(p)); if (rest.length) groups.push({ title: "Everything else", files: rest, nodes: drawnIn(rest) }); }
+  { const listed = new Set(groups.flatMap((g) => g.files)); const rest = r.files.map((f) => f.path).filter((p) => !listed.has(p)); if (rest.length) groups.push({ title: "Everything else", files: rest, nodes: drawnIn(rest) }); }
   const lit = (nodes: readonly string[]) => r.diagram.nodes.filter((n) => nodes.includes(n.id) || ((n.kind === "declaration" || n.kind === "file") && nodes.includes(n.parent))).map((n) => n.id);
   const fileButton = (p: string, id: string) => {
     const f = r.files.find((x) => x.path === p)!, name = code(f.from ? `${f.from} → ${p}` : p);
