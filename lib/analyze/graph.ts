@@ -2,7 +2,7 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import type * as Types from "effect/Types";
 import { readText, remove, run, trackedFiles, writeJSON, writeText, fsStatSize, type Atlas } from "../io.ts";
-import { AtlasError, ROOT, decodeJSON } from "../util.ts";
+import { AtlasError, ROOT, decodeJSON, globRe } from "../util.ts";
 import { PythonOutput, type Calls, type FileEdge, type Files, type Graph, type Inventory, type ModuleEdge, type Modules, type Units } from "../facts.ts";
 import { analyzeTs } from "./ts.ts";
 import { EFFECT_IMPORT, effectUnits } from "./effect.ts";
@@ -51,7 +51,7 @@ export const changeSubjects = (files: Files) => {
 
 export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
   const { target, git, config } = atlas;
-  const exclude = [...DEFAULT_EXCLUDE, ...(config.scope?.exclude ?? []).map((r) => new RegExp(r))];
+  const exclude = [...DEFAULT_EXCLUDE, ...(config.scope?.exclude ?? []).map((g) => globRe(g))];
   const all = yield* trackedFiles(git);
   const inScope = all.filter((f) => !exclude.some((r) => r.test(f)));
   const head = (yield* git("rev-parse", "HEAD")).trim();
@@ -73,7 +73,7 @@ export const analyzeGraph = (atlas: Atlas) => Effect.gen(function* () {
 
   const files: Types.DeepMutable<Files> = {};
   const importsTestRunner = (fs: string[]) => { for (const f of fs) if (files[f].imports.some((i) => i.external && TEST_RUNNER.test(i.spec))) files[f].test = true; };
-  const include = (config.scope?.include ?? []).map((r) => new RegExp(r));
+  const include = (config.scope?.include ?? []).map((g) => globRe(g));
   for (const f of inScope) {
     if (/^\.(?!github\/)[^/]+\//.test(f) && !include.some((r) => r.test(f))) continue;
     const lang = LANG.find(([re]) => re.test(f))?.[1];

@@ -4,6 +4,8 @@ You are planning an atlas of the repository at {{TARGET}}. The atlas lives at {{
 
 Work read-only on the target. Write only `{{ATLAS}}/work/plan.md`, the `model` section of `{{ATLAS}}/atlas.json`, and the store and external elements `model.externals` names in `{{ATLAS}}/content/model/system.c4`.
 
+{{SOURCES}}
+
 ## Read first
 
 - `{{ATLAS}}/facts/SUMMARY.md`: modules, their sizes, entry points, hotspots, hidden coupling, clusters that cut across folders.
@@ -26,11 +28,11 @@ Write the containers and components as rules, then run `node <codeatlas>/bin/atl
 ```json
 "model": {
   "containers": [{ "id": "server", "title": "Server", "technology": "Node", "description": "One sentence.", "paths": ["apps/server/"] }],
-  "components": [{ "container": "server", "id": "intake", "title": "Durable intake", "technology": "SQLite", "description": "One sentence.", "paths": ["apps/server/src/inbox/", "apps/server/src/webhook-signature\\.ts$"] }]
+  "components": [{ "container": "server", "id": "intake", "title": "Durable intake", "technology": "SQLite", "description": "One sentence.", "paths": ["apps/server/src/inbox/", "apps/server/src/webhook-signature.ts"] }]
 }
 ```
 
-`paths` entries are regular expressions matched against repo-relative paths; the first matching component wins, so put narrow rules before broad ones.
+`paths` entries in both are globs matched against every tracked repo-relative path, not only source: an entry without `*` holds that file or folder (`apps/server/`), `*` stays within one folder (`*` alone is the files at the root, `apps/server/*` the files directly in it) and `**` crosses folders (`**/Dockerfile`). The first matching component wins, so put narrow rules before broad ones.
 
 If `facts/units.json` exists (a framework adapter, such as Effect, found services, layers and entry points), also decide whether components should come from those units. Add `"componentsFrom": "units"` to `model` when the code declares its parts as services: each service then becomes a component with the layers that provide it and the helpers only they use, nested inside the folder component it lives in, and its edges come from what each provider requires instead of from imports. Keep the folder rules either way; they become the grouping level, and code without units keeps its import edges. Map each external platform service the units require (`units.json` `externals`) onto a hand-owned element (`element`, a `system.<id>` such as a database, which you add to `content/model/system.c4` with `metadata { evidence '⟦<the file that yields the service>#La-Lb⟧' }` so the model validates; the Model stage refines it), name the external element it generates (`title`), or drop services that are not one system (`false`): context services, and a generic transport such as `HttpClient` that reaches several systems, which the Model stage then declares one by one. Write them with `externals` in `model`:
 

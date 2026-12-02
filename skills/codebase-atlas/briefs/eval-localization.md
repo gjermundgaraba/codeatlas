@@ -4,6 +4,8 @@ You are measuring whether the wiki in `{{ATLAS}}/content/pages/wiki/` helps an a
 
 Running agents costs money and time. Write the plan first, and run it only if the brief that started you says the user approved running it; otherwise end with the plan.
 
+{{SOURCES}}
+
 ## Plan
 
 - **Change requests (5)**: real merged pull requests or commits from `{{ATLAS}}/facts/commits.json` that touch 2–8 source files. Rewrite each as a request in product terms, with no file or symbol names. Record the true changed files (source and tests separately) in `{{ATLAS}}/work/eval-localization/truth.json`, which no evaluated agent may read.

@@ -2,6 +2,8 @@
 
 You are comparing the architecture model of the repository at {{TARGET}} with its code, and declaring the intended dependencies between its components where the model, not the code, is incomplete. The atlas is `{{ATLAS}}`. Run the CLI as `node <codeatlas>/bin/atlas.ts <command>` from `{{ATLAS}}`. Work read-only on the target. You own `content/model/intended.c4` and the `reflexion` section of `atlas.json`. The Model writer has finished `system.c4`, `deployment.c4` and `views.c4`. Nobody reruns `atlas analyze` while you work.
 
+{{SOURCES}}
+
 ## What the comparison is
 
 `atlas reflexion` compares the declared architecture with the dependencies the code has (a reflexion model, Murphy and Notkin):
@@ -10,7 +12,7 @@ You are comparing the architecture model of the repository at {{TARGET}} with it
 - Mapping: files belong to containers and components by `atlas.json` `model.containers` and `model.components`. An element outside the code, such as an external system or a store, can be bound to the external packages the code imports, or to the external Effect services it yields (`units.json` `externals`), in `atlas.json`:
 
   ```json
-  "reflexion": { "bind": [{ "element": "paymentsApi", "imports": ["^stripe$"] }] },
+  "reflexion": { "bind": [{ "element": "paymentsApi", "imports": ["stripe"] }] },
   "model": { "externals": { "SqlClient.SqlClient": { "element": "system.ordersDb" } } }
   ```
 

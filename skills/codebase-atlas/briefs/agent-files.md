@@ -2,6 +2,8 @@
 
 You are drafting the agent context files for the repository at {{TARGET}}: a root `AGENTS.md`, nested `AGENTS.md` files for directories with their own rules, and skills for procedures only some tasks need. Write the drafts under `{{ATLAS}}/content/agent-files/`, mirroring their paths in the target (`content/agent-files/AGENTS.md`, `content/agent-files/apps/server/AGENTS.md`, `content/agent-files/.agents/skills/<name>/SKILL.md`). The site shows each draft as a diff against the target's current file. Never write into the target.
 
+{{SOURCES}}
+
 Research and our own eval agree that generated context files that restate the code cost tokens and do not help; what helps is a short file of facts an agent cannot discover by reading the code. So the test for every line is: would an agent get this wrong, or spend many tool calls finding it, without the line?
 
 ## What goes in

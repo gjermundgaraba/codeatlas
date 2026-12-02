@@ -54,6 +54,20 @@ export const decodeJSONL = <S extends Schema.ConstraintDecoder<unknown>>(schema:
 export const hash16 = (text: string) => crypto.createHash("sha256").update(text).digest("hex").slice(0, 16);
 export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c as "&"]);
 
+const reEsc = (s: string) => s.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+export function globBody(g: string, star = "[^/]*") {
+  let s = "";
+  for (let i = 0; i < g.length; i++) {
+    if (g.startsWith("**/", i)) { s += "(?:.*/)?"; i += 2; }
+    else if (g.startsWith("**", i)) { s += ".*"; i += 1; }
+    else if (g[i] === "*") s += star;
+    else if (g[i] === "?") s += "[^/]";
+    else s += reEsc(g[i]);
+  }
+  return s;
+}
+export const globRe = (g: string, star?: string) => (/[*?]/.test(g) ? new RegExp(`^${globBody(g, star)}$`) : new RegExp(`^${reEsc(g.replace(/\/$/, ""))}(?:/.*)?$`));
+
 export const CITE_RE = /⟦([^⟧#]+)#L(\d+)(?:-L(\d+))?⟧|commit:([0-9a-f]{7,40})\b/g;
 
 export const GRAPH_BUDGET = { nodes: 12, edgesPerNode: 2 };

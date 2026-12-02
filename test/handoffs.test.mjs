@@ -88,13 +88,14 @@ test("a divergence that is not weak fails check until it is declared or judged d
   f.write("content/model/intended.c4", intended);
 });
 
-test("container titles reach the model from atlas.json, and the first matching component rule wins", () => {
+test("container titles reach the model from atlas.json, the first matching component rule wins, and a rule's paths are globs", () => {
   const original = f.read("atlas.json");
   setConfig((c) => {
     c.model.containers = [{ id: "store", title: "Backend", paths: ["packages/store/"] }, { id: "api", title: "packages/api", paths: ["packages/api/"] }];
     c.model.components = [
-      { container: "store", id: "orders", title: "Orders", paths: ["^packages/store/src/orders\\.ts$"] },
-      { container: "store", id: "storage", title: "Storage", paths: ["^packages/store/src/"] },
+      { container: "store", id: "orders", title: "Orders", paths: ["packages/store/src/orders.ts"] },
+      { container: "store", id: "storage", title: "Storage", paths: ["packages/store/src/"] },
+      { container: "store", id: "rootFiles", title: "Root files", paths: ["*"] },
     ];
     c.reflexion = { drift: [{ from: "system.store.orders", to: "system.store.storage", why: "orders reaches into the storage's array" }] };
   });
@@ -103,6 +104,8 @@ test("container titles reach the model from atlas.json, and the first matching c
   const owners = JSON.parse(f.read("facts/model-map.json"));
   assert.equal(owners["packages/store/src/orders.ts"], "store.orders");
   assert.equal(owners["packages/store/src/db.ts"], "store.storage");
+  assert.equal(owners["package.json"], "store.rootFiles");
+  assert.equal(owners["packages/store/package.json"], undefined);
   assert.match(f.read("content/model/components.generated.c4"), /extend system \{[\s\S]*?store = container 'Backend'/);
   const c = f.atlas("check");
   assert.equal(c.code, 0, c.out);
@@ -133,7 +136,7 @@ test("a fact file of the wrong shape fails with its path, its field and the reru
 
 test("a declared relation from an element nested in a component is checked as that component, and one from a bound external is not checkable", () => {
   const original = f.read("atlas.json");
-  setConfig((c) => { c.reflexion = { bind: [{ element: "payments", imports: ["^stripe$"] }] }; });
+  setConfig((c) => { c.reflexion = { bind: [{ element: "payments", imports: ["stripe"] }] }; });
   f.write("content/model/intent.c4", `model {
   payments = external 'Payments' {
     metadata {
@@ -783,8 +786,8 @@ test("the component views analyze writes open readable and stay within the view 
   setConfig((c) => {
     c.model.containers = ["store", "api", "hub", "chain"].map((id) => ({ id, title: `packages/${id}`, paths: [`packages/${id}/`] }));
     c.model.components = [
-      ...mods.map((i) => ({ container: "hub", id: `m${i}`, title: `m${i}`, paths: [`^packages/hub/src/m${i}/`] })),
-      ...links.map((i) => ({ container: "chain", id: `c${i}`, title: `c${i}`, paths: [`^packages/chain/src/c${i}/`] })),
+      ...mods.map((i) => ({ container: "hub", id: `m${i}`, title: `m${i}`, paths: [`packages/hub/src/m${i}/`] })),
+      ...links.map((i) => ({ container: "chain", id: `c${i}`, title: `c${i}`, paths: [`packages/chain/src/c${i}/`] })),
     ];
     c.reflexion = { undocumented: [
       ...mods.flatMap((i) => mods.filter((j) => j !== i).map((j) => ({ from: `system.hub.m${i}`, to: `system.hub.m${j}` }))),
@@ -942,7 +945,7 @@ export class Greeter extends Context.Service<Greeter, { readonly hi: () => strin
   f.git("add", ".");
   f.git("commit", "-qm", "clock");
   const original = f.read("atlas.json");
-  setConfig((c) => { c.model.componentsFrom = "units"; c.reflexion = { bind: [{ element: "greetings", imports: ["^greetings$"] }] }; });
+  setConfig((c) => { c.model.componentsFrom = "units"; c.reflexion = { bind: [{ element: "greetings", imports: ["greetings"] }] }; });
   const a = f.atlas("analyze");
   assert.equal(a.code, 0, a.out);
   const generated = f.read("content/model/components.generated.c4");

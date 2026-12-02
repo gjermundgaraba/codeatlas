@@ -8,7 +8,7 @@ let f, r, out;
 before(() => {
   f = makeFixture();
   const config = JSON.parse(f.read("atlas.json"));
-  f.write("atlas.json", JSON.stringify({ ...config, model: { containers: [{ id: "store", title: "Store", paths: ["packages/store/"] }, { id: "api", title: "API", paths: ["packages/api/"] }], components: [{ container: "api", id: "src", title: "API", paths: ["^packages/api/"] }] } }));
+  f.write("atlas.json", JSON.stringify({ ...config, model: { containers: [{ id: "store", title: "Store", paths: ["packages/store/"] }, { id: "api", title: "API", paths: ["packages/api/"] }], components: [{ container: "api", id: "src", title: "API", paths: ["packages/api/"] }] } }));
   assert.equal(f.atlas("analyze").code, 0);
   f.write("content/pages/orders.md", "# Orders\n\nsaveOrder pushes the order. ⟦packages/store/src/orders.ts#L3-L4⟧\n\nIt returns the id. ⟦packages/store/src/orders.ts#L5⟧\n\nhealth says ok. ⟦packages/api/src/health.ts#L1-L3⟧\n");
   const c = f.atlas("check", "--no-model");

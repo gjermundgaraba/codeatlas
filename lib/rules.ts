@@ -1,5 +1,5 @@
 import path from "node:path";
-import { CITE_RE, plural, pluralWord, sample } from "./util.ts";
+import { CITE_RE, globBody, globRe, plural, pluralWord, sample } from "./util.ts";
 import { cycles, scc, shortestCycle } from "./digraph.ts";
 import { EDGES, EDGE_RANK, declName, depEdges, packageEdges, typeOnly, type Edge, type EdgeKind, type Endpoint } from "./edges.ts";
 import type { Facts } from "./load-facts.ts";
@@ -37,19 +37,6 @@ const MEMBER_SELECTORS = ["package", "unit"];
 const CYCLE_EVIDENCE = 20;
 const LEVELS = ["file", "module", "component", "package"];
 
-const reEsc = (s: string) => s.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-function globBody(g: string, star = "[^/]*") {
-  let s = "";
-  for (let i = 0; i < g.length; i++) {
-    if (g.startsWith("**/", i)) { s += "(?:.*/)?"; i += 2; }
-    else if (g.startsWith("**", i)) { s += ".*"; i += 1; }
-    else if (g[i] === "*") s += star;
-    else if (g[i] === "?") s += "[^/]";
-    else s += reEsc(g[i]);
-  }
-  return s;
-}
-const globRe = (g: string, star?: string) => (/[*?]/.test(g) ? new RegExp(`^${globBody(g, star)}$`) : new RegExp(`^${reEsc(g.replace(/\/$/, ""))}(?:/.*)?$`));
 const exactRe = (g: string) => new RegExp(`^${globBody(g)}$`);
 const selectorRe = (kind: string, value: string) => globRe(value, kind === "package" ? ".*" : undefined);
 

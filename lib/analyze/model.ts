@@ -4,7 +4,7 @@ import type { LayoutedView } from "likec4/core/types";
 import { exists, listFiles, readText, writeJSON, writeText, type Atlas } from "../io.ts";
 import { readFact, readOptionalFact } from "../load-facts.ts";
 import { loadModel, modelStyles, openingZoom, READABLE_ZOOM, viewerLayout } from "../model-views.ts";
-import { citation, q, sample, type ComponentRule, type Container } from "../util.ts";
+import { citation, globRe, q, sample, type ComponentRule, type Container } from "../util.ts";
 import type { FileEdge, Files } from "../facts.ts";
 import { generatedSpec, ident, unitsModel } from "./units-model.ts";
 
@@ -120,13 +120,15 @@ export const generateModel = (atlas: Atlas, inScope: readonly string[]) => Effec
 
 export const writeOwners = (atlas: Atlas, files: Files, inScope: readonly string[]) => Effect.gen(function* () {
   const cfg = atlas.config.model ?? {};
-  const containers = cfg.containers ?? [...new Set(Object.values(files).map((r) => r.package))].sort().map((p) => ({
+  const depth = (p: string) => (p === "." ? -1 : p.length);
+  const containers = cfg.containers ?? [...new Set(Object.values(files).map((r) => r.package))].sort((a, b) => depth(b) - depth(a) || a.localeCompare(b)).map((p) => ({
     id: containerId(p),
     title: p === "." ? atlas.config.name : p,
-    paths: [p === "." ? "" : p + "/"],
-  })).sort((a, b) => b.paths[0].length - a.paths[0].length);
-  const containerOf = (mod: string) => containers.find((c) => c.paths.some((p) => mod === p.replace(/\/$/, "") || mod.startsWith(p)));
-  const rules = (cfg.components ?? []).map((r) => ({ ...r, res: r.paths.map((p) => new RegExp(p)) }));
+    paths: [p === "." ? "**" : p + "/"],
+  }));
+  const containerRes = containers.map((c) => ({ c, res: c.paths.map((p) => globRe(p)) }));
+  const containerOf = (mod: string) => containerRes.find(({ res }) => res.some((re) => re.test(mod)))?.c;
+  const rules = (cfg.components ?? []).map((r) => ({ ...r, res: r.paths.map((p) => globRe(p)) }));
   const owner: Record<string, string> = {}, unmatched: string[] = [], ruleOf: Record<string, ComponentRule> = {};
   for (const f of inScope) {
     const rule = rules.find((x) => x.res.some((re) => re.test(f)));

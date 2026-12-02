@@ -4,6 +4,8 @@ You are writing one or more pages of a wiki for the repository at {{TARGET}}. Th
 
 Work read-only on the target, and do not run git commands that change state. Write only your own page files.
 
+{{SOURCES}}
+
 The pages you own, the files each covers and the pages they depend on are given at the end of this brief or in `{{ATLAS}}/work/plan.md`.
 
 ## Inputs, in this order

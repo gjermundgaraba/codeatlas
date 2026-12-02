@@ -4,6 +4,8 @@ You are writing a fast first overview of the repository at {{TARGET}} for {{READ
 
 Work read-only on the target. Write only `{{ATLAS}}/content/pages/overview.md` and `{{ATLAS}}/content/views/overview-map.json`.
 
+{{SOURCES}}
+
 ## Do
 
 1. Read `{{ATLAS}}/facts/SUMMARY.md` and `{{ATLAS}}/facts/repo-map.md` (run `node <codeatlas>/bin/atlas.ts analyze` from {{ATLAS}} first if they are missing), the README, any contributor or agent guide (AGENTS.md, CLAUDE.md, CONTRIBUTING), the entry points, and the release or deploy files.

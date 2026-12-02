@@ -4,6 +4,8 @@ You are measuring whether the agent files drafted in `{{ATLAS}}/content/agent-fi
 
 Running agents costs money and time. Write the plan first, and run it only if the brief that started you says the user approved running it; otherwise end with the plan.
 
+{{SOURCES}}
+
 ## Plan
 
 - **Tasks (3–5)**, each reproducible from history, with a rubric written before any run: re-implement a small past commit at its parent, locate where a behavior lives (read-only), follow a repository convention, and run the checks the repository expects. Take them from `{{ATLAS}}/facts/commits.json`. For each, write the prompt, the base commit and the rubric (correct, partial, wrong) in `{{ATLAS}}/work/eval-agent-files/plan.md`.

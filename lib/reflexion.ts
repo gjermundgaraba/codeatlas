@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import { writeJSON, type Atlas } from "./io.ts";
 import type { Facts } from "./load-facts.ts";
-import { plural, type AtlasConfig } from "./util.ts";
+import { globRe, plural, type AtlasConfig } from "./util.ts";
 import { REFLEXION_CLASSES, REFLEXION_LEVELS, declOf, type ReflexionLevelId } from "./facts.ts";
 import { EDGES, EDGE_RANK, declName, finestEdges, packageEdges, typeOnly, type Edge, type EdgeKind } from "./edges.ts";
 
@@ -34,7 +34,7 @@ type ReflexionFacts = Pick<Facts, "head" | "files" | "owner" | "unitMap" | "grap
 type CodeFacts = Pick<Facts, "files" | "owner" | "unitMap" | "graph">;
 
 const short = (id: string) => id.replace(/^system\./, "");
-const bindsOf = (config: AtlasConfig) => (config.reflexion?.bind ?? []).map((b) => ({ element: b.element, imports: b.imports.map((r) => new RegExp(r)) }));
+const bindsOf = (config: AtlasConfig) => (config.reflexion?.bind ?? []).map((b) => ({ element: b.element, imports: b.imports.map((g) => globRe(g, ".*")) }));
 
 function codeKeys({ files, owner, unitMap, graph }: CodeFacts) {
   const unitsIn = new Map<string, Set<string | undefined>>();

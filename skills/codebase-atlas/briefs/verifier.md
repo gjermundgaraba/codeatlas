@@ -4,6 +4,8 @@ You are checking claims in the atlas at {{ATLAS}} against the repository at {{TA
 
 Work read-only on the target and on `content/pages`. Write only your audit file.
 
+{{SOURCES}}
+
 ## Sample
 
 Your claims are given at the end of this brief, or take them from `{{ATLAS}}/build/claims.jsonl` (run `node <codeatlas>/bin/atlas.ts check` first if it is missing): about 50 rows: every claim in the guide, every model relation between containers, every model view's title and the edge titles it sets (`model/view/…`), every diagram's title (`view/<id>#title`), and every walkthrough's `title` and `omits` sentence, then a random sample of walkthrough steps and diagram edges to make up the rest, at least 20 of them even when that takes you past 50. Each row has `id`, `key`, `page`, `claim` and `evidence` (paths and line ranges).
