@@ -210,5 +210,5 @@ export function diffText(r: Change) {
 
 export function diffMarkdown(r: Change) {
   const k = risks(r);
-  return [`**${r.title}**`, "", r.headline, "", summary(r), "", ...(k.length ? k.map((x) => `- ⚠️ ${x}`) : ["No new cycles, broken rules, undeclared dependencies or missing co-change partners."])].join("\n");
+  return [`**${r.title}**`, "", r.headline, "", summary(r), "", ...(k.length ? k.map((x) => `- ⚠️ ${x}`) : ["No new cycles, broken rules, undeclared dependencies or missing co-change partners."]), ""].join("\n");
 }
