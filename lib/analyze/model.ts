@@ -139,6 +139,8 @@ export const writeOwners = (atlas: Atlas, files: Files, inScope: readonly string
     owner[f] = componentKey(c.id, r.module);
     if (rules.length && !r.test) unmatched.push(f);
   }
+  const components = new Set(Object.entries(owner).filter(([f]) => !files[f]?.test).map(([, key]) => key));
+  for (const f of Object.keys(owner)) if (!components.has(owner[f])) delete owner[f];
   yield* writeJSON(atlas.facts("model-map.json"), owner);
   return { containers, owner, unmatched, ruleOf };
 });
