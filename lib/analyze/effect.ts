@@ -14,9 +14,9 @@ const PROVIDE = new Set(["effect", "scoped", "succeed", "sync", "effectDiscard",
 const LAYER_ARGUMENTS = /^Layer\.(provide|provideMerge|merge|mergeAll)$/;
 const ROUTE_RE = /^(HttpRouter|HttpApiEndpoint|Router)\.(add|get|post|put|patch|del|delete|all|route|head|options)$/;
 
-const externalRef = ({ ts, sym, importOf, text }: TsContext, expr: ts.Expression) => {
-  let head: ts.Expression = expr;
-  while (ts.isPropertyAccessExpression(head)) head = head.expression;
+const externalRef = ({ ts, sym, importOf, text }: TsContext, expr: ts.Expression | ts.EntityName) => {
+  let head: ts.Node = expr;
+  while (ts.isPropertyAccessExpression(head) || ts.isQualifiedName(head)) head = ts.isQualifiedName(head) ? head.left : head.expression;
   const imp = ts.isIdentifier(head) ? importOf(sym(head)) : null;
   return imp?.external ? { name: text(expr), module: imp.spec, imported: imp.name, member: head !== expr } : null;
 };
@@ -25,15 +25,16 @@ const isLayerModule = (r: { module: string; imported: string | null }) => r.modu
 export function serviceLookup(ctx: TsContext, services: ReadonlySet<string>) {
   const { ts, declOfNode, topNode, symbolTarget, sym } = ctx;
   const service = (id: string | null | undefined): ServiceRef | null => (id && services.has(id) ? { kind: "service", id } : null);
-  const external = (expr: ts.Expression): ServiceRef | null => {
+  const external = (expr: ts.Expression | ts.EntityName): ServiceRef | null => {
     const r = externalRef(ctx, expr);
     return r && /^[A-Z]\w*(\.[A-Z]\w*)*$/.test(r.name) && !CONTEXT_RE.test(r.name) ? { kind: "external", name: r.name, module: r.module } : null;
   };
-  return (expr: ts.Expression): ServiceRef | null => {
+  return (expr: ts.Expression | ts.EntityName): ServiceRef | null => {
     if (expr.kind === ts.SyntaxKind.ThisKeyword) return service(declOfNode.get(topNode(expr)));
     if (ts.isIdentifier(expr)) { const t = symbolTarget(sym(expr)); return t ? service(t) : external(expr); }
-    if (!ts.isPropertyAccessExpression(expr) || (ts.isIdentifier(expr.expression) && symbolTarget(sym(expr.expression)))) return null;
-    const t = symbolTarget(sym(expr.name));
+    const [left, right] = ts.isPropertyAccessExpression(expr) ? [expr.expression, expr.name] : ts.isQualifiedName(expr) ? [expr.left, expr.right] : [];
+    if (!left || !right || (ts.isIdentifier(left) && symbolTarget(sym(left)))) return null;
+    const t = symbolTarget(sym(right));
     return t ? service(t) : external(expr);
   };
 }

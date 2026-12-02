@@ -1058,6 +1058,51 @@ export const fetchStatus = Effect.gen(function* () {
   assert.deepEqual([send?.from, send?.to, relay?.to], ["api.src", "HTTP API in fetcher.ts", "HTTP API in fetcher.ts"], r.out);
 });
 
+test("atlas flow reaches a request through a client passed in by its type and a lookup a cache holds", () => {
+  f.writeRepo("packages/api/src/tokens.ts", `import { Effect } from "effect";
+import * as HttpClient from "@effect/platform/HttpClient";
+import * as Cache from "effect/Cache";
+
+const asApi = (client: HttpClient.HttpClient) => client;
+const fetchToken = (id: string) => Effect.gen(function* () {
+  const api = asApi(yield* HttpClient.HttpClient);
+  return yield* api.post(\`/tokens/\${id}\`);
+});
+export const tokenFor = Effect.gen(function* () {
+  const tokens = yield* Cache.make((id: string) => fetchToken(id));
+  const lookup = (id: string) => Cache.get(tokens, id);
+  return lookup;
+});
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "tokens");
+  assert.equal(f.atlas("analyze").code, 0);
+  const r = f.atlas("flow", "tokenFor.lookup", "--to", "POST /tokens/*", "--json");
+  assert.equal(r.code, 0, r.out);
+  assert.equal(JSON.parse(r.out).steps.at(-1).to, "HTTP API in tokens.ts", r.out);
+});
+
+test("a definition named with --via that the model calls first runs before the definition that ends the flow", () => {
+  f.writeRepo("packages/api/src/tools.ts", `import { Effect } from "effect";
+import { HttpClient } from "@effect/platform/HttpClient";
+import { defineTool } from "some-tasks";
+import { sql } from "some-db";
+
+export const pickBox = defineTool({ name: "pick_box", execute: (id: string) => sql\`INSERT INTO picks (id) VALUES (\${id})\` });
+export const openBox = defineTool({ name: "open_box", execute: (id: string) => Effect.gen(function* () {
+  const http = yield* HttpClient;
+  yield* http.post("/open");
+}) });
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "tools");
+  assert.equal(f.atlas("analyze").code, 0);
+  const r = f.atlas("flow", "pick_box", "--to", "POST /open", "--via", "pickBox.execute", "--json");
+  assert.equal(r.code, 0, r.out);
+  const order = JSON.parse(r.out).steps.flatMap((s) => [s, ...(s.branches ?? [])]).map((s) => s.flow.scope.split("#")[1]);
+  assert.ok(order.indexOf("pickBox.execute") >= 0 && order.indexOf("pickBox.execute") < order.indexOf("openBox.execute"), order.join("\\n"));
+});
+
 test("atlas flow follows an interface member an object names by reference, takes the interface member or a route a stop prints as --to, points a step at the next step it calls rather than a lookup before it, puts a step before what it calls and the boundary on the step past it, and names no route without a fixed path", () => {
   f.writeRepo("packages/api/src/boxes.ts", `import { Effect } from "effect";
 import { HttpClient } from "@effect/platform/HttpClient";

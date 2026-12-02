@@ -503,8 +503,10 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     const parts = segs.map((seg) => { const from = all.length; emit(seg, null, null, [], undefined); return all.splice(from).sort((a, b) => laterOf(a.n) - laterOf(b.n)); });
     const place = (i: number): StepRec[] => {
       if (i === segs.length - 1) return parts[i];
-      const runs = laterOf(crossedFrom.get(segs[i + 1])!), [now, after] = [parts[i].filter((r) => laterOf(r.n) <= runs), parts[i].filter((r) => laterOf(r.n) > runs)];
-      return [...now, ...place(i + 1), ...after];
+      const runs = laterOf(crossedFrom.get(segs[i + 1])!), handedAt = (n: TraceNode): TraceNode => n.parent && laterOf(n.parent) > runs ? handedAt(n.parent) : n;
+      const passesVia = (n: TraceNode): boolean => viaScopes.has(n.scope) || n.kids.some((k) => !k.repeats && passesVia(k));
+      const first = (r: StepRec) => laterOf(r.n) <= runs || passesVia(handedAt(r.n));
+      return [...parts[i].filter(first), ...place(i + 1), ...parts[i].filter((r) => !first(r))];
     };
     all.push(...place(0));
   }

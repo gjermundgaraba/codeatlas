@@ -12,7 +12,7 @@ export interface Framework {
   services: ReadonlyMap<string, readonly ts.TypeElement[]>;
   shapes: ReadonlyMap<ts.Node, string>;
   wired: ReadonlySet<string>;
-  serviceOf: (expr: ts.Expression) => ServiceRef | null;
+  serviceOf: (expr: ts.Expression | ts.EntityName) => ServiceRef | null;
   implemented: (obj: ts.ObjectLiteralExpression) => string | null;
 }
 
@@ -62,11 +62,23 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     n = unwrap(n);
     if (!n || d > 6) return false;
     if (isFn(n)) return true;
+    if (ts.isYieldExpression(n)) return keepsFn(n);
     if (ts.isCallExpression(n) || ts.isNewExpression(n)) return containsFn(n.expression, d + 1) || (n.arguments ?? []).some((a: ts.Node) => containsFn(a, d + 1));
     if (ts.isPropertyAccessExpression(n)) return containsFn(n.expression, d + 1);
     if (ts.isObjectLiteralExpression(n)) return n.properties.some((p: ts.Node) => (ts.isPropertyAssignment(p) ? containsFn(p.initializer, d + 1) : ts.isMethodDeclaration(p)));
     if (ts.isArrayLiteralExpression(n)) return n.elements.some((e: ts.Node) => containsFn(e, d + 1));
     return false;
+  };
+  const libraryRoot = (n: ts.Node) => {
+    const r = ts.isCallExpression(n) ? rootOf(n.expression) : undefined;
+    return r && ts.isIdentifier(r) && importOf(sym(r))?.external ? aliased(sym(r)) : undefined;
+  };
+  const keepsFn = (y: ts.YieldExpression) => {
+    const call = unwrap(y.expression), v = outer(y), lib = call && libraryRoot(call);
+    if (!lib || !ts.isVariableDeclaration(v) || !ts.isIdentifier(v.name) || !call.arguments.some((a: ts.Node) => { const f = unwrap(a); return isFn(f) && f.parameters.length > 0; })) return false;
+    const held = sym(v.name);
+    const handedBack = (n: ts.Node): boolean => (libraryRoot(n) === lib && (n as ts.CallExpression).arguments.some((a) => { const x = unwrap(a); return ts.isIdentifier(x) && sym(x) === held; })) || !!ts.forEachChild(n, (c) => handedBack(c) || undefined);
+    return handedBack(v.getSourceFile());
   };
   const rootOf = (e: any): any => { e = unwrap(e); while (e && (ts.isPropertyAccessExpression(e) || ts.isCallExpression(e) || ts.isElementAccessExpression(e))) e = unwrap(e.expression); return e; };
 
@@ -239,6 +251,8 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     if (ts.isTypeQueryNode(t)) { const r = ts.isQualifiedName(t.exprName) ? t.exprName.left : t.exprName; return ts.isIdentifier(r) ? nameBinding(r) : null; }
     if (ts.isTypeReferenceNode(t) && ts.isIdentifier(t.typeName) && SUBSET_TYPE.test(t.typeName.text)) return typeBinding(t.typeArguments?.[0]);
     if (ts.isTypeReferenceNode(t)) {
+      const outside = fw.serviceOf(t.typeName);
+      if (outside?.kind === "external") return { kind: "client", client: outside.name, key: keyAt(t) };
       const n = ts.isQualifiedName(t.typeName) ? t.typeName.right : t.typeName;
       return nameBinding(n, ts.isQualifiedName(t.typeName) ? t.typeName.left : null);
     }
