@@ -61,3 +61,4 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 - Declaration-level graphs and framework units exist for TypeScript/JavaScript (Effect only so far); Python and Go get file-level import graphs; other languages get facts from git and the file inventory, and the model falls back to folders.
 - The model viewer and validation need the `likec4` npm package (no JVM). Clustering needs `uv`; without it, analyze skips clusters.
 - The evals are briefs, not automation: they need agent runs and the user's approval.
+
