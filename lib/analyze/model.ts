@@ -126,7 +126,7 @@ export const writeOwners = (atlas: Atlas, files: Files, inScope: readonly string
     paths: [p === "." ? "" : p + "/"],
   })).sort((a, b) => b.paths[0].length - a.paths[0].length);
   const containerOf = (mod: string) => containers.find((c) => c.paths.some((p) => mod === p.replace(/\/$/, "") || mod.startsWith(p)));
-  const rules = (cfg.components ?? []).map((r) => ({ ...r, res: r.paths.map((p) => new RegExp(p)) }));
+  const rules = (cfg.components ?? []).map((r) => ({ ...r, res: r.paths.map((p) => new RegExp(`^(?:${p})`)) }));
   const owner: Record<string, string> = {}, unmatched: string[] = [], ruleOf: Record<string, ComponentRule> = {};
   for (const f of inScope) {
     const rule = rules.find((x) => x.res.some((re) => re.test(f)));

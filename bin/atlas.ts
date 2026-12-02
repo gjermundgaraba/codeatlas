@@ -126,8 +126,8 @@ const status = Command.make("status", {}, () => withAtlas((atlas) => Effect.gen(
 }))).pipe(described("what exists, what is missing, what to do next"));
 
 const brief = Command.make("brief", { stage: Argument.Literals("stage", fs.readdirSync(BRIEFS).map((x) => x.replace(/\.md$/, ""))).pipe(Argument.withDescription("the stage whose brief to print")) }, (c) => withAtlas((a) => Effect.gen(function* () {
-    const text = (yield* readText(path.join(BRIEFS, `${c.stage}.md`))).split("<codeatlas>").join(ROOT);
-    process.stdout.write(text.split("{{ATLAS}}").join(a.dir).split("{{TARGET}}").join(a.target).split("{{READER}}").join(a.config.reader ?? "a new engineer"));
+    const text = (yield* readText(path.join(BRIEFS, `${c.stage}.md`))) + (yield* readText(path.join(BRIEFS, "..", "brief-sources.md")));
+    process.stdout.write(text.split("<codeatlas>").join(ROOT).split("{{ATLAS}}").join(a.dir).split("{{TARGET}}").join(a.target).split("{{READER}}").join(a.config.reader ?? "a new engineer"));
 }))).pipe(described("prints the subagent brief for a stage (see skills/)"));
 
 const queryCmd = Command.make("query", {
