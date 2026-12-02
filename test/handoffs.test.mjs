@@ -256,24 +256,19 @@ test("a relation tagged #fromParent or #toParent is declared between an element 
   f.write("content/model/intended.c4", intended);
 });
 
-test("a claim audited wrong passes check once marked fixed or rewritten, and a re-audit counts", () => {
+test("a claim audited wrong passes check only once rewritten or re-audited, and a re-audit counts", () => {
   f.write("content/pages/overview.md", "# Overview\n\nThe API stores each order in a database table. ⟦packages/api/src/server.ts#L3-L6⟧\n");
   const first = f.atlas("check");
   assert.equal(first.code, 0, first.out);
   const firstClaims = fs.readFileSync(path.join(f.dir, "build/claims.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
   const claim = firstClaims.find((c) => c.page === "overview"), modelClaim = firstClaims.find((c) => c.kind === "model");
   const row = { id: claim.id, key: claim.key, text: claim.claim, verdict: "wrong", note: "it is an in-memory array", by: "v1" };
-  f.write("content/audits/v1.jsonl", [row, { ...row, fixed: true }].map((r) => JSON.stringify(r)).join("\n") + "\n");
+  f.write("content/audits/v1.jsonl", [row, { ...row, by: undefined }].map((r) => JSON.stringify(r)).join("\n") + "\n");
   const malformed = f.atlas("check");
   assert.equal(malformed.code, 1, malformed.out);
-  assert.match(malformed.out, /v1\.jsonl:2: Expected no excess property \(fixed\)/, "a verdict row carrying fixed is neither row shape");
+  assert.match(malformed.out, /v1\.jsonl:2: Missing key \(by\)/);
   f.write("content/audits/v1.jsonl", JSON.stringify(row) + "\n");
-  assert.match(f.atlas("check").out, /audited wrong: it is an in-memory array; rewrite or delete the claim/);
-  f.write("content/audits/fixes.jsonl", JSON.stringify({ key: row.key, fixed: true }) + "\n");
-  const fixed = f.atlas("check");
-  assert.equal(fixed.code, 0, fixed.out);
-  assert.match(fixed.out, /audits: 1 audited \(1 wrong; 1 fixed\)/, "a fix row clears a wrong claim whose text stays");
-  fs.rmSync(path.join(f.dir, "content/audits/fixes.jsonl"));
+  assert.match(f.atlas("check").out, /audited wrong: it is an in-memory array; rewrite or delete the claim, which retires this row, or, if its text stays, have the verifier re-audit it/);
   f.write("content/audits/v1.jsonl", [row, { ...row, verdict: "confirmed", note: "" }].map((r) => JSON.stringify(r)).join("\n") + "\n");
   assert.match(f.atlas("check").out, /audits: 1 audited \(1 confirmed\)/, "the latest row for a key replaces earlier ones");
 

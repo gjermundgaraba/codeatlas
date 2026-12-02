@@ -26,16 +26,15 @@ export const loadClaims = (atlas: Atlas) => Effect.gen(function* () {
   return rows.flatMap((r) => (r.value ? [r.value] : []));
 });
 export interface Problem { file: string; text: string; pending?: true }
-export interface Audit { page: string; claim: string; verdict: Verdict; note: string; by: string; fixed?: boolean }
+export interface Audit { page: string; claim: string; verdict: Verdict; note: string; by: string }
 
 export const auditTally = (audits: readonly Audit[]) => ({
   audited: audits.length,
-  fixed: audits.filter((a) => a.fixed).length,
   verdicts: Object.fromEntries(VERDICTS.map((v) => [v, audits.filter((a) => a.verdict === v).length])) as Record<Verdict, number>,
 });
 export const describeAudits = (audits: readonly Audit[]) => {
   const t = auditTally(audits);
-  return `${t.audited} audited (${VERDICTS.filter((v) => t.verdicts[v]).map((v) => `${t.verdicts[v]} ${v}`).join(", ")}${t.fixed ? `; ${t.fixed} fixed` : ""})`;
+  return `${t.audited} audited (${VERDICTS.filter((v) => t.verdicts[v]).map((v) => `${t.verdicts[v]} ${v}`).join(", ")})`;
 };
 
 export const NAV_GROUPS = ["Start", "Changes", "Guide", "Flows", "Architecture", "Wiki", "For agents", "Evaluation", "Notes"];
@@ -111,14 +110,9 @@ export const EvalFile = Schema.Struct({
 export type EvalFile = typeof EvalFile.Type;
 
 const VerdictRow = Schema.Struct({ id: Schema.String, key: Schema.String, text: Schema.String, verdict: Schema.Literals(VERDICTS), note: Schema.String, by: Schema.String });
-const FixRow = Schema.Struct({ key: Schema.String, fixed: Schema.Literal(true) });
-const decodeRows = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, files: string[]) =>
-  Effect.map(Effect.forEach(files, (f) => Effect.map(readText(f), (raw) => decodeJSONL(schema, raw).map((r) => ({ file: path.basename(f), ...r })))), (rows) => rows.flat());
-export const loadAudits = (atlas: Atlas) => Effect.gen(function* () {
-  const files = yield* listFiles(atlas.content("audits"), ".jsonl");
-  const fixes = atlas.content("audits", "fixes.jsonl");
-  return { verdicts: yield* decodeRows(VerdictRow, files.filter((f) => f !== fixes)), fixes: yield* decodeRows(FixRow, files.filter((f) => f === fixes)) };
-});
+export const loadAudits = (atlas: Atlas) =>
+  Effect.flatMap(listFiles(atlas.content("audits"), ".jsonl"), (files) =>
+    Effect.map(Effect.forEach(files, (f) => Effect.map(readText(f), (raw) => decodeJSONL(VerdictRow, raw).map((r) => ({ file: path.basename(f), ...r })))), (rows) => rows.flat()));
 
 const EVIDENCE_RE = /^(.+?)#L(\d+)(?:-L(\d+))?$/;
 const DiagramEvidence = Schema.String.check(Schema.isPattern(EVIDENCE_RE, { message: "evidence must be path#La-Lb" }));

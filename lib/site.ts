@@ -173,7 +173,7 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script></body></html>`;
   };
   const badge = (c: Claim | null | undefined) => {
     const a = c && auditOf.get(c.id);
-    return a ? `<span class="badge ${esc(a.verdict)}" title="${esc(`${a.verdict}${a.fixed ? " (fixed)" : ""} — ${a.note} (${a.by})`)}">${esc(a.verdict)}${a.fixed ? " · fixed" : ""}</span>` : "";
+    return a ? `<span class="badge ${esc(a.verdict)}" title="${esc(`${a.verdict} — ${a.note} (${a.by})`)}">${esc(a.verdict)}</span>` : "";
   };
 
   const embed = (kind: string, arg: string, caption: string, rel: string, ev: CitedMap) => {
@@ -321,7 +321,7 @@ ${agentFiles.map((f) => `<h2>${code(f)}</h2>${agentDiff(f)}`).join("")}</article
     }).join("");
     const cited = claims.filter((c) => c.evidence.length).length;
     const body = `<article class="prose" style="max-width:none"><h1>All claims and verdicts</h1>
-<div class="stats"><div class="stat"><div class="v">${cited}</div><div class="l">cited claims</div></div><div class="stat"><div class="v">${claims.length - cited}</div><div class="l">uncited claims</div></div>${VERDICTS.map((v) => `<div class="stat"><div class="v">${allAudits.verdicts[v]}</div><div class="l">audited ${v}</div></div>`).join("")}${allAudits.fixed ? `<div class="stat"><div class="v">${allAudits.fixed}</div><div class="l">fixed</div></div>` : ""}${refresh ? `<div class="stat"><div class="v">${refresh.stale.length}</div><div class="l">stale at ${refresh.to.slice(0, 8)}</div></div>` : ""}</div>
+<div class="stats"><div class="stat"><div class="v">${cited}</div><div class="l">cited claims</div></div><div class="stat"><div class="v">${claims.length - cited}</div><div class="l">uncited claims</div></div>${VERDICTS.map((v) => `<div class="stat"><div class="v">${allAudits.verdicts[v]}</div><div class="l">audited ${v}</div></div>`).join("")}${refresh ? `<div class="stat"><div class="v">${refresh.stale.length}</div><div class="l">stale at ${refresh.to.slice(0, 8)}</div></div>` : ""}</div>
 <div class="filter" data-mount="filter" data-table="claims-table" data-placeholder="Filter claims"></div>
 <table class="claims-table" id="claims-table"><thead><tr><th>Claim</th><th>Text</th><th>Evidence</th><th>Verdict</th></tr></thead><tbody>${rows}</tbody></table></article>`;
     write("claims.html", shell("claims.html", "claims.html", "All claims", body, ev));
