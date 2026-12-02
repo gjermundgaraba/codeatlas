@@ -1,8 +1,46 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { LikeC4 } from "likec4";
 import { LikeC4Styles } from "likec4/core/styles";
 import { flattenMarkdownOrString, type LayoutedView } from "likec4/core/types";
 import { layoutGraph, type Arrow, type Box, type Graph, type Metrics } from "./figure.ts";
-import { plural } from "./util.ts";
+import { listFiles, writeJSON, type Atlas } from "./io.ts";
+import { AtlasError, plural } from "./util.ts";
+
+export const loadModel = (atlas: Atlas) => Effect.gen(function* () {
+  const mdir = atlas.content("model");
+  if (!(yield* listFiles(mdir, ".c4")).length) return null;
+  const lc4 = <A>(what: string, f: () => Promise<A>) => Effect.tryPromise({ try: f, catch: (e) => new AtlasError({ message: `likec4 ${what}: ${e instanceof Error ? e.message : e}` }) });
+  return yield* Effect.acquireUseRelease(
+    lc4("load", () => LikeC4.fromWorkspace(mdir, { printErrors: false, logger: false })),
+    (lc) => Effect.gen(function* () {
+      const where = (fsPath: string, line: number) => `${path.relative(mdir, fsPath)}:${line + 1}`;
+      const errors = lc.getErrors().map((e) => `${where(e.sourceFsPath, e.line)}: ${e.message}`);
+      if (errors.length) return yield* new ModelInvalid({ errors });
+      const model = (yield* lc4("layout", () => lc.layoutedModel())).$data;
+      const parsed = (yield* lc4("parse", () => lc.parsedModel())).$data;
+      const at: Record<string, string> = {};
+      const ls = lc.languageServices;
+      const located = [
+        ...Object.values(model.elements).map(({ id }) => [`element ${id}`, ls.locate({ element: id })] as const),
+        ...Object.values(model.relations).map(({ id }) => [`relation ${id}`, ls.locate({ relation: id })] as const),
+        ...Object.values(model.deployments.relations).map(({ id }) => [`deployment ${id}`, ls.locate({ relation: id })] as const),
+        ...Object.values(model.deployments.elements).map(({ id }) => [`deployment ${id}`, ls.locate({ deployment: id })] as const),
+        ...Object.values(model.views).map(({ id }) => [`view ${id}`, ls.locate({ view: id })] as const),
+      ];
+      for (const [key, loc] of located) if (loc) at[key] = where(fileURLToPath(loc.uri), loc.range.start.line);
+      yield* writeJSON(atlas.build("likec4-model.json"), model);
+      return { model: model as any, at, parsedViews: Object.values<any>(parsed.views) };
+    }),
+    (lc) => Effect.promise(() => lc.dispose()),
+  );
+});
+
+export class ModelInvalid extends Schema.TaggedError<ModelInvalid>()("ModelInvalid", { errors: Schema.Array(Schema.String) }) {}
+
+export const loadValidModel = (atlas: Atlas) => loadModel(atlas).pipe(Effect.catchTag("ModelInvalid", (e) => new AtlasError({ message: `content/model does not validate:\n${e.errors.join("\n")}` })));
 
 interface Edge { source: string; target: string; label: string | null }
 interface Size { width: number; height: number }
@@ -13,7 +51,8 @@ export interface DrawnView {
 
 // likec4 1.61's static viewer opens a view fitted into the window inside 70px of top padding and 32px on the other sides, never above zoom 1.
 const WINDOW: Size = { width: 1280, height: 800 }, FIT_PADDING = { x: 64, y: 102 };
-const openingZoom = ({ width, height }: Size) => Math.min(1, (WINDOW.width - FIT_PADDING.x) / width, (WINDOW.height - FIT_PADDING.y) / height);
+export const READABLE_ZOOM = 0.75;
+export const openingZoom = ({ width, height }: Size) => Math.min(1, (WINDOW.width - FIT_PADDING.x) / width, (WINDOW.height - FIT_PADDING.y) / height);
 
 export const within = (id: string, root: string) => id === root || id.startsWith(root + ".");
 const refId = (x: any): string | null => (x.ref && !x.selector ? x.ref.model ?? x.ref.deployment : null);

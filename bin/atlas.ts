@@ -22,8 +22,8 @@ import { query } from "../lib/query.ts";
 import { LEVEL_NAMES, QUESTIONS } from "../lib/query-core.ts";
 import { describeRules, draftRule, parseRules, ruleFacts, runRules, violationLabel, type Violation } from "../lib/rules.ts";
 import { describeAudits } from "../lib/content.ts";
-import { describeReflexion, loadModel, packagesText, reflexionPackages, reflexionText, writeReflexion } from "../lib/reflexion.ts";
-import { drawnView, drawnViewText, modelStyles, viewerLayout } from "../lib/model-views.ts";
+import { describeReflexion, packagesText, reflexionPackages, reflexionText, writeReflexion } from "../lib/reflexion.ts";
+import { drawnView, drawnViewText, loadModel, loadValidModel, modelStyles, viewerLayout } from "../lib/model-views.ts";
 import { flow, writeFlow } from "../lib/flow.ts";
 import { diff, diffText } from "../lib/diff.ts";
 import { standalonePage } from "../lib/diff-site.ts";
@@ -185,13 +185,13 @@ const reflexion = Command.make("reflexion", {
       process.stdout.write((c.json ? JSON.stringify(packages, null, 2) : packagesText(packages)) + "\n");
       return;
     }
-    const m = yield* loadModel(atlas).pipe(Effect.catchTag("ModelInvalid", (e) => new AtlasError({ message: `content/model does not validate:\n${e.errors.join("\n")}` })));
+    const m = yield* loadValidModel(atlas);
     const r = yield* writeReflexion(atlas, m?.model ?? null, yield* loadFacts(atlas));
     process.stdout.write((c.json ? JSON.stringify(r, null, 2) : reflexionText(r, { level: c.level, cls: c.class, evidence: c.evidence })) + "\n");
 }))).pipe(described("declared model vs actual dependencies: drift, unjudged divergences, absences, undocumented and convergences (--level container|component|unit, --class drift). Each regex in atlas.json reflexion.bind[].imports is tested against an import's full path, so ^@scope/pkg/sub matches a subpath import"));
 
 const modelCmd = Command.make("model", { views: Argument.variadic(Argument.String("view")).pipe(Argument.withDescription("the view ids to list (default every view)")) }, (c) => withAtlas((atlas) => Effect.gen(function* () {
-    const m = yield* loadModel(atlas).pipe(Effect.catchTag("ModelInvalid", (e) => new AtlasError({ message: `content/model does not validate:\n${e.errors.join("\n")}` })));
+    const m = yield* loadValidModel(atlas);
     if (!m) return yield* new AtlasError({ message: "no .c4 files in content/model" });
     const views = Object.values<any>(m.model.views).filter((v) => v.sourcePath);
     const unknown = c.views.filter((id) => !views.some((v) => v.id === id));

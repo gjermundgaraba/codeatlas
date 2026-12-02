@@ -765,22 +765,37 @@ export const use${name} = Effect.gen(function* () {
   }
 });
 
-test("the component views analyze writes stay within the view budget for a densely coupled container", () => {
+test("the component views analyze writes open readable and stay within the view budget, for a densely coupled container and a deep chain", () => {
   const mods = [0, 1, 2, 3, 4, 5, 6, 7];
   for (const i of mods) for (const file of ["a", "b"]) {
     const imports = mods.filter((j) => j !== i).map((j) => `import { ${file}${j} } from "../m${j}/${file}.js";`).join("\n");
     fs.mkdirSync(path.join(f.repo, `packages/hub/src/m${i}`), { recursive: true });
     fs.writeFileSync(path.join(f.repo, `packages/hub/src/m${i}/${file}.ts`), `${imports}\nexport const ${file}${i} = [${mods.filter((j) => j !== i).map((j) => `${file}${j}`).join(", ")}];\n`);
   }
+  const links = [0, 1, 2, 3, 4];
+  for (const i of links) for (const file of ["a", "b"]) {
+    fs.mkdirSync(path.join(f.repo, `packages/chain/src/c${i}`), { recursive: true });
+    const next = i < 4 ? `import { ${file}${i + 1} } from "../c${i + 1}/${file}.js";\n` : "";
+    fs.writeFileSync(path.join(f.repo, `packages/chain/src/c${i}/${file}.ts`), `${next}export const ${file}${i} = [${i < 4 ? `${file}${i + 1}` : ""}];\n`);
+  }
   f.git("add", ".");
-  f.git("commit", "-qm", "hub");
+  f.git("commit", "-qm", "hub and chain");
   setConfig((c) => {
-    c.model.containers = ["store", "api", "hub"].map((id) => ({ id, title: `packages/${id}`, paths: [`packages/${id}/`] }));
-    c.model.components = mods.map((i) => ({ container: "hub", id: `m${i}`, title: `m${i}`, paths: [`^packages/hub/src/m${i}/`] }));
-    c.reflexion = { undocumented: mods.flatMap((i) => mods.filter((j) => j !== i).map((j) => ({ from: `system.hub.m${i}`, to: `system.hub.m${j}` }))) };
+    c.model.containers = ["store", "api", "hub", "chain"].map((id) => ({ id, title: `packages/${id}`, paths: [`packages/${id}/`] }));
+    c.model.components = [
+      ...mods.map((i) => ({ container: "hub", id: `m${i}`, title: `m${i}`, paths: [`^packages/hub/src/m${i}/`] })),
+      ...links.map((i) => ({ container: "chain", id: `c${i}`, title: `c${i}`, paths: [`^packages/chain/src/c${i}/`] })),
+    ];
+    c.reflexion = { undocumented: [
+      ...mods.flatMap((i) => mods.filter((j) => j !== i).map((j) => ({ from: `system.hub.m${i}`, to: `system.hub.m${j}` }))),
+      ...links.slice(0, -1).map((i) => ({ from: `system.chain.c${i}`, to: `system.chain.c${i + 1}` })),
+    ] };
   });
   const a = f.atlas("analyze");
   assert.equal(a.code, 0, a.out);
+  const views = [...f.atlas("model").out.matchAll(/^(\w+Components\d*):.*\n  laid out \d+×\d+: the viewer opens it whole at zoom ([\d.]+)/gm)];
+  assert.ok(views.some(([, id]) => id.startsWith("chainComponents")), "the chain is drawn");
+  for (const [, id, zoom] of views) assert.ok(+zoom >= 0.75, `${id} opens at zoom ${zoom}`);
   const c = f.atlas("check");
   assert.equal(c.code, 0, c.out);
 });

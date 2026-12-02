@@ -3,12 +3,12 @@ import * as Effect from "effect/Effect";
 import { exists, listFiles, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
 import { loadFacts, readChange, type Facts } from "./load-facts.ts";
 import { CITE_RE, citedRange, describeSize, hash16, overBudget, sample } from "./util.ts";
-import { within } from "./model-views.ts";
+import { loadModel, within } from "./model-views.ts";
 import { CHARTS, EMBED_RE, citationGroups, pinsLines, walkthroughLanes, uncitedEndings, loadAudits, loadClaims, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type Problem, type Evidence, type EvidenceRange, type LineEvidence, type ParsedDiagram } from "./content.ts";
 import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
 import { parseRules, ruleFacts, runRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./query.ts";
-import { loadModel, writeReflexion } from "./reflexion.ts";
+import { writeReflexion } from "./reflexion.ts";
 
 export type CheckResult = Effect.Success<ReturnType<typeof check>>;
 export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(function* () {

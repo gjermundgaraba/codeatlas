@@ -1,12 +1,15 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
+import type { LayoutedView } from "likec4/core/types";
 import { exists, listFiles, readText, writeJSON, writeText, type Atlas } from "../io.ts";
 import { readFact, readOptionalFact } from "../load-facts.ts";
-import { citation, q, type ComponentRule, type Container } from "../util.ts";
+import { loadModel, modelStyles, openingZoom, READABLE_ZOOM, viewerLayout } from "../model-views.ts";
+import { citation, q, sample, type ComponentRule, type Container } from "../util.ts";
 import type { FileEdge, Files } from "../facts.ts";
 import { generatedSpec, ident, unitsModel } from "./units-model.ts";
 
 interface Comp { id: string; container: string; members: string[]; loc: number; rule: ComponentRule | undefined; module: string | null }
+interface GroupView { id: string; seed: string; members: string[]; text: string }
 const PAGE_WIDTH_VIEW = { nodes: 5, edgesPerNode: 1.5 };
 
 export const generateModel = (atlas: Atlas, inScope: readonly string[]) => Effect.gen(function* () {
@@ -81,9 +84,9 @@ export const generateModel = (atlas: Atlas, inScope: readonly string[]) => Effec
   for (const [k, { from: a, to: b, imports: ps, names }] of Object.entries(pairs).sort((x, y) => y[1].imports.length - x[1].imports.length)) {
     const extraTags = unitsOn ? unitsOn.importEdge(a, b) : [];
     if (!extraTags) continue;
-    const top = Object.entries(names).sort((x, y) => y[1] - x[1]).slice(0, 3).map(([n]) => n);
+    const top = Object.entries(names).sort((x, y) => y[1] - x[1]).map(([n]) => n);
     relations++;
-    L.push(`  system.${a} -> system.${b} '${q(top.join(", ") || "imports")}' {`, "    #generated");
+    L.push(`  system.${a} -> system.${b} '${q(sample(top, 3) || "imports")}' {`, "    #generated");
     if (ps.length < 2) L.push("    #weak");
     else drawn[k] = ps.length;
     for (const t of extraTags) L.push(`    #${t}`);
@@ -100,8 +103,17 @@ export const generateModel = (atlas: Atlas, inScope: readonly string[]) => Effec
       titles[k] = r.label;
     }
   }
-  L.push("}", "", "views {", ...componentViews(cfg.containers, comp, drawn, titles), "}", "");
-  yield* writeText(path.join(dir, "components.generated.c4"), L.join("\n"));
+  L.push("}", "", "views {");
+  const limits = new Map<string, number>();
+  for (;;) {
+    const views = componentViews(cfg.containers, comp, drawn, titles, (seed) => limits.get(seed) ?? PAGE_WIDTH_VIEW.nodes);
+    yield* writeText(path.join(dir, "components.generated.c4"), [...L, ...views.map((v) => v.text), "}", ""].join("\n"));
+    if (!views.length) break;
+    const small = new Set<string>(yield* unreadableViews(atlas));
+    const shrink = views.filter((v) => small.has(v.id) && v.members.length > 2);
+    if (!shrink.length) break;
+    for (const v of shrink) limits.set(v.seed, v.members.length - 1);
+  }
   yield* writeJSON(atlas.facts("unit-map.json"), unitsOn?.unitOf ?? {});
   return { components: Object.keys(comp).length, relations, unmatched, units: units && ("stats" in units ? units.stats : { note: units.note }) };
 });
@@ -183,11 +195,21 @@ ${"  system = softwareSystem '" + q(atlas.config.name) + "' {"}
 `;
 }
 
-function componentViews(containers: readonly Container[], comp: Record<string, Comp>, drawn: Record<string, number>, titles: Record<string, string>) {
-  const views: string[] = [];
+const unreadableViews = (atlas: Atlas) => Effect.gen(function* () {
+  const m = yield* loadModel(atlas).pipe(Effect.catchTag("ModelInvalid", () => Effect.succeed(null)));
+  if (!m) return [];
+  const { model } = m;
+  const styles = modelStyles(model);
+  const generated = Object.values<LayoutedView>(model.views).filter((v) => v.tags?.includes("generated"));
+  const zooms = yield* Effect.forEach(generated, (v) => Effect.map(viewerLayout(v, styles), (laid) => [v.id, openingZoom(laid.bounds)] as const));
+  return zooms.filter(([, zoom]) => zoom < READABLE_ZOOM).map(([id]) => id);
+});
+
+function componentViews(containers: readonly Container[], comp: Record<string, Comp>, drawn: Record<string, number>, titles: Record<string, string>, limit: (seed: string) => number) {
+  const views: GroupView[] = [];
   for (const c of containers) {
     const ids = Object.values(comp).filter((x) => x.container === c.id).map((x) => x.id).sort();
-    const groups = groupComponents(c.id, ids, drawn);
+    const groups = groupComponents(c.id, ids, drawn, (seed) => limit(`${c.id}.${seed}`));
     groups.forEach((g, i) => {
       const [suffix, title, description] = groups.length > 1
         ? [`${i + 1}`, `${q(c.title)} components around ${q(g[0])}`, `\n    description '${i + 1} of the component groups of ${q(c.title)}; components that import each other are drawn together'`]
@@ -196,18 +218,18 @@ function componentViews(containers: readonly Container[], comp: Record<string, C
         const t = a !== b && titles[`${c.id}.${a} -> ${c.id}.${b}`];
         return t ? [`\n    include system.${c.id}.${a} -> system.${c.id}.${b} with { title '${q(t)}' }`] : [];
       }));
-      views.push(`  view ${c.id}Components${suffix} {
+      views.push({ id: `${c.id}Components${suffix}`, seed: `${c.id}.${g[0]}`, members: g, text: `  view ${c.id}Components${suffix} {
     #generated
     title '${title}'${description}
     include ${g.map((id) => `system.${c.id}.${id}`).join(", ")}${titled.join("")}
     exclude * -> * where tag is #weak or tag is not #generated
-  }`);
+  }` });
     });
   }
   return views;
 }
 
-function groupComponents(cid: string, ids: string[], drawn: Record<string, number>) {
+function groupComponents(cid: string, ids: string[], drawn: Record<string, number>, limit: (seed: string) => number) {
   const w = (x: string, y: string) => drawn[`${cid}.${x} -> ${cid}.${y}`] ?? 0;
   const weight = (x: string, group: string[]) => group.reduce((n, y) => n + w(x, y) + w(y, x), 0);
   const edges = (x: string, group: string[]) => group.reduce((n, y) => n + Number(w(x, y) > 0) + Number(w(y, x) > 0), 0);
@@ -217,7 +239,7 @@ function groupComponents(cid: string, ids: string[], drawn: Record<string, numbe
     const g = [seed];
     let e = 0;
     left.delete(seed);
-    while (g.length < PAGE_WIDTH_VIEW.nodes) {
+    while (g.length < limit(seed)) {
       const room = PAGE_WIDTH_VIEW.edgesPerNode * (g.length + 1) - e;
       const undrawnFirst = (a: string, b: string) => Number(left.has(b)) - Number(left.has(a));
       const next = ids.filter((x) => !g.includes(x)).map((x): [string, number, number] => [x, weight(x, g), edges(x, g)]).filter(([, n, de]) => n > 0 && de <= room).sort((a, b) => undrawnFirst(a[0], b[0]) || b[1] - a[1] || a[0].localeCompare(b[0]))[0];
