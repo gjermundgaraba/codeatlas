@@ -889,6 +889,8 @@ export class ${name} extends Context.Service<${name}, { readonly run: () => numb
   const declared = f.atlas("check");
   assert.equal(declared.code, 0, declared.out);
   fs.rmSync(path.join(f.dir, "content/model/declared.c4"));
+  f.write("content/model/units.c4", f.read("content/model/units.c4").replace(/ '[^']*' \{/g, " {"));
+  assert.match(f.atlas("check").out, /model views views\.c4:\d+ containers, views\.c4:\d+ apiStore: edge system\.api -> system\.store merges \d+ relations and has no one title/);
   fs.rmSync(path.join(f.dir, "content/model/units.c4"));
   f.write("content/model/intended.c4", intended);
   assert.doesNotMatch(r.out, /views\.c4:\d+ storeComponents/);
