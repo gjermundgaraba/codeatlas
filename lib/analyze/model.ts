@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import type { LayoutedView } from "likec4/core/types";
 import { exists, listFiles, readText, writeJSON, writeText, type Atlas } from "../io.ts";
 import { readFact, readOptionalFact } from "../load-facts.ts";
-import { loadModel, modelStyles, openingZoom, READABLE_ZOOM, viewerLayout } from "../model-views.ts";
+import { loadValidModel, modelStyles, openingZoom, READABLE_ZOOM, viewerLayout } from "../model-views.ts";
 import { citation, globRe, q, sample, type ComponentRule, type Container } from "../util.ts";
 import type { FileEdge, Files } from "../facts.ts";
 import { generatedSpec, ident, unitsModel } from "./units-model.ts";
@@ -104,17 +104,16 @@ export const generateModel = (atlas: Atlas, inScope: readonly string[]) => Effec
     }
   }
   L.push("}", "", "views {");
+  yield* writeJSON(atlas.facts("unit-map.json"), unitsOn?.unitOf ?? {});
   const limits = new Map<string, number>();
   for (;;) {
     const views = componentViews(cfg.containers, comp, drawn, titles, (seed) => limits.get(seed) ?? PAGE_WIDTH_VIEW.nodes);
     yield* writeText(path.join(dir, "components.generated.c4"), [...L, ...views.map((v) => v.text), "}", ""].join("\n"));
-    if (!views.length) break;
     const small = new Set<string>(yield* unreadableViews(atlas));
     const shrink = views.filter((v) => small.has(v.id) && v.members.length > 2);
     if (!shrink.length) break;
     for (const v of shrink) limits.set(v.members[0], v.members.length - 1);
   }
-  yield* writeJSON(atlas.facts("unit-map.json"), unitsOn?.unitOf ?? {});
   return { components: Object.keys(comp).length, relations, unmatched, units: units && ("stats" in units ? units.stats : { note: units.note }) };
 });
 
@@ -198,9 +197,7 @@ ${"  system = softwareSystem '" + q(atlas.config.name) + "' {"}
 }
 
 const unreadableViews = (atlas: Atlas) => Effect.gen(function* () {
-  const m = yield* loadModel(atlas).pipe(Effect.catchTag("ModelInvalid", () => Effect.succeed(null)));
-  if (!m) return [];
-  const { model } = m;
+  const { model } = (yield* loadValidModel(atlas))!;
   const styles = modelStyles(model);
   const generated = Object.values<LayoutedView>(model.views).filter((v) => v.tags?.includes("generated"));
   const zooms = yield* Effect.forEach(generated, (v) => Effect.map(viewerLayout(v, styles), (laid) => [v.id, openingZoom(laid.bounds)] as const));

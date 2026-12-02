@@ -763,7 +763,7 @@ export const use${name} = Effect.gen(function* () {
   }
 });
 
-test("the component views analyze writes open readable and stay within the view budget, for a densely coupled container and a deep chain", () => {
+test("the component views analyze writes open readable and stay within the view budget, for a densely coupled container and a deep chain, and analyze fails while the model does not validate", () => {
   const mods = [0, 1, 2, 3, 4, 5, 6, 7];
   for (const i of mods) for (const file of ["a", "b"]) {
     const imports = mods.filter((j) => j !== i).map((j) => `import { ${file}${j} } from "../m${j}/${file}.js";`).join("\n");
@@ -796,6 +796,13 @@ test("the component views analyze writes open readable and stay within the view 
   for (const [, id, zoom] of views) assert.ok(+zoom >= 0.75, `${id} opens at zoom ${zoom}`);
   const c = f.atlas("check");
   assert.equal(c.code, 0, c.out);
+
+  const broken = "content/model/broken.c4";
+  f.write(broken, "model {\n  system.hub.m0 -> system.nowhere\n}\n");
+  const unsized = f.atlas("analyze");
+  fs.rmSync(path.join(f.dir, broken));
+  assert.notEqual(unsized.code, 0, unsized.out);
+  assert.match(unsized.out, /content\/model does not validate:\nbroken\.c4:2: /);
 });
 
 test("audit badges stay aligned across fenced code on pages and the Invariants page", () => {
