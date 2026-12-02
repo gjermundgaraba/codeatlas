@@ -17,7 +17,7 @@ The no-comments and deslop review briefs are in `landing-a-change`.
 
 ## When to report
 
-A ticket thread replies to the coordinator twice: once its spec is reviewed, with the decisions it made, if it writes one; and once its PR has merged and the issue's "Done when" is met.
+A ticket thread replies to the coordinator twice: once its spec is reviewed, with the decisions it made, if it writes one; and once its PR has merged and the issue's "Done when" is met. It also reports at once when the check on the deployed service fails.
 
 ## The report
 
