@@ -1543,3 +1543,13 @@ test("SUMMARY.md names the module cycles atlas query cycles finds, a type-only i
   assert.deepEqual(edges.filter((e) => !Number.isInteger(e.line)), []);
   assert.match(f.read("facts/SUMMARY.md"), /Module cycles \(runtime imports\): `packages\/loop\/src\/a` ⇄ `packages\/loop\/src\/b`\./);
 });
+
+test("an atlas created through a symlinked folder finds its target from the real folder", () => {
+  fs.mkdirSync(path.join(f.root, "real/deeper"), { recursive: true });
+  fs.symlinkSync(path.join(f.root, "real/deeper"), path.join(f.root, "link"));
+  const run = (cwd, ...args) => spawnSync(process.execPath, [path.resolve(import.meta.dirname, "../bin/atlas.ts"), ...args], { cwd, encoding: "utf8" });
+  const init = run(f.root, "init", f.repo, "--out", path.join(f.root, "link/atlas"));
+  assert.equal(init.status, 0, init.stderr);
+  const status = run(path.join(f.root, "link/atlas"), "status");
+  assert.equal(status.status, 0, status.stdout + status.stderr);
+});
