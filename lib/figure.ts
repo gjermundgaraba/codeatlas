@@ -83,9 +83,46 @@ export const pageMetrics: Metrics = {
 const elk = new ELK.default();
 
 export const layoutGraph = <R>(graph: Graph<R>, metrics: Metrics = pageMetrics) => Effect.gen(function* () {
+  const whole = yield* layoutWhole(graph, metrics);
+  const parts = connectedParts(graph);
+  if (whole.width <= WRAP_WIDTH || parts.length < 2) return whole;
+  return shelve(yield* Effect.forEach(parts, (p) => layoutWhole(p, metrics)), metrics.spacing.node);
+});
+
+const WRAP_WIDTH = 960;
+
+const layoutWhole = <R>(graph: Graph<R>, metrics: Metrics) => Effect.gen(function* () {
   const first = yield* layoutPass(graph, metrics, new Map());
   return first.short.size ? (yield* layoutPass(graph, metrics, first.short)).out : first.out;
 });
+
+const connectedParts = <R>(graph: Graph<R>): Graph<R>[] => {
+  const top = new Map<string, number>();
+  const mark = (b: Box<R>, i: number) => { top.set(b.id, i); for (const c of b.children ?? []) mark(c, i); };
+  graph.boxes.forEach((b, i) => mark(b, i));
+  const root = graph.boxes.map((_, i) => i);
+  const find = (i: number): number => (root[i] === i ? i : (root[i] = find(root[i])));
+  for (const a of graph.arrows) root[find(top.get(a.from)!)] = find(top.get(a.to)!);
+  const parts = new Map<number, Graph<R>>();
+  graph.boxes.forEach((b, i) => { const p = parts.get(find(i)) ?? { ...graph, boxes: [], arrows: [] }; parts.set(find(i), { ...p, boxes: [...p.boxes, b] }); });
+  for (const a of graph.arrows) { const k = find(top.get(a.from)!), p = parts.get(k)!; parts.set(k, { ...p, arrows: [...p.arrows, a] }); }
+  return [...parts.values()].sort((x, y) => y.arrows.length - x.arrows.length);
+};
+
+const shelve = <R>(parts: ReadonlyArray<Laid<R>>, gap: number): Laid<R> => {
+  const width = Math.max(WRAP_WIDTH, ...parts.map((p) => p.width));
+  const out: Laid<R> = { width: 0, height: 0, boxes: [], wires: [], labels: [] };
+  let x = 0, y = 0, row = 0;
+  for (const p of parts) {
+    if (x && x + p.width > width) { x = 0; y += row + gap; row = 0; }
+    out.boxes.push(...p.boxes.map((b) => ({ ...b, x: b.x + x, y: b.y + y, ...(b.titleX !== undefined && { titleX: b.titleX + x }) })));
+    out.wires.push(...p.wires.map((w) => ({ ...w, points: w.points.map((q) => ({ x: q.x + x, y: q.y + y })) })));
+    out.labels.push(...p.labels.map((l) => ({ ...l, x: l.x + x, y: l.y + y })));
+    out.width = Math.max(out.width, x + p.width); out.height = Math.max(out.height, y + p.height);
+    x += p.width + gap; row = Math.max(row, p.height);
+  }
+  return out;
+};
 
 const layoutPass = <R>(graph: Graph<R>, m: Metrics, widen: ReadonlyMap<string, number>) => Effect.gen(function* () {
   const { group } = m;
