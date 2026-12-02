@@ -113,9 +113,16 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title
 
   const blastRadius = blast(H, new Map([...files.map((f) => [f.path, f.change] as const), ...decls.map((d) => [d.id, d.change] as const)]));
 
+  const { place, ...drawing } = changeDiagram(B, H, { files, decls, components: [...comps.values()] });
+  const placed = (ends: Iterable<{ from: string; to: string }>) => [...new Map([...ends].flatMap((x) => { const p = place.edge(x.from, x.to); return p ? [[`${p.from}>${p.to}`, p] as const] : []; })).values()];
+
   const compCycles = (S: Snapshot) => cycles(lift(importGraph(S.files, S.fileEdges, { types: false }), (f) => S.owner[f]));
   const baseCycles = new Set(compCycles(B).map((c) => c.join(",")));
-  const newCycles = compCycles(H).filter((c) => !baseCycles.has(c.join(",")));
+  const drawnOwner = new Map<string, string>(drawing.diagram.nodes.map((n) => [n.id, n.kind === "component" ? n.id : H.fileOwner[n.file] ?? B.fileOwner[n.file] ?? n.parent]));
+  const newCycles = compCycles(H).filter((c) => !baseCycles.has(c.join(","))).map((components) => {
+    const inside = new Set(components), ownerOf = (id: string) => drawnOwner.get(id)!;
+    return { components, edges: drawing.diagram.edges.filter((e) => e.change === "added" && inside.has(ownerOf(e.from)) && inside.has(ownerOf(e.to)) && ownerOf(e.from) !== ownerOf(e.to)).map(({ from, to }) => ({ from, to })) };
+  });
 
   let rulesBroken: Change["risks"]["rulesBroken"] = null;
   const rulesFile = atlas.content("rules.md");
@@ -123,15 +130,22 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title
     const text = yield* readText(rulesFile);
     const keys = (S: Snapshot) => new Map(runRules(S.rules, S.rev, parseRules(text)).rules.flatMap((r) => r.violations.map((v) => [`${r.id}\t${violationLabel(v)}`, { rule: r.id, statement: r.statement, ...v }])));
     const kb = keys(B);
-    rulesBroken = [...keys(H)].filter(([k]) => !kb.has(k)).map(([, v]) => ({ rule: v.rule, statement: v.statement, what: violationLabel(v), evidence: v.evidence.slice(0, 3) }));
+    rulesBroken = [...keys(H)].filter(([k]) => !kb.has(k)).map(([, v]) => ({ rule: v.rule, statement: v.statement, what: violationLabel(v), evidence: v.evidence.slice(0, 3), edges: placed(v.evidence) }));
   }
 
   let divergences: Change["risks"]["divergences"] = null;
   const model = yield* readJSON(atlas.build("likec4-model.json"), null);
   if (model) {
     const rows = (S: Snapshot) => { const r = reflexion(atlas.config, model, { ...S, head: S.rev }); return new Map(Object.values(r.levels).flat().filter((x) => !x.declared.length && !x.via.length && !x.weak).map((x) => [`${x.level}\t${x.from}\t${x.to}`, x])); };
-    const rb = rows(B);
-    divergences = [...rows(H)].filter(([k]) => !rb.has(k)).map(([, x]) => ({ level: x.level, from: x.from, to: x.to, evidence: x.items.slice(0, 3).map((i) => ({ file: i.file, line: i.line, detail: i.detail })) }));
+    const rb = rows(B), ownerOr = (id: string) => H.fileOwner[id.split("#")[0]] ?? id;
+    const pairs = new Map<string, { from: string; to: string; evidence: Map<string, { file: string; line: number; detail: string }> }>();
+    for (const [k, x] of rows(H)) if (!rb.has(k)) for (const i of x.items) {
+      const p = place.edge(i.from, i.to) ?? { from: ownerOr(i.from), to: ownerOr(i.to) };
+      if (p.from === p.to) continue;
+      const d = pairs.get(`${p.from}>${p.to}`) ?? pairs.set(`${p.from}>${p.to}`, { ...p, evidence: new Map() }).get(`${p.from}>${p.to}`)!;
+      d.evidence.set(`${i.file}:${i.line}\t${i.detail}`, { file: i.file, line: i.line, detail: i.detail });
+    }
+    divergences = [...pairs.values()].map(({ from, to, evidence }) => ({ from, to, evidence: [...evidence.values()].slice(0, 3) }));
   }
 
   const { coupling } = yield* gitSignals(H.a.git, H.files, H.fileEdges, atlas.config.gitMonths);
@@ -139,7 +153,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title
   const missingPartners: Types.Mutable<Change["risks"]["missingPartners"]> = [];
   for (const c of coupling) {
     if (c.degree < COUPLING_MIN) continue;
-    for (const [a, b] of [[c.entity, c.coupled], [c.coupled, c.entity]]) if (changed.has(a) && !changed.has(b) && H.files[b] !== undefined) missingPartners.push({ changed: a, partner: b, degree: c.degree, shared: c.shared, imports: c.imports });
+    for (const [a, b] of [[c.entity, c.coupled], [c.coupled, c.entity]]) if (changed.has(a) && !changed.has(b) && H.files[b] !== undefined) missingPartners.push({ changed: a, partner: b, degree: c.degree, shared: c.shared, imports: c.imports, node: place.node(a), partnerNode: place.node(b) });
   }
 
   let claims: Change["risks"]["staleClaims"] = null;
@@ -156,7 +170,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title
 
   const result: Change = {
     id, base, head, title, date: (yield* atlas.git("log", "-1", "--format=%cI", head)).trim(), commits: +(yield* atlas.git("rev-list", "--count", `${base}..${head}`)).trim(),
-    files, decls, components: [...comps.values()], ...changeDiagram(B, H, { files, decls, components: [...comps.values()] }), edgesAdded, edgesRemoved,
+    files, decls, components: [...comps.values()], ...drawing, edgesAdded, edgesRemoved,
     blast: blastRadius,
     risks: { newCycles, rulesBroken, divergences, missingPartners: missingPartners.sort((a, b) => b.degree - a.degree).slice(0, LIMIT), staleClaims: claims },
     review: filesByComp,
@@ -177,9 +191,9 @@ export function diffText(r: Change) {
   for (const e of r.edgesRemoved) L.push(`  removed dependency ${e.from} -> ${e.to}`);
   L.push(`blast: ${plural(r.blast.files, "other file")} use the change, reached from ${plural(r.blast.roots.length, "root")}${r.blast.roots.length ? ": " + r.blast.roots.slice(0, 6).map((x) => `${x.label} (${plural(x.steps, "step")})`).join(", ") : ""}`);
   const k = r.risks;
-  for (const c of k.newCycles) L.push(`risk: new cycle ${c.join(" <-> ")}`);
+  for (const c of k.newCycles) L.push(`risk: new cycle ${c.components.join(" <-> ")}`);
   for (const v of k.rulesBroken ?? []) L.push(`risk: rule ${v.rule} newly broken: ${v.what}`);
-  for (const d of k.divergences ?? []) L.push(`risk: new divergence (${d.level}) ${d.from} -> ${d.to}`);
+  for (const d of k.divergences ?? []) L.push(`risk: dependency the model does not declare: ${d.from} -> ${d.to}${d.evidence[0] ? `  (${d.evidence[0].file}:${d.evidence[0].line})` : ""}`);
   for (const m of k.missingPartners.slice(0, 10)) L.push(`risk: ${m.changed} changed without ${m.partner} (together in ${m.degree}% of their commits${m.imports ? "" : ", no import between them"})`);
   if (k.staleClaims?.length) L.push(`atlas: ${plural(k.staleClaims.length, "claim")} cite lines this change edits`);
   return L.join("\n");

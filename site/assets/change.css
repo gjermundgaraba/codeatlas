@@ -5,7 +5,7 @@
 .change button.file { font: inherit; color: var(--link); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
 .change [popover].hunks { width: min(960px, 94vw); max-height: 80vh; overflow: auto; padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--foreground); box-shadow: 0 8px 32px rgb(0 0 0 / 0.2); }
 .change .diagram [data-node], .change .diagram [data-from] { transition: opacity 0.2s; }
-.change .playing g[data-node]:not(.lit), .change .playing [data-from]:not(.lit) { opacity: 0.2; }
+.change .playing g[data-node]:not(.lit, [data-mark]), .change .playing [data-from]:not(.lit, [data-mark]) { opacity: 0.2; }
 .change .playing g[data-node].lit rect { stroke-width: 2.5; }
 .change .ui-chip[data-change="added"] { color: var(--success); } .change .ui-chip[data-change="removed"] { color: var(--destructive); }
 .change pre.hunk { font: 11px/16px var(--font-mono); overflow-x: auto; padding: 8px; background: var(--card); border-radius: 6px; }

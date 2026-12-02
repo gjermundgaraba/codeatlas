@@ -1,6 +1,6 @@
 import * as Order from "effect/Order";
 import { GRAPH_BUDGET, plural } from "./util.ts";
-import { OUTSIDE, type Change, type DiagramEdge, type DiagramNode, type FileEdge, type Files, type Graph, type Shown } from "./facts.ts";
+import { OUTSIDE, declOf, type Change, type DiagramEdge, type DiagramNode, type FileEdge, type Files, type Graph, type Shown } from "./facts.ts";
 
 interface Side { readonly graph: Graph; readonly files: Files; readonly fileEdges: ReadonlyArray<FileEdge>; readonly fileOwner: Readonly<Record<string, string>> }
 type Item = Exclude<DiagramNode, { kind: "component" }>;
@@ -16,7 +16,12 @@ const byRank: Order.Order<Ranked> = Order.combine(
 );
 const rollUp = (c: string, level: number) => (c === OUTSIDE ? c : c.split(".").slice(0, level).join("."));
 
-export function changeDiagram(B: Side, H: Side, r: Pick<Change, "files" | "decls" | "components">): Pick<Change, "headline" | "diagram"> {
+export interface Place {
+  readonly node: (id: string) => string | null;
+  readonly edge: (from: string, to: string) => { from: string; to: string } | null;
+}
+
+export function changeDiagram(B: Side, H: Side, r: Pick<Change, "files" | "decls" | "components">): Pick<Change, "headline" | "diagram"> & { place: Place } {
   const headPath = new Map(r.files.map((f) => [f.from ?? f.path, f.path]));
   const toHead = (node: string) => { const f = fileOf(node); return (headPath.get(f) ?? f) + node.slice(f.length); };
   const test = (f: Change["files"][number]) => H.files[f.path]?.test ?? B.files[f.from ?? f.path]?.test ?? false;
@@ -86,19 +91,23 @@ export function changeDiagram(B: Side, H: Side, r: Pick<Change, "files" | "decls
     drawn.set(i.id, { ...i, parent: c });
   }
 
-  const nodeOf = (d: string, S: Side) => {
-    const i = item(d) ?? (callers.has(d) ? d : undefined);
+  const nodeOf = (id: string, S: Side) => {
+    const d = declOf(id), i = item(d) ?? (callers.has(d) ? d : undefined);
     if (i && drawn.has(i)) return i;
     const owner = ownerIn(S, d);
     return owner && shown.has(box(owner)) ? box(owner) : null;
   };
+  const placeEdge = (x: string, y: string, S: Side) => {
+    const a = nodeOf(x, S), b = nodeOf(y, S);
+    if (!a || !b) return null;
+    const lifted = !drawn.has(a) || !drawn.has(b), from = lifted ? drawn.get(a)?.parent ?? a : a, to = lifted ? drawn.get(b)?.parent ?? b : b;
+    return from === to ? null : { from, to };
+  };
   const edges = new Map<string, DiagramEdge>();
   const draw = (x: Ref, change: DiagramEdge["change"]) => {
-    const S = x.side === "base" ? B : H, a = nodeOf(x.from, S), b = nodeOf(x.to, S);
-    if (!a || !b || (change === "unchanged" && !(drawn.has(a) && drawn.has(b)))) return;
-    const lifted = !drawn.has(a) || !drawn.has(b), from = lifted ? drawn.get(a)?.parent ?? a : a, to = lifted ? drawn.get(b)?.parent ?? b : b;
-    if (from === to) return;
-    const k = `${from}>${to}`, e = edges.get(k);
+    const p = placeEdge(x.from, x.to, x.side === "base" ? B : H);
+    if (!p || (change === "unchanged" && !(drawn.has(p.from) && drawn.has(p.to)))) return;
+    const { from, to } = p, k = `${from}>${to}`, e = edges.get(k);
     if (e) { if (e.change === change) edges.set(k, { ...e, count: e.count + 1 }); return; }
     edges.set(k, { from, to, change, file: fileOf(x.from), line: x.line, count: 1 });
   };
@@ -112,7 +121,7 @@ export function changeDiagram(B: Side, H: Side, r: Pick<Change, "files" | "decls
     ...drawn.values(),
   ];
   const kept = [...edges.values()].sort((a, b) => CHANGE_RANK[a.change] - CHANGE_RANK[b.change] || b.count - a.count).slice(0, GRAPH_BUDGET.edgesPerNode * leaves());
-  return { headline: headline(items.map((x) => x.item)), diagram: { nodes, edges: kept } };
+  return { headline: headline(items.map((x) => x.item)), diagram: { nodes, edges: kept }, place: { node: (id) => (fileOf(id) === id && [...drawn.keys()].find((d) => fileOf(toHead(d)) === id)) || nodeOf(id, H), edge: (from, to) => placeEdge(from, to, H) } };
 }
 
 const headline = (items: readonly Item[]) => {

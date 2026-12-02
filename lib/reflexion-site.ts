@@ -10,7 +10,7 @@ const HEADINGS: Record<ReflexionLevelId, string> = { container: "Containers", co
 export function reflexionPage(r: Reflexion, cite: CiteChip) {
   const ev: CitedMap = {};
   const short = (id: string) => id.replace(/^system\./, "");
-  const evidenceItem = (i: ReflexionRow["items"][number]) => `<li>${cite(ev, { path: i.file, start: i.line, end: i.line }, i.detail)} ${esc(i.detail)}${i.target ? ` <span class="ui-muted">→ ${esc(i.target)}${i.targetLine ? `:${i.targetLine}` : ""}</span>` : ""}</li>`;
+  const evidenceItem = (i: ReflexionRow["items"][number]) => `<li>${cite(ev, { path: i.file, start: i.line, end: i.line }, i.detail)} ${esc(i.detail)}<span class="ui-muted"> → ${esc(i.to)}${i.targetLine ? `:${i.targetLine}` : ""}</span></li>`;
   const rowHtml = (row: ReflexionRow, n: number) => {
     const kinds = Object.entries(row.byKind).map(([k, v]) => `${EDGES[k as EdgeKind]}\u00a0×${v}`).join(", ");
     const decl = `${row.why ? `<div><b>drift</b>: ${esc(row.why)}</div>` : ""}${row.declared.length

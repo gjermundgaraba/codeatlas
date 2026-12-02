@@ -203,7 +203,7 @@ export function runRules(facts: RuleFacts, head: string, parsed: ParsedRules) {
     if (exported.length) return `${s.raw} matches nothing: files import ${s.base}, but never its ${s.member}; they import ${sample(exported, 6)}`;
     return `${s.raw} matches nothing in the files or on any edge: either it is misspelt or the code has none${s.kind === "unit" ? ", or it names something inside a unit, such as a local function or a named generator, which is no unit" : ""}; look its name up with \`atlas query\` or in facts/`;
   };
-  const evidence = (es: Edge[]): EvidenceRow[] => [...es].sort((a, b) => EDGE_RANK[a.kind] - EDGE_RANK[b.kind]).slice(0, 4).map((e) => ({ file: e.file, line: e.line, kind: e.kind, what: describe(e) }));
+  const evidence = (es: Edge[]): EvidenceRow[] => [...es].sort((a, b) => EDGE_RANK[a.kind] - EDGE_RANK[b.kind]).slice(0, 4).map((e) => ({ file: e.file, line: e.line, kind: e.kind, what: describe(e), from: e.from.id, to: e.to.id }));
 
   const results = parsed.rules.map((rule): RuleResult => {
     const c = compileRule(rule, at);
