@@ -38,11 +38,11 @@ order: <n>
 
 Keep each page between 900 and 2,000 words.
 
-{{CITATIONS}}
-
-Every factual sentence, bullet and table cell about the code ends with citations. `atlas check` fails any paragraph, bullet or table row on a page that is not `kind: note` and ends without a citation, a `(facts: …)` note or an `UNVERIFIED:` mark, except a question. When a comment and the code disagree, the disagreement is a gotcha worth a sentence.
+Every factual sentence, bullet and table cell about the code ends with citations, as Citations below says; a page of `kind: note` needs none. When a comment and the code disagree, the disagreement is a gotcha worth a sentence.
 
 To show a structural answer instead of describing it, put an embed on its own line, such as `![Who provides the outbox](query:who-provides?thing=Outbox)` or `![How a request reaches the database](query:path?thing=handleRequest&to=SqlClient)` (parameters `thing`, `to`, `focus`, `types`, `tests`, `depth`, `limit`); the build renders the `atlas query` answer with its evidence. Run the query first and pin at most two or three per page, for the questions a reader of the page will ask.
+
+{{CITATIONS}}
 
 ## Done when
 

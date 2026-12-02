@@ -26,7 +26,7 @@ The CLI does everything that can be computed; agents do only what needs judgment
 
 ## Citations
 
-[`citations.md`](citations.md) holds the citation format and the test the verifier holds every claim to: the cited lines show every part of it. `atlas brief` puts it into the verifier's brief and each brief whose claims the verifier audits; read it before you fix a claim the verifier returned. Links between pages are `[[slug]]`, where the slug is the path under `content/pages/` without `.md`, such as `[[wiki/billing]]`.
+[`citations.md`](citations.md) holds the citation format and the test the verifier holds every claim to: the cited lines show every part of it. `atlas brief` puts it into the briefs; read it before you fix a claim the verifier returned. Links between pages are `[[slug]]`, where the slug is the path under `content/pages/` without `.md`, such as `[[wiki/billing]]`.
 
 ## Pipeline
 

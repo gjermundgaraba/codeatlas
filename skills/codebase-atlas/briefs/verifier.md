@@ -14,7 +14,7 @@ Your claims are given at the end of this brief, or take them from `{{ATLAS}}/bui
 
 Open the cited lines with `nl -ba <file> | sed -n '<a>,<b>p'`, then search beyond them (`rg`) for anything that contradicts the claim. A claim with empty `evidence`, such as an `omits` sentence, has nothing to open: find the code it names with `rg` and read that. Write a row only for a claim whose code you opened; the site shows every row as checked. Judge:
 
-- `confirmed`: the lines you read show every part of the claim.
+- `confirmed`: the cited lines show every part of the claim.
 - `partial`: the main point holds, but a detail is outside the cited lines, slightly off, or a count is rounded. Say which detail.
 - `wrong`: the code contradicts the claim. Say what the code does instead, with `path:line`.
 - `unsupported`: nothing you can find supports it.
