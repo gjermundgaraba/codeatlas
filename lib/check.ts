@@ -267,15 +267,20 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     current.set(v.row.key, v);
   }
   const fixedKeys = new Set(rows.fixes.flatMap(({ value }) => (value ? [value.key] : [])));
-  const audited = new Set(verdicts.map(({ row }) => row.key));
+  const auditedId = new Map(verdicts.map(({ row }) => [row.key, row.id]));
   const ids = new Set(claims.map((c) => c.id));
-  for (const { file, line, value } of rows.fixes) if (value && !audited.has(value.key)) problem(`audits/${file}`, `${file}:${line}: fix row ${value.key} matches no audit row; give it the key of the row it fixes`);
+  const checked = (id: string) => modelStats !== null || !id.startsWith("model/");
+  for (const { file, line, value } of rows.fixes) if (value && !auditedId.has(value.key)) problem(`audits/${file}`, `${file}:${line}: fix row ${value.key} matches no audit row; give it the key of the row it fixes`);
+  const fixesOfOldText = rows.fixes.filter(({ value }) => {
+    const id = value && auditedId.get(value.key);
+    return id && checked(id) && !byKey.has(value.key);
+  }).length;
   for (const { file, row } of current.values()) {
-    if (!modelStats && row.id.startsWith("model/")) continue;
+    if (!checked(row.id)) continue;
     const fixed = fixedKeys.has(row.key);
     const c = byKey.get(row.key);
     if (!c) {
-      if (!fixed && ids.has(row.id)) problem(`audits/${file}`, `${file}: audit row ${row.id} matches no current claim; re-audit the claim with a row for its current text and "supersedes": "${row.key}", or append a fix row for it`);
+      if (!fixed && ids.has(row.id)) problem(`audits/${file}`, `${file}: audit row ${row.id} (${row.verdict}) is for text no claim has now: ${JSON.stringify(row.text)}; have the verifier re-audit each claim that replaced it with a row whose "supersedes" is "${row.key}", or append {"key": "${row.key}", "fixed": true} to content/audits/fixes.jsonl`);
       continue;
     }
     audits.push({ page: c.page, claim: c.id, verdict: row.verdict, note: row.note, by: row.by, ...(fixed && { fixed }) });
@@ -284,7 +289,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
 
   const unchecked = model ? [] : (yield* loadClaims(atlas).pipe(Effect.orElseSucceed(() => []))).filter((c) => c.kind === "model" && c.head === head);
   yield* writeJSONL(atlas.build("claims.jsonl"), [...claims.map((c) => ({ head, ...c })), ...unchecked]);
-  return { head, claims, files, unverified, todos, problems, model: modelStats, modelSkipped: model ? null : modelEmbeds.map((e) => `${e.at} model:${e.view}`), audits, rules };
+  return { head, claims, files, unverified, todos, problems, model: modelStats, modelSkipped: model ? null : modelEmbeds.map((e) => `${e.at} model:${e.view}`), audits, fixesOfOldText, rules };
 });
 
 interface Use { file: string; line: number; to: string }

@@ -244,8 +244,8 @@ test("a claim audited wrong or partial, then rewritten and marked fixed or delet
   assert.equal(again.code, 0, again.out);
   assert.match(again.out, /audits: 1 audited \(1 confirmed\)/, "the latest row for a key replaces earlier ones");
 
-  f.write("content/pages/overview.md", "# Overview\n\nThe API passes each order to `saveOrder`, which keeps it in an in-memory array. ⟦packages/api/src/server.ts#L3-L6⟧\n");
-  assert.match(f.atlas("check").out, /matches no current claim/, "an unfixed row for a changed claim still needs a re-audit");
+  f.write("content/pages/overview.md", "# Overview\n\nThe API passes each order to `saveOrder`. ⟦packages/api/src/server.ts#L3-L6⟧ `saveOrder` keeps it in an in-memory array. ⟦packages/store/src/orders.ts#L3-L6⟧\n");
+  assert.match(f.atlas("check").out, /audit row overview#1 \(confirmed\) is for text no claim has now: "The API stores each order in a database table\."/, "an unfixed row for a claim split in two still needs a re-audit or a fix row");
   const rewritten = f.read("build/claims.jsonl").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((c) => c.page === "overview");
   const reaudit = { id: rewritten.id, key: rewritten.key, text: rewritten.claim, verdict: "confirmed", note: "", by: "v1", supersedes: row.key };
   f.write("content/audits/v1.jsonl", [row, reaudit].map((r) => JSON.stringify(r)).join("\n") + "\n");
@@ -256,6 +256,7 @@ test("a claim audited wrong or partial, then rewritten and marked fixed or delet
   f.write("content/audits/fixes.jsonl", JSON.stringify({ key: row.key, fixed: true }) + "\n");
   const fixed = f.atlas("check");
   assert.equal(fixed.code, 0, fixed.out);
+  assert.match(fixed.out, /audits: 1 audited \(1 confirmed\); 1 fix row marks text no claim has now/, "a fix row for rewritten text is accounted for");
   f.write("content/audits/v2.jsonl", JSON.stringify({ id: modelClaim.id, key: modelClaim.key, text: modelClaim.claim, verdict: "confirmed", note: "", by: "v2" }) + "\n");
   const built = f.atlas("build", "--no-model");
   assert.equal(built.code, 0, `--no-model skips the model's audit rows with the model: ${built.out}`);

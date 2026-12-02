@@ -239,7 +239,8 @@ function report(r: CheckResult) {
     console.log(`  ${at}: ${[f?.claims !== undefined && plural(f.claims, "claim"), f?.size, mine ? plural(mine, "problem") : "no problems", waiting && `${waiting} pending`].filter(Boolean).join("; ")}`);
   }
   if (r.modelSkipped) console.log(`model: not checked (--no-model): model evidence, reflexion and ${r.modelSkipped.length} model: embeds${r.modelSkipped.length ? ` (${r.modelSkipped.join(", ")})` : ""}; model audit rows pass unmatched until the full \`atlas check\` matches them to model claims, and build/claims.jsonl keeps the model claims of the last full check`);
-  if (r.audits.length) console.log(`audits: ${describeAudits(r.audits)}`);
+  const audits = [r.audits.length && describeAudits(r.audits), r.fixesOfOldText && `${plural(r.fixesOfOldText, "fix row marks", "fix rows mark")} text no claim has now`].filter(Boolean);
+  if (audits.length) console.log(`audits: ${audits.join("; ")}`);
   if (r.unverified) console.log(`UNVERIFIED markers: ${r.unverified}`);
   if (r.todos.length) console.log(`TODO markers: ${r.todos.length} (${r.todos.join(", ")})`);
   if (r.rules) console.log(`rules: ${r.rules.summary.rules} (${describeRules(r.rules.summary)}); details in build/rules.json and \`atlas rules\``);
