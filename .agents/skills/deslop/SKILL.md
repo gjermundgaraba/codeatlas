@@ -27,7 +27,7 @@ Deliver diagnosis and evidence. Do not prescribe replacements, implementation st
 ## Output
 
 - Lead with findings, ordered by practical impact, or say there are no slop findings.
-- For each finding, include a file reference, the unnecessary mechanism, the behavior it currently supports, and evidence that its complexity is avoidable. Explain the maintenance or comprehension cost, relevant constraints, and unresolved assumptions without prescribing an edit.
+- For each finding, include a file reference, the unnecessary mechanism, the behavior it currently supports, and evidence that its complexity is avoidable. Explain the maintenance or comprehension cost, relevant constraints, and unresolved assumptions.
 - Report any skipped or unfinished coverage and the reason.
 
 ## What to look for
