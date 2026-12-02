@@ -9,6 +9,9 @@ before(() => {
   f = makeFixture();
   const config = JSON.parse(f.read("atlas.json"));
   f.write("atlas.json", JSON.stringify({ ...config, model: { containers: [{ id: "store", title: "Store", paths: ["packages/store/"] }, { id: "api", title: "API", paths: ["packages/api/"] }], components: [{ container: "api", id: "src", title: "API", paths: ["packages/api/"] }] } }));
+  f.writeRepo("packages/api/src/report.ts", 'import { db } from "../../store/src/db.js";\n\nexport const count = () => db.length;\n');
+  f.git("add", "-A");
+  f.git("commit", "-qm", "Count orders");
   assert.equal(f.atlas("analyze").code, 0);
   f.write("content/pages/orders.md", "# Orders\n\nsaveOrder pushes the order. ⟦packages/store/src/orders.ts#L3-L4⟧\n\nIt returns the id. ⟦packages/store/src/orders.ts#L5⟧\n\nhealth says ok. ⟦packages/api/src/health.ts#L1-L3⟧\n");
   const c = f.atlas("check", "--no-model");
@@ -17,6 +20,7 @@ before(() => {
   f.writeRepo("packages/billing/package.json", JSON.stringify({ name: "@shop/billing" }));
   f.writeRepo("packages/billing/src/invoice.ts", 'import { saveOrder } from "../../store/src/orders.js";\n\nexport const invoice = saveOrder;\n');
   f.writeRepo("packages/store/src/orders.ts", 'import { db } from "./db.js";\nimport { record } from "./audit/log.js";\n\nexport function saveOrder(order: { id: string }) {\n  db.push(order);\n  record("saved " + order.id);\n  return order.id;\n}\n\nexport function idOf(order: { id: string }) {\n  return order.id;\n}\n');
+  f.writeRepo("packages/store/src/db.ts", "export const db: { id: string }[] = [];\n\nexport function clear() {\n  db.length = 0;\n}\n");
   fs.rmSync(path.join(f.repo, "packages/api/src/health.ts"));
   f.git("add", "-A");
   f.git("commit", "-qm", "Audit every saved order");
@@ -46,7 +50,7 @@ test("draws the changed declarations, the added and deleted files, and the uncha
 
 test("sorts declarations into added, edited and removed", () => {
   const by = Object.fromEntries(r.decls.map((d) => [d.name, d.change]));
-  assert.deepEqual(by, { record: "added", invoice: "added", idOf: "added", saveOrder: "edited", health: "removed" });
+  assert.deepEqual(by, { record: "added", invoice: "added", idOf: "added", clear: "added", saveOrder: "edited", health: "removed" });
 });
 
 test("claims citing a deleted file are stale, and refresh relinks only a block it finds once", () => {
@@ -62,7 +66,10 @@ test("claims citing a deleted file are stale, and refresh relinks only a block i
 test("orders review from the component others depend on", () => {
   const order = r.review.map((g) => g.component);
   assert.ok(order.indexOf("store.audit") < order.indexOf("store.src"), order.join(", "));
-  assert.deepEqual(r.blast.entries.map((e) => e.label), ["handleRequest"]);
+});
+
+test("the blast radius follows uses of the changed declarations, not imports of their file", () => {
+  assert.deepEqual(r.blast.entries.map((e) => e.label), ["handleRequest"], "report.ts imports db.ts but uses only the unchanged db");
   assert.deepEqual(r.blast.tree.edges.map((e) => `${e.from} -> ${e.to}`), ["packages/api/src/server.ts#handleRequest -> packages/store/src/orders.ts#saveOrder"]);
 });
 

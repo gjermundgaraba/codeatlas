@@ -1,6 +1,6 @@
-import { declOf, entryId, entryNamed, findScopes, nearNameHint, type Decl, type Def, type Entry, type FileEdge, type FileRecord, type Graph, type Layer, type Names, type Service, type Units } from "./facts.ts";
+import { declOf, entryId, entryNamed, findScopes, nearNameHint, type Decl, type Def, type Entry, type FileEdge, type FileRecord, type Graph, type Layer, type Names, type Service, type Units, type EdgeKind } from "./facts.ts";
 import { cycles, layerOrder, lift, pageRank } from "./digraph.ts";
-import { EDGES, EDGE_RANK, finestEdges, follows, importGraph, typeOnly, type EdgeKind } from "./edges.ts";
+import { EDGES, EDGE_RANK, finestEdges, follows, importGraph, typeOnly } from "./edges.ts";
 
 type IndexFile = Pick<FileRecord, "module" | "test" | "loc"> & { defs: readonly Pick<Def, "name" | "start">[] };
 export interface IndexFacts {

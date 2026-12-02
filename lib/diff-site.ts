@@ -8,7 +8,7 @@ import { loadChangeNarration, type ChangeNarration } from "./content.ts";
 import { lineTotals } from "./diff.ts";
 import { siteScript } from "./site-script.ts";
 import { chip, code, commitChip, figure, island, withCode } from "./html.ts";
-import { EDGES, type EdgeKind } from "./edges.ts";
+import { EDGES } from "./edges.ts";
 
 type Rev = "base" | "head";
 
@@ -71,13 +71,14 @@ const renderChange = (atlas: Atlas, r: Change, story: ChangeNarration | undefine
     ? `<div id="change-diagram">${figure(drawFigure(`change-${r.id}`, title, yield* layoutGraph({ boxes, arrows }), (k) => k), "Dashed boxes are components, with the declarations and files the change adds (green), edits (blue) and removes (red) inside, and unchanged code that uses what it edits (gray). Blue arrows are references the change adds, dashed arrows ones it removes. Select a box or an arrow for its code.", title)}</div>`
     : `<p class="dg-heading">${withCode(title)}</p>`;
 
-  const changeOf = new Map<string, Changed>([...r.files.map((f) => [f.path, f.change] as const), ...r.decls.map((d) => [d.id, d.change] as const)]);
   const tree = r.blast.tree, drawnEntries = tree.nodes.filter((n) => n.role === "entry").length;
   const treeBoxes = tree.nodes.map((n): Box<string> => {
-    const change = changeOf.get(n.id) ?? "edited", where = n.file.split("/").pop();
-    return { id: n.id, title: n.name === "(top-level)" ? "top-level code" : n.name, sub: n.role === "entry" ? "entry point" : n.role === "changed" ? `${CHANGE_WORD[change]} · ${where}` : `${n.names.slice(0, 2).join(", ")}${n.names.length > 2 ? ` +${n.names.length - 2}` : ""}`, paint: n.role === "changed" ? changePaint(change) : themedBox(n.role === "entry"), ref: evKey("head", n.file, n.line) };
+    const base = { id: n.id, ref: evKey("head", n.file, n.line) };
+    if (n.role === "changed") return { ...base, title: n.name === "(top-level)" ? "top-level code" : n.name, sub: `${CHANGE_WORD[n.change]} · ${n.file.split("/").pop()}`, paint: changePaint(n.change) };
+    if (n.role === "entry") return { ...base, title: n.label, sub: n.kind === "Entry" ? "entry point" : `${n.kind}, nothing uses it`, paint: themedBox(true) };
+    return { ...base, title: n.file.split("/").pop()!, sub: `${n.names.slice(0, 2).join(", ")}${n.names.length > 2 ? ` +${n.names.length - 2}` : ""}`, paint: themedBox() };
   });
-  const treeArrows = tree.edges.map((e): Arrow<string> => ({ from: e.from, to: e.to, label: EDGES[e.kind as EdgeKind], line: "solid", color: themedLine(), ref: evKey("head", e.file, e.line) }));
+  const treeArrows = tree.edges.map((e): Arrow<string> => ({ from: e.from, to: e.to, label: EDGES[e.kind], line: "solid", color: themedLine(), ref: evKey("head", e.file, e.line) }));
   const treeTitle = `How the changed code is reached from ${plural(drawnEntries, "entry point")}`;
   const blast = `<h2>Who it can break</h2><p>${plural(r.blast.files, "other file")} use the changed code${r.blast.entries.length ? `, from ${plural(r.blast.entries.length, "entry point")}${drawnEntries < r.blast.entries.length ? `; ${drawnEntries} are drawn` : ""}` : ", and no entry point reaches it"}.</p>
 ${treeBoxes.length ? figure(drawFigure(`blast-${r.id}`, treeTitle, yield* layoutGraph({ boxes: treeBoxes, arrows: treeArrows, direction: "UP" }), (k) => k), "Each entry point (blue) reaches the changed code (green when added, blue when edited) along its shortest path, nearest first. Unchanged code on a path is one box per file, named by the declarations the path passes through. Arrows point from a user to what it uses. Select a box or an arrow for its code.", treeTitle) : ""}`;

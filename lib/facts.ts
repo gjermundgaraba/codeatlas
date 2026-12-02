@@ -195,7 +195,14 @@ const DiagramNode = Schema.Union([
 export type DiagramNode = typeof DiagramNode.Type;
 const DiagramEdge = Schema.Struct({ from: Str, to: Str, change: Schema.Literals(["added", "removed", "unchanged"]), file: Str, line: Num, count: Num });
 export type DiagramEdge = typeof DiagramEdge.Type;
-const BlastNode = Schema.Struct({ id: Str, name: Str, file: Str, line: Num, role: Schema.Literals(["changed", "between", "entry"]), names: Strings });
+export const EDGE_KINDS = ["needs", "wires", "runs", "provides", "provided-by", "ref", "import", "package", "member", "ref-type", "import-type", "package-type"] as const;
+const EdgeKind = Schema.Literals(EDGE_KINDS);
+export type EdgeKind = typeof EdgeKind.Type;
+const BlastNode = Schema.Union([
+  Schema.Struct({ role: Schema.Literal("changed"), id: Str, name: Str, change: Changed, file: Str, line: Num }),
+  Schema.Struct({ role: Schema.Literal("between"), id: Str, names: Strings, file: Str, line: Num }),
+  Schema.Struct({ role: Schema.Literal("entry"), id: Str, kind: Str, label: Str, file: Str, line: Num }),
+]);
 export type BlastNode = typeof BlastNode.Type;
 export const Change = Schema.Struct({
   id: Str, base: Str, head: Str, title: Str, headline: Str, date: Str, commits: Num,
@@ -207,7 +214,7 @@ export const Change = Schema.Struct({
   blast: Schema.Struct({
     files: Num,
     entries: Schema.Array(Schema.Struct({ kind: Str, label: Str, file: Str, line: Num, steps: Num })),
-    tree: Schema.Struct({ nodes: Schema.Array(BlastNode), edges: Schema.Array(Schema.Struct({ from: Str, to: Str, kind: Str, file: Str, line: Num })) }),
+    tree: Schema.Struct({ nodes: Schema.Array(BlastNode), edges: Schema.Array(Schema.Struct({ from: Str, to: Str, kind: EdgeKind, file: Str, line: Num })) }),
   }),
   risks: Schema.Struct({
     newCycles: Schema.Array(Strings),

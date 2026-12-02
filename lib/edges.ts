@@ -1,12 +1,11 @@
-import { entryId, type Entry, type FileEdge, type Files, type Graph, type Ref, type Units } from "./facts.ts";
+import { EDGE_KINDS, entryId, type EdgeKind, type Entry, type FileEdge, type Files, type Graph, type Ref, type Units } from "./facts.ts";
 import type { Digraph } from "./digraph.ts";
 
 export const EDGES = {
   needs: "needs", wires: "wires in", runs: "runs", provides: "provides", "provided-by": "is provided by", ref: "uses", import: "imports",
   package: "imports package", member: "has member", "ref-type": "uses the type", "import-type": "imports types from", "package-type": "imports types from package",
-} as const;
-export type EdgeKind = keyof typeof EDGES;
-export const EDGE_RANK = Object.fromEntries(Object.keys(EDGES).map((k, i) => [k, i])) as Record<EdgeKind, number>;
+} as const satisfies Record<EdgeKind, string>;
+export const EDGE_RANK = Object.fromEntries(EDGE_KINDS.map((k, i) => [k, i])) as Record<EdgeKind, number>;
 export const typeOnly = (k: EdgeKind) => k.endsWith("-type");
 export const follows = (k: EdgeKind, types: boolean) => k !== "provides" && (types || !typeOnly(k));
 export const declName = (id: string) => id.split("#")[1] ?? id;

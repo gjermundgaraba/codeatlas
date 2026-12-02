@@ -69,7 +69,6 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title
   const touches = (a: number, b: number, [x, y]: Range) => (y >= x ? a <= y && b >= x : x >= a && x <= b);
 
   const decls: Types.Mutable<Change["decls"]> = [];
-  const touched = new Set<string>();
   const declsIn = Map.groupBy(Object.values(H.graph.decls).filter((d) => d.name !== "(top-level)"), (d) => d.file);
   const ownLines = (d: Decl, [x, y]: Range) => d.name !== "(top-level)" || Array.from({ length: Math.max(1, y - x + 1) }, (_, i) => x + i).some((l) => !declsIn.get(d.file)?.some((o) => l >= o.start && l <= o.end));
   for (const [k, d] of Object.entries(H.graph.decls)) {
@@ -77,7 +76,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title
     if (!f) continue;
     const was = B.graph.decls[`${oldPath(f)}#${d.name}`];
     const change = !was ? "added" : f.hunks.some((h) => touches(d.start, d.end, h.new) && ownLines(d, h.new)) ? "edited" : null;
-    if (change) { decls.push({ id: k, file: d.file, name: d.name, kind: d.kind, change, start: d.start, end: d.end }); touched.add(k); }
+    if (change) { decls.push({ id: k, file: d.file, name: d.name, kind: d.kind, change, start: d.start, end: d.end }); }
   }
   const renamedFrom = new Map(files.filter((f) => f.from).map((f) => [f.from!, f.path]));
   for (const [k, d] of Object.entries(B.graph.decls)) {
@@ -112,8 +111,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title
   const headComps = new Set(Object.values(H.owner)), baseComps = new Set(Object.values(B.owner));
   for (const c of comps.values()) c.change = !baseComps.has(c.id) ? "added" : !headComps.has(c.id) ? "removed" : "edited";
 
-  const declared = new Set(Object.values(H.graph.decls).map((d) => d.file));
-  const blastRadius = blast(H, [...touched, ...files.filter((f) => H.files[f.path] && !declared.has(f.path)).map((f) => f.path)]);
+  const blastRadius = blast(H, new Map([...files.map((f) => [f.path, f.change] as const), ...decls.filter((d) => d.change !== "removed").map((d) => [d.id, d.change] as const)]));
 
   const compCycles = (S: Snapshot) => cycles(lift(importGraph(S.files, S.fileEdges, { types: false }), (f) => S.owner[f]));
   const baseCycles = new Set(compCycles(B).map((c) => c.join(",")));
