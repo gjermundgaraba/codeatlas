@@ -12,12 +12,12 @@ import { cycles, layerOrder, lift } from "./digraph.ts";
 import { EDGES, importGraph } from "./edges.ts";
 import { parseRules, ruleFacts, runRules, violationLabel } from "./rules.ts";
 import { OUTSIDE, type Change, type Decl, type FileEdge } from "./facts.ts";
-import { reflexion } from "./reflexion.ts";
-import { changeDiagram } from "./change-diagram.ts";
+import { reflexion, type ReflexionRow } from "./reflexion.ts";
+import { changeDiagram, type Mark } from "./change-diagram.ts";
 import { blast } from "./blast.ts";
 
 const COUPLING_MIN = 50;
-const LIMIT = 40;
+const PARTNERS = 10;
 
 type Snapshot = Effect.Success<ReturnType<typeof snapshot>>;
 type Range = readonly [number, number];
@@ -115,32 +115,46 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title
 
   const compCycles = (S: Snapshot) => cycles(lift(importGraph(S.files, S.fileEdges, { types: false }), (f) => S.owner[f]));
   const baseCycles = new Set(compCycles(B).map((c) => c.join(",")));
-  const newCycles = compCycles(H).filter((c) => !baseCycles.has(c.join(",")));
+  const cycleEdges = (c: readonly string[]) => H.fileEdges.filter((e) => !e.typeOnly && !H.files[e.from]?.test && c.includes(H.owner[e.from]) && c.includes(H.owner[e.to]) && H.owner[e.from] !== H.owner[e.to]);
+  const allCycles = compCycles(H).filter((c) => !baseCycles.has(c.join(",")));
 
-  let rulesBroken: Change["risks"]["rulesBroken"] = null;
+  let allRules: NonNullable<Change["risks"]["rulesBroken"]> | null = null;
   const rulesFile = atlas.content("rules.md");
   if (yield* exists(rulesFile)) {
     const text = yield* readText(rulesFile);
     const keys = (S: Snapshot) => new Map(runRules(S.rules, S.rev, parseRules(text)).rules.flatMap((r) => r.violations.map((v) => [`${r.id}\t${violationLabel(v)}`, { rule: r.id, statement: r.statement, ...v }])));
     const kb = keys(B);
-    rulesBroken = [...keys(H)].filter(([k]) => !kb.has(k)).map(([, v]) => ({ rule: v.rule, statement: v.statement, what: violationLabel(v), evidence: v.evidence.slice(0, 3) }));
+    allRules = [...keys(H)].filter(([k]) => !kb.has(k)).map(([, v]) => ({ rule: v.rule, statement: v.statement, what: violationLabel(v), evidence: v.evidence.slice(0, 3) }));
   }
 
-  let divergences: Change["risks"]["divergences"] = null;
+  let allDivergences: { from: string; to: string; items: ReflexionRow["items"] }[] | null = null;
   const model = yield* readJSON(atlas.build("likec4-model.json"), null);
   if (model) {
     const rows = (S: Snapshot) => { const r = reflexion(atlas.config, model, { ...S, head: S.rev }); return new Map(Object.values(r.levels).flat().filter((x) => !x.declared.length && !x.via.length && !x.weak).map((x) => [`${x.level}\t${x.from}\t${x.to}`, x])); };
-    const rb = rows(B);
-    divergences = [...rows(H)].filter(([k]) => !rb.has(k)).map(([, x]) => ({ level: x.level, from: x.from, to: x.to, evidence: x.items.slice(0, 3).map((i) => ({ file: i.file, line: i.line, detail: i.detail })) }));
+    const rb = rows(B), ownerOf = (id: string) => H.fileOwner[id.split("#")[0]] ?? id;
+    const items = new Set([...rows(H)].filter(([k]) => !rb.has(k)).flatMap(([, x]) => x.items));
+    allDivergences = [...Map.groupBy(items, (i) => `${ownerOf(i.from)}>${ownerOf(i.to)}`).values()].map((is) => ({ from: ownerOf(is[0].from), to: ownerOf(is[0].to), items: is })).filter((d) => d.from !== d.to);
   }
 
   const { coupling } = yield* gitSignals(H.a.git, H.files, H.fileEdges, atlas.config.gitMonths);
   const changed = new Set(files.map((f) => f.path));
-  const missingPartners: Types.Mutable<Change["risks"]["missingPartners"]> = [];
+  const coChanges: Types.Mutable<Change["risks"]["missingPartners"]> = [];
   for (const c of coupling) {
     if (c.degree < COUPLING_MIN) continue;
-    for (const [a, b] of [[c.entity, c.coupled], [c.coupled, c.entity]]) if (changed.has(a) && !changed.has(b) && H.files[b] !== undefined) missingPartners.push({ changed: a, partner: b, degree: c.degree, shared: c.shared, imports: c.imports });
+    for (const [a, b] of [[c.entity, c.coupled], [c.coupled, c.entity]]) if (changed.has(a) && !changed.has(b) && H.files[b] !== undefined) coChanges.push({ changed: a, partner: b, degree: c.degree, shared: c.shared, imports: c.imports });
   }
+  const partners = coChanges.sort((a, b) => b.degree - a.degree).slice(0, PARTNERS);
+
+  const marks: Mark[] = [
+    ...allCycles.map((c) => ({ of: c, risk: { kind: "cycle" } as const, ends: cycleEdges(c) })),
+    ...(allRules ?? []).map((v) => ({ of: v, risk: { kind: "rule", rule: v.rule } as const, ends: v.evidence })),
+    ...(allDivergences ?? []).map((d) => ({ of: d, risk: { kind: "undeclared" } as const, ends: d.items })),
+  ];
+  const { placed, ...drawing } = changeDiagram(B, H, { files, decls, components: [...comps.values()] }, marks, partners);
+  const newCycles = allCycles.filter((c) => !placed.has(c));
+  const rulesBroken = allRules && allRules.filter((v) => !placed.has(v));
+  const divergences = allDivergences && allDivergences.filter((d) => !placed.has(d)).map((d) => ({ from: d.from, to: d.to, evidence: d.items.slice(0, 3).map((i) => ({ file: i.file, line: i.line, detail: i.detail })) }));
+  const missingPartners = partners.filter((m) => !placed.has(m));
 
   let claims: Change["risks"]["staleClaims"] = null;
   const all = yield* loadClaims(atlas);
@@ -156,9 +170,9 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title
 
   const result: Change = {
     id, base, head, title, date: (yield* atlas.git("log", "-1", "--format=%cI", head)).trim(), commits: +(yield* atlas.git("rev-list", "--count", `${base}..${head}`)).trim(),
-    files, decls, components: [...comps.values()], ...changeDiagram(B, H, { files, decls, components: [...comps.values()] }), edgesAdded, edgesRemoved,
+    files, decls, components: [...comps.values()], ...drawing, edgesAdded, edgesRemoved,
     blast: blastRadius,
-    risks: { newCycles, rulesBroken, divergences, missingPartners: missingPartners.sort((a, b) => b.degree - a.degree).slice(0, LIMIT), staleClaims: claims },
+    risks: { newCycles, rulesBroken, divergences, missingPartners, staleClaims: claims },
     review: filesByComp,
   };
   yield* writeJSON(atlas.facts("changes", `${id}.json`), result);
@@ -177,10 +191,12 @@ export function diffText(r: Change) {
   for (const e of r.edgesRemoved) L.push(`  removed dependency ${e.from} -> ${e.to}`);
   L.push(`blast: ${plural(r.blast.files, "other file")} use the change, reached from ${plural(r.blast.roots.length, "root")}${r.blast.roots.length ? ": " + r.blast.roots.slice(0, 6).map((x) => `${x.label} (${plural(x.steps, "step")})`).join(", ") : ""}`);
   const k = r.risks;
+  for (const e of r.diagram.edges) for (const x of e.risks) L.push(`risk: ${x.kind === "rule" ? `breaks rule ${x.rule}` : x.kind === "cycle" ? "closes a new cycle" : "dependency the model does not declare"}: ${e.from} -> ${e.to}  (${e.file}:${e.line})`);
+  for (const n of r.diagram.nodes) if (n.kind === "partner") for (const w of n.with) L.push(`risk: ${w.changed} changed without ${n.id} (together in ${w.degree}% of their commits${w.imports ? "" : ", no import between them"})`);
   for (const c of k.newCycles) L.push(`risk: new cycle ${c.join(" <-> ")}`);
   for (const v of k.rulesBroken ?? []) L.push(`risk: rule ${v.rule} newly broken: ${v.what}`);
-  for (const d of k.divergences ?? []) L.push(`risk: new divergence (${d.level}) ${d.from} -> ${d.to}`);
-  for (const m of k.missingPartners.slice(0, 10)) L.push(`risk: ${m.changed} changed without ${m.partner} (together in ${m.degree}% of their commits${m.imports ? "" : ", no import between them"})`);
+  for (const d of k.divergences ?? []) L.push(`risk: dependency the model does not declare: ${d.from} -> ${d.to}${d.evidence[0] ? `  (${d.evidence[0].file}:${d.evidence[0].line})` : ""}`);
+  for (const m of k.missingPartners) L.push(`risk: ${m.changed} changed without ${m.partner} (together in ${m.degree}% of their commits${m.imports ? "" : ", no import between them"})`);
   if (k.staleClaims?.length) L.push(`atlas: ${plural(k.staleClaims.length, "claim")} cite lines this change edits`);
   return L.join("\n");
 }

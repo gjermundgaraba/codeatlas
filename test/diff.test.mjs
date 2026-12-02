@@ -48,6 +48,18 @@ test("draws the changed declarations, the added and deleted files, and the uncha
   assert.equal(edge["packages/api/src/server.ts#handleRequest -> packages/store/src/orders.ts#saveOrder"], "unchanged");
 });
 
+test("marks a broken rule and an undeclared dependency on the arrow their code lands on, and lists neither again", () => {
+  f.write("content/rules.md", "## orders-stay-quiet\n\nOrders never log.\n\nReason: orders stay pure ⟦README.md#L3⟧.\n\n```rule\nforbid: path:packages/store/src/orders.ts -> path:packages/store/src/audit/**\n```\n");
+  const d = f.atlas("diff", "HEAD~1..HEAD", "--id", "rules", "--json");
+  fs.rmSync(path.join(f.dir, "content/rules.md"));
+  assert.equal(d.code, 0, d.out);
+  const edge = JSON.parse(d.out).diagram.edges.find((e) => e.from === "packages/store/src/orders.ts#saveOrder" && e.to === "packages/store/src/audit/log.ts");
+  assert.deepEqual(edge.risks.map((x) => x.kind).sort(), ["rule", "undeclared"]);
+  const page = f.read("build/changes/rules.html");
+  assert.match(page, /aria-label="new, breaks orders-stay-quiet, undeclared"/, "both risks stay visible on one arrow");
+  assert.doesNotMatch(page, /Breaks rule|does not declare: /, "a risk drawn on the diagram is not listed again");
+});
+
 test("sorts declarations into added, edited and removed", () => {
   const by = Object.fromEntries(r.decls.map((d) => [d.name, d.change]));
   assert.deepEqual(by, { record: "added", invoice: "added", idOf: "added", clear: "added", saveOrder: "edited", health: "removed" });

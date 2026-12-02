@@ -12,6 +12,8 @@ export interface Box<R> {
   readonly paint: Paint;
   readonly children?: ReadonlyArray<Box<R>> | undefined;
   readonly ref?: R | undefined;
+  readonly line?: "dashed" | "dotted" | undefined;
+  readonly mark?: boolean | undefined;
 }
 export interface Arrow<R> {
   readonly from: string;
@@ -22,6 +24,7 @@ export interface Arrow<R> {
   readonly head?: boolean | undefined;
   readonly tail?: boolean | undefined;
   readonly ref?: R | undefined;
+  readonly mark?: boolean | undefined;
 }
 export interface Graph<R> { readonly boxes: ReadonlyArray<Box<R>>; readonly arrows: ReadonlyArray<Arrow<R>>; readonly direction?: "DOWN" | "UP" | "RIGHT" | "LEFT" | undefined }
 
@@ -218,7 +221,8 @@ export const drawFigure = <R>(id: string, title: string, laid: Laid<R>, cite: (r
   const marker = (color: string) => `dg-${id.replace(/[^\w-]/g, "_")}-${colors.indexOf(color)}`;
   const cited = (ref: R | undefined, label: string, at: string, inner: string) =>
     ref === undefined ? `<g${at}>${inner}</g>` : `<g class="cite dg-cite" tabindex="0" role="button" aria-label="${esc(label)}" data-k="${esc(cite(ref))}"${at}>${inner}</g>`;
-  const node = (b: Box<R>) => ` data-node="${esc(b.id)}"`, ends = (a: Arrow<R>) => ` data-from="${esc(a.from)}" data-to="${esc(a.to)}"`;
+  const mark = (x: { mark?: boolean | undefined }) => (x.mark ? ` data-mark` : "");
+  const node = (b: Box<R>) => ` data-node="${esc(b.id)}"${mark(b)}`, ends = (a: Arrow<R>) => ` data-from="${esc(a.from)}" data-to="${esc(a.to)}"${mark(a)}`;
   const groups: string[] = [], titles: string[] = [], boxes: string[] = [];
   for (const { box: b, x, y, w, h, titleX = x + PAD } of laid.boxes) {
     const rect = `<rect x="${px(x)}" y="${px(y)}" width="${px(w)}" height="${px(h)}" rx="6" fill="${b.paint.fill}"${b.paint.opacity === undefined ? "" : ` fill-opacity="${b.paint.opacity}"`} stroke="${b.paint.stroke}"`;
@@ -229,7 +233,7 @@ export const drawFigure = <R>(id: string, title: string, laid: Laid<R>, cite: (r
     }
     const t = text(b);
     boxes.push(cited(b.ref, b.sub ? `${b.title} · ${b.sub}` : b.title, node(b),
-      `${b.tip ? `<title>${esc(b.tip)}</title>` : ""}${rect}/><text class="dg-name" fill="${b.paint.text}">${tspans(t.title, x + PAD, y + PAD + TITLE.px, TITLE)}</text>${t.sub.length ? `<text class="dg-sub" fill="${b.paint.sub}">${tspans(t.sub, x + PAD, y + PAD + t.title.length * TITLE.line + SMALL.px, SMALL)}</text>` : ""}`));
+      `${b.tip ? `<title>${esc(b.tip)}</title>` : ""}${rect}${b.line ? DASH[b.line] : ""}/><text class="dg-name" fill="${b.paint.text}">${tspans(t.title, x + PAD, y + PAD + TITLE.px, TITLE)}</text>${t.sub.length ? `<text class="dg-sub" fill="${b.paint.sub}">${tspans(t.sub, x + PAD, y + PAD + t.title.length * TITLE.line + SMALL.px, SMALL)}</text>` : ""}`));
   }
   const wires = laid.wires.map(({ points, arrow: a }) => {
     const d = `M${points.map((p) => `${px(p.x)},${px(p.y)}`).join("L")}`;

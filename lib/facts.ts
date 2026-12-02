@@ -176,7 +176,7 @@ export type Clusters = typeof Clusters.Type;
 export const clustered = (c: typeof Clustering.Type) => ("skipped" in c ? null : c);
 export const Owners = Lookup;
 
-export const EvidenceRow = Schema.Struct({ file: Str, line: Num, kind: Str, what: Str });
+export const EvidenceRow = Schema.Struct({ file: Str, line: Num, kind: Str, what: Str, from: Str, to: Str });
 export type EvidenceRow = typeof EvidenceRow.Type;
 const Span = Schema.Tuple([Num, Num]);
 const CompEdge = Schema.Struct({ from: Str, to: Str, file: Str, line: Num, detail: Str, count: Num });
@@ -191,9 +191,12 @@ const DiagramNode = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("component"), id: Str, change: Shown, hidden: Num }),
   Schema.Struct({ kind: Schema.Literal("declaration"), ...Placed }),
   Schema.Struct({ kind: Schema.Literal("file"), ...Placed, names: Strings }),
+  Schema.Struct({ kind: Schema.Literal("partner"), id: Str, parent: Schema.NullOr(Str), with: Schema.Array(Schema.Struct({ node: Str, changed: Str, degree: Num, imports: Schema.Boolean })) }),
 ]);
 export type DiagramNode = typeof DiagramNode.Type;
-const DiagramEdge = Schema.Struct({ from: Str, to: Str, change: Schema.Literals(["added", "removed", "unchanged"]), file: Str, line: Num, count: Num });
+const EdgeRisk = Schema.Union([Schema.Struct({ kind: Schema.Literals(["undeclared", "cycle"]) }), Schema.Struct({ kind: Schema.Literal("rule"), rule: Str })]);
+export type EdgeRisk = typeof EdgeRisk.Type;
+const DiagramEdge = Schema.Struct({ from: Str, to: Str, change: Schema.Literals(["added", "removed", "unchanged"]), file: Str, line: Num, count: Num, risks: Schema.Array(EdgeRisk) });
 export type DiagramEdge = typeof DiagramEdge.Type;
 export const EDGE_KINDS = ["needs", "wires", "runs", "provides", "provided-by", "ref", "import", "package", "member", "ref-type", "import-type", "package-type"] as const;
 const EdgeKind = Schema.Literals(EDGE_KINDS);
@@ -219,7 +222,7 @@ export const Change = Schema.Struct({
   risks: Schema.Struct({
     newCycles: Schema.Array(Strings),
     rulesBroken: Schema.NullOr(Schema.Array(Schema.Struct({ rule: Str, statement: Str, what: Str, evidence: Schema.Array(EvidenceRow) }))),
-    divergences: Schema.NullOr(Schema.Array(Schema.Struct({ level: Str, from: Str, to: Str, evidence: Schema.Array(Schema.Struct({ file: Str, line: Num, detail: Str })) }))),
+    divergences: Schema.NullOr(Schema.Array(Schema.Struct({ from: Str, to: Str, evidence: Schema.Array(Schema.Struct({ file: Str, line: Num, detail: Str })) }))),
     missingPartners: Schema.Array(Schema.Struct({ changed: Str, partner: Str, degree: Num, shared: Num, imports: Schema.Boolean })),
     staleClaims: Schema.NullOr(Schema.Array(Schema.Struct({ id: Str, page: Str, claim: Str }))),
   }),

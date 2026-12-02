@@ -1,9 +1,10 @@
 import * as Order from "effect/Order";
 import { GRAPH_BUDGET, plural } from "./util.ts";
-import { OUTSIDE, type Change, type DiagramEdge, type DiagramNode, type FileEdge, type Files, type Graph, type Shown } from "./facts.ts";
+import { OUTSIDE, declOf, type Change, type DiagramEdge, type EdgeRisk, type DiagramNode, type FileEdge, type Files, type Graph, type Shown } from "./facts.ts";
 
 interface Side { readonly graph: Graph; readonly files: Files; readonly fileEdges: ReadonlyArray<FileEdge>; readonly fileOwner: Readonly<Record<string, string>> }
-type Item = Exclude<DiagramNode, { kind: "component" }>;
+type Item = Extract<DiagramNode, { kind: "declaration" | "file" }>;
+type Partner = Extract<DiagramNode, { kind: "partner" }>;
 type Ranked = { readonly id: string; readonly rank: readonly [number, number, number, number] };
 type Ref = { from: string; to: string; line: number; side: "base" | "head" };
 
@@ -16,7 +17,10 @@ const byRank: Order.Order<Ranked> = Order.combine(
 );
 const rollUp = (c: string, level: number) => (c === OUTSIDE ? c : c.split(".").slice(0, level).join("."));
 
-export function changeDiagram(B: Side, H: Side, r: Pick<Change, "files" | "decls" | "components">): Pick<Change, "headline" | "diagram"> {
+export interface Mark { readonly of: object; readonly risk: EdgeRisk; readonly ends: ReadonlyArray<{ readonly from: string; readonly to: string }> }
+export type CoChange = Pick<Change["risks"]["missingPartners"][number], "changed" | "partner" | "degree" | "imports">;
+
+export function changeDiagram(B: Side, H: Side, r: Pick<Change, "files" | "decls" | "components">, marks: readonly Mark[], partners: readonly CoChange[]): Pick<Change, "headline" | "diagram"> & { placed: ReadonlySet<object> } {
   const headPath = new Map(r.files.map((f) => [f.from ?? f.path, f.path]));
   const toHead = (node: string) => { const f = fileOf(node); return (headPath.get(f) ?? f) + node.slice(f.length); };
   const test = (f: Change["files"][number]) => H.files[f.path]?.test ?? B.files[f.from ?? f.path]?.test ?? false;
@@ -86,21 +90,25 @@ export function changeDiagram(B: Side, H: Side, r: Pick<Change, "files" | "decls
     drawn.set(i.id, { ...i, parent: c });
   }
 
-  const nodeOf = (d: string, S: Side) => {
-    const i = item(d) ?? (callers.has(d) ? d : undefined);
+  const nodeOf = (id: string, S: Side) => {
+    const d = declOf(id), i = item(d) ?? (callers.has(d) ? d : undefined);
     if (i && drawn.has(i)) return i;
     const owner = ownerIn(S, d);
     return owner && shown.has(box(owner)) ? box(owner) : null;
   };
+  const placeEdge = (x: string, y: string, S: Side) => {
+    const a = nodeOf(x, S), b = nodeOf(y, S);
+    if (!a || !b) return null;
+    const lifted = !drawn.has(a) || !drawn.has(b), from = lifted ? drawn.get(a)?.parent ?? a : a, to = lifted ? drawn.get(b)?.parent ?? b : b;
+    return from === to ? null : { from, to };
+  };
   const edges = new Map<string, DiagramEdge>();
   const draw = (x: Ref, change: DiagramEdge["change"]) => {
-    const S = x.side === "base" ? B : H, a = nodeOf(x.from, S), b = nodeOf(x.to, S);
-    if (!a || !b || (change === "unchanged" && !(drawn.has(a) && drawn.has(b)))) return;
-    const lifted = !drawn.has(a) || !drawn.has(b), from = lifted ? drawn.get(a)?.parent ?? a : a, to = lifted ? drawn.get(b)?.parent ?? b : b;
-    if (from === to) return;
-    const k = `${from}>${to}`, e = edges.get(k);
+    const p = placeEdge(x.from, x.to, x.side === "base" ? B : H);
+    if (!p || (change === "unchanged" && !(drawn.has(p.from) && drawn.has(p.to)))) return;
+    const { from, to } = p, k = `${from}>${to}`, e = edges.get(k);
     if (e) { if (e.change === change) edges.set(k, { ...e, count: e.count + 1 }); return; }
-    edges.set(k, { from, to, change, file: fileOf(x.from), line: x.line, count: 1 });
+    edges.set(k, { from, to, change, file: fileOf(x.from), line: x.line, count: 1, risks: [] });
   };
   for (const x of delta) draw(x, x.side === "head" ? "added" : "removed");
   for (const [k, x] of headRefs) if (baseRefs.has(k) && item(x.to) && fileOf(x.from) !== fileOf(x.to)) draw(x, "unchanged");
@@ -112,7 +120,27 @@ export function changeDiagram(B: Side, H: Side, r: Pick<Change, "files" | "decls
     ...drawn.values(),
   ];
   const kept = [...edges.values()].sort((a, b) => CHANGE_RANK[a.change] - CHANGE_RANK[b.change] || b.count - a.count).slice(0, GRAPH_BUDGET.edgesPerNode * leaves());
-  return { headline: headline(items.map((x) => x.item)), diagram: { nodes, edges: kept } };
+
+  const risky = new Map(kept.filter((e) => e.change === "added").map((e) => [`${e.from}>${e.to}`, new Map<string, EdgeRisk>()]));
+  const placed = new Set<object>();
+  for (const { of, risk, ends } of marks) for (const x of ends) {
+    const p = placeEdge(x.from, x.to, H), on = p && risky.get(`${p.from}>${p.to}`);
+    if (on) { on.set(JSON.stringify(risk), risk); placed.add(of); }
+  }
+  const ghosts = new Map<string, Partner>();
+  for (const m of partners) {
+    const node = [...drawn.keys()].find((d) => fileOf(toHead(d)) === m.changed) ?? nodeOf(m.changed, H);
+    if (!node) continue;
+    const home = H.fileOwner[m.partner], parent = home && shown.has(box(home)) ? box(home) : null;
+    const ghost = ghosts.get(m.partner) ?? { kind: "partner", id: m.partner, parent, with: [] };
+    ghosts.set(m.partner, { ...ghost, with: [...ghost.with, { node, changed: m.changed, degree: m.degree, imports: m.imports }] });
+    placed.add(m);
+  }
+  return {
+    headline: headline(items.map((x) => x.item)),
+    diagram: { nodes: [...nodes, ...ghosts.values()], edges: kept.map((e) => ({ ...e, risks: [...(risky.get(`${e.from}>${e.to}`)?.values() ?? [])] })) },
+    placed,
+  };
 }
 
 const headline = (items: readonly Item[]) => {
