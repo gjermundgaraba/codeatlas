@@ -53,7 +53,7 @@ const init = Command.make("init", {
       repoUrl = m ? `https://github.com/${m[1]}` : "";
     }
     for (const d of ["facts", "content/pages", "content/walkthroughs", "content/model", "content/audits", "content/views", "content/agent-files", "content/evals", "work"]) yield* makeDirectory(path.join(out, d));
-    yield* writeJSON(path.join(out, "atlas.json"), { name: c.name ?? path.basename(target), target: path.relative(yield* realPath(out), yield* realPath(target)) || ".", repoUrl, scope: { exclude: [] }, gitMonths: 12, reader: "a new engineer who must make a change within a week" } satisfies AtlasConfig);
+    yield* writeJSON(path.join(out, "atlas.json"), { name: c.name ?? path.basename(target), target: path.relative(yield* realPath(out), target) || ".", repoUrl, scope: { exclude: [] }, gitMonths: 12, reader: "a new engineer who must make a change within a week" } satisfies AtlasConfig);
     yield* writeText(path.join(out, ".gitignore"), "build/\n");
     yield* writeText(path.join(out, "work", "README.md"), "Scratch space for stage notes. Not rendered.\n");
     console.log(`atlas: created ${out}\nnext: cd ${path.relative(process.cwd(), out) || "."} && atlas analyze`);
