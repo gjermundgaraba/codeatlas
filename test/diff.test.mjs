@@ -85,11 +85,13 @@ test("the blast radius follows uses of the changed declarations, not imports of 
   assert.deepEqual(r.blast.tree.edges.map((e) => `${e.from} -> ${e.to}`), ["packages/api/src/server.ts#handleRequest -> packages/store/src/orders.ts#saveOrder"]);
 });
 
-test("writes one self-contained page, and the site adds it", () => {
+test("writes one self-contained page whose review groups light their files on the diagram, and the site adds it", () => {
   const page = f.read("build/changes/audit.html");
   assert.match(page, /<figure class="diagram">/);
   assert.match(page, /<p class="dg-heading">This change adds <code>/);
   assert.doesNotMatch(page, /<link rel="stylesheet"|<script src=/, "assets are inlined");
+  const lit = [...page.matchAll(/<section class="chapter" data-lit="([^"]*)"/g)].map((m) => JSON.parse(m[1].replaceAll("&quot;", '"')));
+  assert.ok(lit.some((ids) => ids.includes("packages/store/src/audit/log.ts")), "without a narration each review group lights the drawn boxes of its files");
   assert.equal(f.atlas("analyze").code, 0);
   const b = f.atlas("build", "--no-model");
   assert.equal(b.code, 0, b.out);
