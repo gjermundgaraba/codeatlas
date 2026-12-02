@@ -185,7 +185,10 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       if (kind === "element") code.set(key, ranges);
       if (item.source) relationEvidence.set(key, evidence);
       if (kind === "relation" && !generated(item) && !crossesNoCode.has(key)) relations.push({ where, target: item.target.model, ranges });
-      if (!generated(item)) claims.push({ id: `model/${kind}/${label}`, key: hash16(`model\n${kind}\n${label}`), kind: "model", page: "model", claim: `${item.title ?? label}${description ? ": " + description : ""}`, evidence });
+      if (!generated(item)) {
+        const claim = `${item.title ?? label}${description ? ": " + description : ""}`;
+        claims.push({ id: `model/${kind}/${label}`, key: hash16(`model\n${kind}\n${label}\n${claim}`), kind: "model", page: "model", claim, evidence });
+      }
     }
     const { owner, files } = yield* facts;
     const ownsCode = (id: string, f: string) => !!owner[f] && within(id, `system.${owner[f]}`);
@@ -260,37 +263,20 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const audits: Audit[] = [];
   const rows = yield* loadAudits(atlas);
   for (const { file, line, problems: ps } of [...rows.verdicts, ...rows.fixes]) for (const p of ps) problem(`audits/${file}`, `${file}:${line}: ${p}`);
-  const verdicts = rows.verdicts.flatMap(({ file, value: row }) => (row ? [{ file, row }] : []));
-  const current = new Map<string, (typeof verdicts)[number]>();
-  for (const v of verdicts) {
-    if (v.row.supersedes) current.delete(v.row.supersedes);
-    current.set(v.row.key, v);
-  }
+  const current = new Map(rows.verdicts.flatMap(({ value: row }) => (row ? [[row.key, row] as const] : [])));
   const fixedKeys = new Set(rows.fixes.flatMap(({ value }) => (value ? [value.key] : [])));
-  const auditedId = new Map(verdicts.map(({ row }) => [row.key, row.id]));
-  const ids = new Set(claims.map((c) => c.id));
-  const checked = (id: string) => modelStats !== null || !id.startsWith("model/");
-  for (const { file, line, value } of rows.fixes) if (value && !auditedId.has(value.key)) problem(`audits/${file}`, `${file}:${line}: fix row ${value.key} matches no audit row; give it the key of the row it fixes`);
-  const fixesOfOldText = rows.fixes.filter(({ value }) => {
-    const id = value && auditedId.get(value.key);
-    return id && checked(id) && !byKey.has(value.key);
-  }).length;
-  const appendFix = (key: string) => `append {"key": "${key}", "fixed": true} to content/audits/fixes.jsonl`;
-  for (const { file, row } of current.values()) {
-    if (!checked(row.id)) continue;
-    const fixed = fixedKeys.has(row.key);
+  for (const { file, line, value } of rows.fixes) if (value && !current.has(value.key)) problem(`audits/${file}`, `${file}:${line}: fix row ${value.key} matches no audit row; give it the key of the row it fixes`);
+  for (const row of current.values()) {
     const c = byKey.get(row.key);
-    if (!c) {
-      if (!fixed && ids.has(row.id)) problem(`audits/${file}`, `${file}: audit row ${row.id} (${row.verdict}) is for text no claim has now: ${JSON.stringify(row.text)}; re-audit each claim that replaced it with a row whose "supersedes" is "${row.key}", or, once it is fixed or deleted, ${appendFix(row.key)}`);
-      continue;
-    }
+    if (!c) continue;
+    const fixed = fixedKeys.has(row.key);
     audits.push({ page: c.page, claim: c.id, verdict: row.verdict, note: row.note, by: row.by, ...(fixed && { fixed }) });
-    if (row.verdict === "wrong" && !fixed) problem(c.page, `${c.id}: audited wrong: ${row.note}; fix the claim, then ${appendFix(row.key)}`);
+    if (row.verdict === "wrong" && !fixed) problem(c.page, `${c.id}: audited wrong: ${row.note}; rewrite or delete the claim, which retires this row, or, if its text stays, append {"key": "${row.key}", "fixed": true} to content/audits/fixes.jsonl`);
   }
 
   const unchecked = model ? [] : (yield* loadClaims(atlas).pipe(Effect.orElseSucceed(() => []))).filter((c) => c.kind === "model" && c.head === head);
   yield* writeJSONL(atlas.build("claims.jsonl"), [...claims.map((c) => ({ head, ...c })), ...unchecked]);
-  return { head, claims, files, unverified, todos, problems, model: modelStats, modelSkipped: model ? null : modelEmbeds.map((e) => `${e.at} model:${e.view}`), audits, fixesOfOldText, rules };
+  return { head, claims, files, unverified, todos, problems, model: modelStats, modelSkipped: model ? null : modelEmbeds.map((e) => `${e.at} model:${e.view}`), audits, rules };
 });
 
 interface Use { file: string; line: number; to: string }

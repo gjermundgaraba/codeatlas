@@ -110,7 +110,7 @@ export const EvalFile = Schema.Struct({
 });
 export type EvalFile = typeof EvalFile.Type;
 
-const VerdictRow = Schema.Struct({ id: Schema.String, key: Schema.String, text: Schema.String, verdict: Schema.Literals(VERDICTS), note: Schema.String, by: Schema.String, supersedes: Schema.optionalKey(Schema.String) });
+const VerdictRow = Schema.Struct({ id: Schema.String, key: Schema.String, text: Schema.String, verdict: Schema.Literals(VERDICTS), note: Schema.String, by: Schema.String });
 const FixRow = Schema.Struct({ key: Schema.String, fixed: Schema.Literal(true) });
 const decodeRows = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, files: string[]) =>
   Effect.map(Effect.forEach(files, (f) => Effect.map(readText(f), (raw) => decodeJSONL(schema, raw).map((r) => ({ file: path.basename(f), ...r })))), (rows) => rows.flat());

@@ -226,7 +226,7 @@ test("a relation tagged #fromParent or #toParent is declared between an element 
   f.write("content/model/intended.c4", intended);
 });
 
-test("a claim audited wrong or partial, then rewritten and marked fixed or deleted, passes check", () => {
+test("a claim audited wrong passes check once marked fixed or rewritten, and a re-audit counts", () => {
   f.write("content/pages/overview.md", "# Overview\n\nThe API stores each order in a database table. ⟦packages/api/src/server.ts#L3-L6⟧\n");
   const first = f.atlas("check");
   assert.equal(first.code, 0, first.out);
@@ -238,37 +238,31 @@ test("a claim audited wrong or partial, then rewritten and marked fixed or delet
   assert.equal(malformed.code, 1, malformed.out);
   assert.match(malformed.out, /v1\.jsonl:2: Expected no excess property \(fixed\)/, "a verdict row carrying fixed is neither row shape");
   f.write("content/audits/v1.jsonl", JSON.stringify(row) + "\n");
-  assert.match(f.atlas("check").out, /audited wrong: it is an in-memory array; fix the claim, then append/);
-  f.write("content/audits/v1.jsonl", [row, { ...row, verdict: "confirmed", note: "" }].map((r) => JSON.stringify(r)).join("\n") + "\n");
-  const again = f.atlas("check");
-  assert.equal(again.code, 0, again.out);
-  assert.match(again.out, /audits: 1 audited \(1 confirmed\)/, "the latest row for a key replaces earlier ones");
-
-  f.write("content/pages/overview.md", "# Overview\n\nThe API passes each order to `saveOrder`. ⟦packages/api/src/server.ts#L3-L6⟧ `saveOrder` keeps it in an in-memory array. ⟦packages/store/src/orders.ts#L3-L6⟧\n");
-  assert.match(f.atlas("check").out, /audit row overview#1 \(confirmed\) is for text no claim has now: "The API stores each order in a database table\."/, "an unfixed row for a claim split in two still needs a re-audit or a fix row");
-  const rewritten = f.read("build/claims.jsonl").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((c) => c.page === "overview");
-  const reaudit = { id: rewritten.id, key: rewritten.key, text: rewritten.claim, verdict: "confirmed", note: "", by: "v1", supersedes: row.key };
-  f.write("content/audits/v1.jsonl", [row, reaudit].map((r) => JSON.stringify(r)).join("\n") + "\n");
-  const reaudited = f.atlas("check");
-  assert.equal(reaudited.code, 0, reaudited.out);
-  assert.match(reaudited.out, /audits: 1 audited \(1 confirmed\)/, "a re-audit replaces the stale row it supersedes");
-  f.write("content/audits/v1.jsonl", [{ ...row, verdict: "partial" }, { ...reaudit, supersedes: undefined }].map((r) => JSON.stringify(r)).join("\n") + "\n");
+  assert.match(f.atlas("check").out, /audited wrong: it is an in-memory array; rewrite or delete the claim/);
   f.write("content/audits/fixes.jsonl", JSON.stringify({ key: row.key, fixed: true }) + "\n");
   const fixed = f.atlas("check");
   assert.equal(fixed.code, 0, fixed.out);
-  assert.match(fixed.out, /audits: 1 audited \(1 confirmed\); 1 fixed by a rewrite or deletion/, "a fix row for rewritten text is accounted for");
+  assert.match(fixed.out, /audits: 1 audited \(1 wrong; 1 fixed\)/, "a fix row clears a wrong claim whose text stays");
+  fs.rmSync(path.join(f.dir, "content/audits/fixes.jsonl"));
+  f.write("content/audits/v1.jsonl", [row, { ...row, verdict: "confirmed", note: "" }].map((r) => JSON.stringify(r)).join("\n") + "\n");
+  assert.match(f.atlas("check").out, /audits: 1 audited \(1 confirmed\)/, "the latest row for a key replaces earlier ones");
+
+  f.write("content/pages/overview.md", "# Overview\n\nThe API passes each order to `saveOrder`. ⟦packages/api/src/server.ts#L3-L6⟧ `saveOrder` keeps it in an in-memory array. ⟦packages/store/src/orders.ts#L3-L6⟧\n");
+  const split = f.atlas("check");
+  assert.equal(split.code, 0, `a claim audited wrong and then split in two, like one deleted, needs no row: ${split.out}`);
+  assert.doesNotMatch(split.out, /audits:/, "a row for text no claim has now doesn't count");
+  const rewritten = f.read("build/claims.jsonl").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((c) => c.page === "overview");
+  const reaudit = { id: rewritten.id, key: rewritten.key, text: rewritten.claim, verdict: "confirmed", note: "", by: "v1" };
+  fs.appendFileSync(path.join(f.dir, "content/audits/v1.jsonl"), JSON.stringify(reaudit) + "\n");
   f.write("content/audits/v2.jsonl", JSON.stringify({ id: modelClaim.id, key: modelClaim.key, text: modelClaim.claim, verdict: "confirmed", note: "", by: "v2" }) + "\n");
   const built = f.atlas("build", "--no-model");
   assert.equal(built.code, 0, `--no-model skips the model's audit rows with the model: ${built.out}`);
-  assert.match(built.out, /audits: 1 audited \(1 confirmed\)/, "a fixed row whose claim is gone no longer counts against the current claims");
+  assert.match(built.out, /audits: 1 audited \(1 confirmed\)/, "a re-audit is a row for the claim's current text");
   assert.match(f.read("build/site/overview.html"), /<span>1 audited \(1 confirmed\)<\/span>/, "the page counts the audits check counts");
   assert.ok(f.read("build/claims.jsonl").includes(`"id":${JSON.stringify(modelClaim.id)}`), "a --no-model check keeps the model claims the last full check wrote");
   assert.ok(!f.read("build/site/claims.html").includes(modelClaim.id), "a --no-model site shows only the claims its own check extracted");
-  fs.appendFileSync(path.join(f.dir, "content/audits/v1.jsonl"), JSON.stringify({ ...reaudit, supersedes: undefined, verdict: "wrong", note: "saveOrder is not called here" }) + "\n");
   fs.rmSync(path.join(f.dir, "content/pages/overview.md"));
-  const deleted = f.atlas("check", "--no-model");
-  assert.equal(deleted.code, 0, `a claim audited wrong and then deleted needs no fix row: ${deleted.out}`);
-  for (const file of ["v1.jsonl", "v2.jsonl", "fixes.jsonl"]) fs.rmSync(path.join(f.dir, "content/audits", file));
+  for (const file of ["v1.jsonl", "v2.jsonl"]) fs.rmSync(path.join(f.dir, "content/audits", file));
 });
 
 test("a claim split mid-sentence is checked against every citation in its sentence", (t) => {
