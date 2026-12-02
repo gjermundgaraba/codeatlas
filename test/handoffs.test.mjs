@@ -88,6 +88,17 @@ test("a divergence that is not weak fails check until it is declared or judged d
   f.write("content/model/intended.c4", intended);
 });
 
+test("analyze writes the facts and the generated model, then fails with the model errors while content/model does not validate", () => {
+  const broken = "content/model/broken.c4";
+  f.write(broken, "model {\n  system.api -> system.nowhere\n}\n");
+  fs.rmSync(path.join(f.dir, "facts/unit-map.json"));
+  const a = f.atlas("analyze");
+  fs.rmSync(path.join(f.dir, broken));
+  assert.notEqual(a.code, 0, a.out);
+  assert.match(a.out, /content\/model does not validate:\nbroken\.c4:2: /);
+  assert.ok(fs.existsSync(path.join(f.dir, "facts/unit-map.json")));
+});
+
 test("container titles reach the model from atlas.json, the first matching component rule wins, and a rule's paths are globs", () => {
   const original = f.read("atlas.json");
   setConfig((c) => {
