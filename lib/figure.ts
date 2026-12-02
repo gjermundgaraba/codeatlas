@@ -29,7 +29,7 @@ interface Size { w: number; h: number }
 export interface Metrics {
   readonly box: (b: Box<unknown>) => Size;
   readonly label: (a: Arrow<unknown>, i: number) => Size & { lines: string[] };
-  readonly group: { readonly top: number; readonly pad: number; readonly inset: number; readonly char: number; readonly titleSlides: boolean };
+  readonly group: { readonly top: number; readonly pad: number; readonly inset: number; readonly titleWidth: (title: string) => number; readonly titleSlides: boolean };
   readonly spacing: { readonly node: number; readonly layer: number };
 }
 
@@ -46,23 +46,24 @@ export const themedBox = (accent = false): Paint => ({ fill: "var(--background)"
 export const themedLine = (accent = false) => (accent ? "var(--chart-1)" : "var(--muted-foreground)");
 
 const READABLE_SCALE = 0.85;
-const TITLE = { px: 12, line: 16, max: 120 }, SMALL = { px: 11, line: 14, max: 90 }, GROUP_CHAR = 7, PAD = 12, GROUP_TOP = 26, CLEAR = 4;
+interface Font { readonly px: number; readonly line: number; readonly max: number }
+const TITLE: Font = { px: 12, line: 16, max: 120 }, SMALL: Font = { px: 11, line: 14, max: 90 }, PAD = 12, GROUP_TOP = 26, CLEAR = 4;
 const DASH = { solid: "", dashed: ` stroke-dasharray="5 3"`, dotted: ` stroke-dasharray="1 3"` } as const;
 
 const DEJAVU_SANS_ADVANCES = [32, 41, 46, 84, 64, 96, 78, 28, 40, 40, 50, 84, 32, 37, 32, 34, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 34, 34, 84, 84, 84, 54, 100, 69, 69, 70, 78, 64, 58, 78, 76, 30, 30, 66, 56, 87, 75, 79, 61, 79, 70, 64, 62, 74, 69, 99, 69, 62, 69, 40, 34, 40, 84, 50, 50, 62, 64, 55, 64, 62, 36, 64, 64, 28, 28, 58, 28, 98, 64, 62, 64, 64, 42, 53, 40, 64, 60, 82, 60, 60, 53, 64, 34, 64, 84];
-const estimateTextWidth = (text: string, { px }: typeof TITLE) => ([...text].reduce((w, c) => w + (DEJAVU_SANS_ADVANCES[c.charCodeAt(0) - 32] ?? 100), 0) * px) / 100;
+const estimateTextWidth = (text: string, px: number) => ([...text].reduce((w, c) => w + (DEJAVU_SANS_ADVANCES[c.charCodeAt(0) - 32] ?? 100), 0) * px) / 100;
 
 const words = (text: string) => text.split(/\s+/).filter(Boolean).flatMap((w) => w.split(/(?<=[^/]\/)(?=[^/])/).map((part, i) => ({ part, joint: i ? "" : " " })));
-const wrap = (text: string, font: typeof TITLE) => {
+const wrap = (text: string, font: Font) => {
   const lines: string[] = [];
   for (const { part, joint } of words(text)) {
     const last = lines.at(-1);
-    if (last !== undefined && estimateTextWidth(`${last}${joint}${part}`, font) <= font.max) lines[lines.length - 1] = `${last}${joint}${part}`;
+    if (last !== undefined && estimateTextWidth(`${last}${joint}${part}`, font.px) <= font.max) lines[lines.length - 1] = `${last}${joint}${part}`;
     else lines.push(part);
   }
   return lines;
 };
-const widthOf = (lines: ReadonlyArray<string>, font: typeof TITLE) => Math.max(0, ...lines.map((l) => estimateTextWidth(l, font)));
+const widthOf = (lines: ReadonlyArray<string>, font: Font) => Math.max(0, ...lines.map((l) => estimateTextWidth(l, font.px)));
 const text = (b: Box<unknown>) => ({ title: wrap(b.title, TITLE), sub: b.sub ? wrap(b.sub, SMALL) : [] });
 const size = (b: Box<unknown>) => {
   const t = text(b);
@@ -75,7 +76,7 @@ export const pageMetrics: Metrics = {
     const lines = wrap(a.label ?? "", SMALL);
     return { lines, w: widthOf(lines, SMALL), h: lines.length * SMALL.line };
   },
-  group: { top: GROUP_TOP, pad: PAD, inset: PAD, char: GROUP_CHAR, titleSlides: true },
+  group: { top: GROUP_TOP, pad: PAD, inset: PAD, titleWidth: (title) => estimateTextWidth(title, SMALL.px), titleSlides: true },
   spacing: { node: 24, layer: 32 },
 };
 
@@ -133,7 +134,7 @@ const layoutPass = <R>(graph: Graph<R>, m: Metrics, widen: ReadonlyMap<string, n
   const short = new Map<string, number>();
   for (const b of out.boxes) {
     if (!b.box.children?.length) continue;
-    const left = b.x + group.inset, end = left + b.box.title.length * group.char, right = b.x + b.w - group.inset;
+    const left = b.x + group.inset, end = left + group.titleWidth(b.box.title), right = b.x + b.w - group.inset;
     const crossing = taken.filter((r) => r.y0 < b.y + group.top && r.y1 > b.y && r.x1 > b.x && r.x0 < b.x + b.w);
     const fits = (x: number) => x >= left && x + end - left <= right && crossing.every((r) => r.x1 + CLEAR <= x || r.x0 - CLEAR >= x + end - left);
     b.titleX = [left, ...(group.titleSlides ? crossing.map((r) => r.x1 + CLEAR) : [])].sort((p, q) => p - q).find(fits);
@@ -171,7 +172,7 @@ export const layoutSequence = <R>(graph: Graph<R>): Laid<R> => {
 };
 
 const px = (n: number) => Math.round(n * 10) / 10;
-const tspans = (lines: ReadonlyArray<string>, x: number, y: number, { line }: typeof TITLE) =>
+const tspans = (lines: ReadonlyArray<string>, x: number, y: number, { line }: Font) =>
   lines.map((l, i) => `<tspan x="${px(x)}" y="${px(y + i * line)}">${esc(l)}</tspan>`).join("");
 
 export const drawFigure = <R>(id: string, title: string, laid: Laid<R>, cite: (ref: R) => string) => {
