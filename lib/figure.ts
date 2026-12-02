@@ -216,27 +216,28 @@ export const drawFigure = <R>(id: string, title: string, laid: Laid<R>, cite: (r
   const colorOf = (a: Arrow<R>) => a.color ?? themedLine();
   const colors = [...new Set(laid.wires.flatMap((w) => (w.arrow ? [colorOf(w.arrow)] : [])))];
   const marker = (color: string) => `dg-${id.replace(/[^\w-]/g, "_")}-${colors.indexOf(color)}`;
-  const cited = (ref: R | undefined, label: string, inner: string) =>
-    ref === undefined ? `<g>${inner}</g>` : `<g class="cite dg-cite" tabindex="0" role="button" aria-label="${esc(label)}" data-k="${esc(cite(ref))}">${inner}</g>`;
+  const cited = (ref: R | undefined, label: string, at: string, inner: string) =>
+    ref === undefined ? `<g${at}>${inner}</g>` : `<g class="cite dg-cite" tabindex="0" role="button" aria-label="${esc(label)}" data-k="${esc(cite(ref))}"${at}>${inner}</g>`;
+  const node = (b: Box<R>) => ` data-node="${esc(b.id)}"`, ends = (a: Arrow<R>) => ` data-from="${esc(a.from)}" data-to="${esc(a.to)}"`;
   const groups: string[] = [], titles: string[] = [], boxes: string[] = [];
   for (const { box: b, x, y, w, h, titleX = x + PAD } of laid.boxes) {
     const rect = `<rect x="${px(x)}" y="${px(y)}" width="${px(w)}" height="${px(h)}" rx="6" fill="${b.paint.fill}"${b.paint.opacity === undefined ? "" : ` fill-opacity="${b.paint.opacity}"`} stroke="${b.paint.stroke}"`;
     if (b.children?.length) {
-      groups.push(`${rect} stroke-dasharray="4 3"/>`);
+      groups.push(`${rect} stroke-dasharray="4 3"${node(b)}/>`);
       titles.push(`<text class="dg-group" x="${px(titleX)}" y="${px(y + 17)}" fill="${b.paint.text}">${esc(b.title)}</text>`);
       continue;
     }
     const t = text(b);
-    boxes.push(cited(b.ref, b.sub ? `${b.title} · ${b.sub}` : b.title,
+    boxes.push(cited(b.ref, b.sub ? `${b.title} · ${b.sub}` : b.title, node(b),
       `${b.tip ? `<title>${esc(b.tip)}</title>` : ""}${rect}/><text class="dg-name" fill="${b.paint.text}">${tspans(t.title, x + PAD, y + PAD + TITLE.px, TITLE)}</text>${t.sub.length ? `<text class="dg-sub" fill="${b.paint.sub}">${tspans(t.sub, x + PAD, y + PAD + t.title.length * TITLE.line + SMALL.px, SMALL)}</text>` : ""}`));
   }
   const wires = laid.wires.map(({ points, arrow: a }) => {
     const d = `M${points.map((p) => `${px(p.x)},${px(p.y)}`).join("L")}`;
     if (!a) return `<path d="${d}" class="dg-life"/>`;
     const m = `url(#${marker(colorOf(a))})`;
-    return `<path d="${d}" class="dg-edge" stroke="${colorOf(a)}"${DASH[a.line]}${a.tail ? ` marker-start="${m}"` : ""}${a.head ?? true ? ` marker-end="${m}"` : ""}/>`;
+    return `<path d="${d}" class="dg-edge"${ends(a)} stroke="${colorOf(a)}"${DASH[a.line]}${a.tail ? ` marker-start="${m}"` : ""}${a.head ?? true ? ` marker-end="${m}"` : ""}/>`;
   });
-  const labels = laid.labels.map((l) => cited(l.arrow.ref, l.text, `<rect class="dg-label-bg" x="${px(l.x)}" y="${px(l.y)}" width="${px(l.w)}" height="${px(l.h)}"/><text class="dg-label" text-anchor="${l.anchor}">${tspans(l.lines, l.anchor === "middle" ? l.x + l.w / 2 : l.x, l.y + SMALL.px - 1, SMALL)}</text>`));
+  const labels = laid.labels.map((l) => cited(l.arrow.ref, l.text, ends(l.arrow), `<rect class="dg-label-bg" x="${px(l.x)}" y="${px(l.y)}" width="${px(l.w)}" height="${px(l.h)}"/><text class="dg-label" text-anchor="${l.anchor}">${tspans(l.lines, l.anchor === "middle" ? l.x + l.w / 2 : l.x, l.y + SMALL.px - 1, SMALL)}</text>`));
   const defs = colors.map((c) => `<marker id="${marker(c)}" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0L6,3L0,6z" fill="${c}"/></marker>`);
   return `<svg class="dg" viewBox="0 0 ${laid.width} ${laid.height}" width="${laid.width}" style="min-width:${Math.ceil(laid.width * READABLE_SCALE)}px" role="group" aria-label="${esc(plainText(title))}"><defs>${defs.join("")}</defs>${groups.join("")}${wires.join("")}${titles.join("")}${boxes.join("")}${labels.join("")}</svg>`;
 };

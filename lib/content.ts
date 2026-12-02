@@ -97,7 +97,7 @@ export const pinsLines = (file: string, expect: string) => file.indexOf(expect) 
 
 export const ChangeNarration = Schema.Struct({
   intent: orEmpty,
-  chapters: none(Schema.Struct({ title: Schema.String, text: orEmpty, files: none(Schema.String) })),
+  chapters: none(Schema.Struct({ title: Schema.String, text: orEmpty, files: none(Schema.String), nodes: none(Schema.String) })),
   callouts: none(Schema.Struct({ text: Schema.String })),
 });
 export type ChangeNarration = typeof ChangeNarration.Type;

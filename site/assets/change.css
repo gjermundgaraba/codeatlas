@@ -1,6 +1,12 @@
 .change .intent { font-size: 15px; max-width: 76ch; } .change .risks { list-style: none; padding: 0; } .change .risks .ui-chip { white-space: nowrap; } .change .risks li { display: flex; gap: 8px; align-items: baseline; margin: 6px 0; }
 .change .entries { list-style: none; padding: 0; } .change .entries li { margin: 4px 0; }
-.change details.file { border-top: 1px solid var(--border); padding: 6px 0; } .change details.file summary { cursor: pointer; }
+.change .chapters:has([data-mount="chapters"]) { position: sticky; bottom: 0; z-index: 1; max-height: 45vh; overflow: auto; background: var(--background); border-top: 1px solid var(--border); padding: 4px 0 8px; }
+.change section.chapter h3 { margin-top: 8px; } .change ul.files { list-style: none; padding: 0; } .change ul.files li { border-top: 1px solid var(--border); padding: 6px 0; }
+.change button.file { font: inherit; color: var(--link); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.change [popover].hunks { width: min(960px, 94vw); max-height: 80vh; overflow: auto; padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--foreground); box-shadow: 0 8px 32px rgb(0 0 0 / 0.2); }
+.change .diagram [data-node], .change .diagram [data-from] { transition: opacity 0.2s; }
+.change .playing g[data-node]:not(.lit), .change .playing [data-from]:not(.lit) { opacity: 0.2; }
+.change .playing g[data-node].lit rect { stroke-width: 2.5; }
 .change .ui-chip[data-change="added"] { color: var(--success); } .change .ui-chip[data-change="removed"] { color: var(--destructive); }
 .change pre.hunk { font: 11px/16px var(--font-mono); overflow-x: auto; padding: 8px; background: var(--card); border-radius: 6px; }
 .change pre.hunk .add { color: var(--success); } .change pre.hunk .del { color: var(--destructive); } .change pre.hunk .at { color: var(--muted-foreground); }

@@ -80,13 +80,16 @@ test("writes one self-contained page, and the site adds it", () => {
 test("a narration's citations resolve at the change's head, and a chapter naming a file outside the change fails check without breaking the page", () => {
   f.write("content/changes/audit.json", JSON.stringify({
     intent: "Saved orders are audited.",
-    chapters: [{ title: "Audit", files: ["packages/store/src/audit/log.ts", "nope.ts"], text: "record prints the event. ⟦packages/store/src/audit/log.ts#L40⟧" }],
+    chapters: [{ title: "Audit", files: ["packages/store/src/audit/log.ts", "nope.ts"], nodes: ["store.audit"], text: "record prints the event. ⟦packages/store/src/audit/log.ts#L40⟧" }],
   }));
   const bad = f.atlas("check", "--no-model");
   assert.match(bad.out, /change\/audit chapter 1 at \w+: packages\/store\/src\/audit\/log\.ts#L40-L40 range outside/);
   assert.match(bad.out, /change\/audit: chapter file nope\.ts is not in the change/);
   const d = f.atlas("diff", "HEAD~1..HEAD", "--id", "audit");
   assert.equal(d.code, 0, d.out);
+  const page = f.read("build/changes/audit.html");
+  assert.match(page, /<section class="chapter" data-lit="\[&quot;store\.audit&quot;,&quot;packages\/store\/src\/audit\/log\.ts&quot;\]">/, "naming a component lights the boxes drawn inside it");
+  assert.match(page, /data-node="packages\/store\/src\/audit\/log\.ts"/);
 });
 
 test("reviews a change whose component imports one the change leaves alone", () => {
