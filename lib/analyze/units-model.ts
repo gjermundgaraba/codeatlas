@@ -1,5 +1,5 @@
 import path from "node:path";
-import { citation, plural, q, type AtlasConfig } from "../util.ts";
+import { citation, plural, q, sample, type AtlasConfig } from "../util.ts";
 import { declOf, type Entry, type Files, type Graph, type Layer, type Service, type Units } from "../facts.ts";
 import { EDGES } from "../edges.ts";
 
@@ -26,7 +26,7 @@ function relationLabel(rs: Relation[]) {
     const n: Record<string, number> = {};
     for (const r of rs) for (const x of r[kind]) n[x] = (n[x] ?? 0) + 1;
     const names = Object.keys(n).sort((a, b) => n[b] - n[a] || a.localeCompare(b));
-    return names.length ? [`${EDGES[kind]} ${names.slice(0, 2).join(", ")}${names.length > 2 ? ` +${names.length - 2}` : ""}`] : [];
+    return names.length ? [`${EDGES[kind]} ${sample(names, 2)}`] : [];
   }).join("; ");
 }
 const ENTRY_KINDS = ["main", "route", "handler", "http", "worker", "process", "background"];
@@ -131,7 +131,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
     sib.add(id);
     c.id = id;
     c.ref = `system.${c.area}.${id}`;
-    c.title = names.length > 3 ? `${names.slice(0, 3).join(", ")} +${names.length - 3}` : names.join(", ");
+    c.title = sample(names, 3);
   }
 
   const compOfService: Record<string, UnitComp> = {};

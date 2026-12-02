@@ -1,11 +1,7 @@
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import { LikeC4 } from "likec4";
-import { listFiles, writeJSON, type Atlas } from "./io.ts";
+import { writeJSON, type Atlas } from "./io.ts";
 import type { Facts } from "./load-facts.ts";
-import { AtlasError, plural, type AtlasConfig } from "./util.ts";
+import { plural, type AtlasConfig } from "./util.ts";
 import { REFLEXION_CLASSES, REFLEXION_LEVELS, declOf, type ReflexionLevelId } from "./facts.ts";
 import { EDGES, EDGE_RANK, declName, finestEdges, packageEdges, typeOnly, type Edge, type EdgeKind } from "./edges.ts";
 
@@ -33,37 +29,6 @@ export const describeUnchecked = (r: Pick<Reflexion, "unchecked">) => UNCHECKED_
   return n ? [`${n} ${UNCHECKED[why].count}`] : [];
 }).join(", ");
 const MAX_ITEMS = 200;
-
-export const loadModel = (atlas: Atlas) => Effect.gen(function* () {
-  const mdir = atlas.content("model");
-  if (!(yield* listFiles(mdir, ".c4")).length) return null;
-  const lc4 = <A>(what: string, f: () => Promise<A>) => Effect.tryPromise({ try: f, catch: (e) => new AtlasError({ message: `likec4 ${what}: ${e instanceof Error ? e.message : e}` }) });
-  return yield* Effect.acquireUseRelease(
-    lc4("load", () => LikeC4.fromWorkspace(mdir, { printErrors: false, logger: false })),
-    (lc) => Effect.gen(function* () {
-      const where = (fsPath: string, line: number) => `${path.relative(mdir, fsPath)}:${line + 1}`;
-      const errors = lc.getErrors().map((e) => `${where(e.sourceFsPath, e.line)}: ${e.message}`);
-      if (errors.length) return yield* new ModelInvalid({ errors });
-      const model = (yield* lc4("layout", () => lc.layoutedModel())).$data;
-      const parsed = (yield* lc4("parse", () => lc.parsedModel())).$data;
-      const at: Record<string, string> = {};
-      const ls = lc.languageServices;
-      const located = [
-        ...Object.values(model.elements).map(({ id }) => [`element ${id}`, ls.locate({ element: id })] as const),
-        ...Object.values(model.relations).map(({ id }) => [`relation ${id}`, ls.locate({ relation: id })] as const),
-        ...Object.values(model.deployments.relations).map(({ id }) => [`deployment ${id}`, ls.locate({ relation: id })] as const),
-        ...Object.values(model.deployments.elements).map(({ id }) => [`deployment ${id}`, ls.locate({ deployment: id })] as const),
-        ...Object.values(model.views).map(({ id }) => [`view ${id}`, ls.locate({ view: id })] as const),
-      ];
-      for (const [key, loc] of located) if (loc) at[key] = where(fileURLToPath(loc.uri), loc.range.start.line);
-      yield* writeJSON(atlas.build("likec4-model.json"), model);
-      return { model: model as any, at, parsedViews: Object.values<any>(parsed.views) };
-    }),
-    (lc) => Effect.promise(() => lc.dispose()),
-  );
-});
-
-export class ModelInvalid extends Schema.TaggedError<ModelInvalid>()("ModelInvalid", { errors: Schema.Array(Schema.String) }) {}
 
 type ReflexionFacts = Pick<Facts, "head" | "files" | "owner" | "unitMap" | "graph" | "units" | "fileEdges">;
 type CodeFacts = Pick<Facts, "files" | "owner" | "unitMap" | "graph">;
