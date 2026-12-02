@@ -38,18 +38,11 @@ order: <n>
 
 Keep each page between 900 and 2,000 words.
 
-## Citations
+{{CITATIONS}}
 
-Every factual sentence, bullet and table cell about the code ends with one or more citations in exactly this form: `⟦apps/server/src/run.ts#L120-L180⟧`. `atlas check` fails any paragraph, bullet or table row on a page that is not `kind: note` and ends without a citation, a `(facts: …)` note or an `UNVERIFIED:` mark, except a question.
+Every factual sentence, bullet and table cell about the code ends with citations. `atlas check` fails any paragraph, bullet or table row on a page that is not `kind: note` and ends without a citation, a `(facts: …)` note or an `UNVERIFIED:` mark, except a question. When a comment and the code disagree, the disagreement is a gotcha worth a sentence.
 
-- The path is relative to the target's root. Open the lines before citing them (`sed -n '120,180p' file` or `nl -ba file | sed -n '120,180p'`). Never cite from memory.
-- Cite the code, not its doc comment. Comments go stale; when a comment and the code disagree, the code is the claim and the disagreement is a gotcha.
-- Prefer tight ranges: a symbol's definition or the few lines that do the thing. Use ranges over 120 lines only for "this file defines X".
-- A table row that names several symbols cites each of them, or one range that covers all of them.
-- Counts ("five tools", "18 services") are counted from the code, not rounded.
-- Facts from `facts/` are written as plain text such as "(facts: coupling)", not as ⟦⟧ citations. Cite only files tracked in git; never `node_modules`.
-- To show a structural answer instead of describing it, put an embed on its own line, such as `![Who provides the outbox](query:who-provides?thing=Outbox)` or `![How a request reaches the database](query:path?thing=handleRequest&to=SqlClient)` (parameters `thing`, `to`, `focus`, `types`, `tests`, `depth`, `limit`); the build renders the `atlas query` answer with its evidence. Run the query first and pin at most two or three per page, for the questions a reader of the page will ask.
-- A claim you could not verify starts with `UNVERIFIED:` and has no citation. Use it rarely.
+To show a structural answer instead of describing it, put an embed on its own line, such as `![Who provides the outbox](query:who-provides?thing=Outbox)` or `![How a request reaches the database](query:path?thing=handleRequest&to=SqlClient)` (parameters `thing`, `to`, `focus`, `types`, `tests`, `depth`, `limit`); the build renders the `atlas query` answer with its evidence. Run the query first and pin at most two or three per page, for the questions a reader of the page will ask.
 
 ## Done when
 

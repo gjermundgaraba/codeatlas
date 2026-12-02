@@ -33,7 +33,7 @@ except: src/billing/report.ts -> package:pg: the nightly report reads a view dir
 ```
 ````
 
-Citations are `⟦path#La-Lb⟧` against the target, exactly as on every other atlas page, and `atlas check` verifies them. Cite the sentence that states the rule, or the code that shows the design, not a comment that restates it.
+The statement and the `Reason:` are claims, held to Citations below: the reason cites the sentence that states the rule, or the code that shows the design, and the statement says what the rule block checks, its exceptions included.
 
 A rule block has one rule line and optional options:
 
@@ -55,6 +55,8 @@ A side (A, B, scope) is a comma list of selectors; `!` before one excludes it, a
 - `package:<glob>`: a third-party import specifier, such as `pg`, `node:fs` or `@aws-sdk/*`. A bare name also matches its subpaths (`effect` matches `effect/Schema`), and `*` crosses `/`, so `package:*` is every package and `@aws-sdk/*` covers their subpaths too. `package:<glob>#<name>` selects named imports, such as `package:effect/sql#SqlSchema` or `package:effect/http#HttpClient*`. A package selector matches imports only, never the Effect services a package provides; select those with `external:`. In TypeScript a package import starts at each declaration that uses it, so `unit:X -> package:pg` works and its evidence cites the line that uses it.
 
 Not every repository has every fact: without TypeScript there is no declaration graph (`unit:` finds nothing) and without Effect there are no units (`external:` finds nothing), but paths, modules, components and packages work for every language with an import graph. A selector must name something the facts know, any file or a package, unit or service on an edge of the rule's `edges:` kinds, so a typo is an error, and its error cannot tell a misspelt name from one the code lacks: look the name up with `atlas query uses <name>` or in the imports in `facts/`; a file need not be imported, so "production never imports `testing.ts`" is a `forbid` that holds when only tests import it, while a package nobody imports cannot be named. A rule that examines no edge once its `!` exclusions, `tests:` and `edges:` apply is an error too, so a rule cannot pass by checking nothing; fix its selectors until it examines the code it is about.
+
+{{CITATIONS}}
 
 ## How to work
 

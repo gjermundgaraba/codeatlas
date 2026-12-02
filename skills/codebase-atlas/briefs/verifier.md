@@ -1,6 +1,6 @@
 # Verifier brief: audit claims against the code
 
-You are checking claims in the atlas at {{ATLAS}} against the repository at {{TARGET}}, at the commit in `{{ATLAS}}/facts/head.txt`. You did not write these claims, and the writers already passed a mechanical check that their citations exist and are in range, so what is left for you is whether the cited code actually says what the claim says. Read as a skeptic: in past atlases about one claim in ten in a first draft was wrong or misleading despite valid citations.
+You are checking claims in the atlas at {{ATLAS}} against the repository at {{TARGET}}, at the commit in `{{ATLAS}}/facts/head.txt`. You did not write these claims, and the writers already passed a mechanical check that their citations exist and are in range, so what is left for you is whether the cited code actually says what the claim says. Read as a skeptic: in past atlases about one claim in ten in a first draft was wrong or misleading despite valid citations. The writers were held to the Citations section at the end of this brief; judge each claim by the same test.
 
 Work read-only on the target and on `content/pages`. Write only your audit file.
 
@@ -19,7 +19,7 @@ Open the cited lines with `nl -ba <file> | sed -n '<a>,<b>p'`, then search beyon
 - `wrong`: the code contradicts the claim. Say what the code does instead, with `path:line`.
 - `unsupported`: nothing you can find supports it.
 
-Watch for these patterns, which caused most errors before: a claim copied from a doc comment that the code no longer matches; an edge or "X calls Y" where X only writes a queue or table that Y reads; a table row naming several symbols while citing only some of them; a rounded or guessed count; a claim about all cases checked against one.
+Watch for what caused most errors before: the parts of a claim the Citations section lists, and an edge or "X calls Y" where X only writes a queue or table that Y reads.
 
 ## Output
 
@@ -32,3 +32,5 @@ Append one JSON object per line to `{{ATLAS}}/content/audits/<your-name>.jsonl`,
 Every `note`, `confirmed` included, starts with `Read <path:a-b>, …:` naming the lines that settle the verdict, then says what is off, if anything. Do not fix pages yourself; the orchestrator fixes each `wrong` and `partial` claim and then marks your row fixed with a row in `content/audits/fixes.jsonl`, and `atlas check` fails while a `wrong` row is not fixed. To re-audit a claim, append a new row with every field above for its current text; when its text changed, also set `"supersedes"` to the old row's `key`. A rewrite can split one claim into several or merge several into one: re-audit each claim that replaced an old row, and give that row's `key` as `"supersedes"` on each, one row per old key. A claim that kept its text keeps its key and needs no `"supersedes"`. `atlas check` counts the latest row for each key and drops a superseded row. If `atlas check` rejects one of your rows as malformed, correct that line in place.
 
 Your final message gives the counts per verdict, quotes each wrong claim with its correction, and lists the ids of claims you were given but left without a row.
+
+{{CITATIONS}}

@@ -34,7 +34,9 @@ Copy the shape of `<codeatlas>/templates/walkthrough.example.json`. Fields:
 - `steps`: 5–12 main steps. Each has `id`, `label` (2–5 words), `sub` (file or function), `code` (the files it shows, each `{path, lines, expect}`: `lines` a list of `[start, end]` ranges, 1-based inclusive, and `expect` 2–4 exact substrings of those lines, so the check catches drift; `atlas check` fails one that occurs elsewhere in the file too, such as `.pipe(` or `INSERT`, because it would still match after the lines moved), `text` (2–4 sentences: what happens here and why it matters), and `out` (what this step hands to the next). The page shows each file's lines under the step's text, in order, the first where the step runs. When `text` rests on code in another file, such as the helper that writes the row, add that file to `code` rather than a branch. A step may have `branches`: side paths the code can take, with the same fields except `out`. A step or branch may have `boundary: {kind, note}` where control crosses something the code does not call directly.
 - `quiz`: 3–5 questions `{q, options, answer, why, node}`, where `answer` is the 0-based index of the right option and `node` is the step that explains it. Ask about the mechanisms, not trivia.
 
-Write `text` from the code you printed, not from doc comments. Inline code goes in backticks.
+Write `text` from the code you printed, not from doc comments, and cite in `code` every line a sentence of it rests on, as Citations below says. Inline code goes in backticks.
+
+{{CITATIONS}}
 
 ## Done when
 
