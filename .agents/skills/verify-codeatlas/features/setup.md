@@ -8,7 +8,7 @@ An author points `atlas init` at a git checkout to get an atlas directory, runs 
 - `init-refuse` refuses a target that is not a git checkout and an `--out` that already holds an atlas.
 - `analyze-facts` writes `facts/` (inventory, graph, repo map, git signals, clusters, `SUMMARY.md`), the starter `content/model/system.c4` when it is missing, and `content/model/components.generated.c4` every time.
 - `analyze-keeps-edits` leaves hand-edited model files untouched on a rerun.
-- `analyze-model-invalid` exits 1 with the model's validation errors while `content/model` does not validate, because it lays out the generated views to keep each one readable.
+- `analyze-model-invalid` writes the facts and `components.generated.c4`, then exits 1 with the model's validation errors while `content/model` does not validate.
 - `status-rows` lists what exists and what is missing.
 - `model-views` lists each model view's nodes, boxes and edges, the nodes it draws with no edge, and each edge an `include a -> b` names that LikeC4 left out, with why, and the size LikeC4 lays it out at with the zoom the viewer opens it at in a 1280×800 window.
 - `brief-fill` prints a stage brief with the atlas, target, reader and codeatlas path filled in.
