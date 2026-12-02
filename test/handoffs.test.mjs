@@ -132,6 +132,17 @@ test("a folder named like a LikeC4 keyword analyzes to a model LikeC4 parses", (
   assert.equal(a.code, 0, a.out);
 });
 
+test("code that imports a folder holding only test code analyzes to a model LikeC4 parses", () => {
+  f.writeRepo("packages/store/src/testkit/harness.ts", `import { expect } from "vitest";\n\nexport const expectOrder = (id: string) => expect(id).toBeTruthy();\n`);
+  f.writeRepo("packages/api/src/health.ts", `import { expectOrder } from "../../store/src/testkit/harness.js";\n\nexport function health() {\n  expectOrder("x");\n  return "ok";\n}\n`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "testkit folder");
+  const a = f.atlas("analyze");
+  assert.equal(a.code, 0, a.out);
+  f.git("revert", "--no-edit", "HEAD");
+  assert.equal(f.atlas("analyze").code, 0);
+});
+
 test("a misplaced key in atlas.json fails with its path", () => {
   const original = f.read("atlas.json");
   setConfig((c) => { c.model.units = { externals: {} }; });
