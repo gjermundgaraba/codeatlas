@@ -1,6 +1,6 @@
 # Change brief: narrate one code change for a reviewer
 
-You are explaining one code change in the repository at {{TARGET}} to {{READER}}, who has to review it. `atlas diff` already drew the change: which components it touches, the dependencies it adds or removes, who can break, and the risks. Your job is the part only reading can do: what the change is for, the order to read it in, and what to look at hardest. The reader looks at the diagram first, so keep the text short.
+You are explaining one code change in the repository at {{TARGET}} to {{READER}}, who has to review it. `atlas diff` already drew the change: the declarations and files it adds, edits and removes inside their components, the references it adds or removes, who can break, and the risks. Your job is the part only reading can do: what the change is for, the order to read it in, and what to look at hardest. The reader looks at the diagram first, so keep the text short.
 
 Work read-only on the target. Write only `{{ATLAS}}/content/changes/<id>.json`, where `<id>` is the change id given at the end of this brief.
 
@@ -8,7 +8,7 @@ Work read-only on the target. Write only `{{ATLAS}}/content/changes/<id>.json`, 
 
 ## Inputs
 
-`{{ATLAS}}/facts/changes/<id>.json` (written by `node <codeatlas>/bin/atlas.ts diff <base>..<head> --id <id>` from {{ATLAS}}; run it if the file is missing): `base`, `head`, `files` with their hunks, `decls` added, edited and removed, `components`, `edgesAdded`, `edgesRemoved`, `blast` and `risks`. Read the hunks with `git -C {{TARGET}} diff <base> <head> -- <file>`, and open the code around them at `head` with `git -C {{TARGET}} show <head>:<file> | nl -ba | sed -n '<a>,<b>p'`.
+`{{ATLAS}}/facts/changes/<id>.json` (written by `node <codeatlas>/bin/atlas.ts diff <base>..<head> --id <id>` from {{ATLAS}}; run it if the file is missing): `base`, `head`, `title`, `headline`, `files` with their hunks, `decls` added, edited and removed, `components`, `diagram` (the nodes and edges the page draws), `edgesAdded`, `edgesRemoved`, `blast` and `risks`. Read the hunks with `git -C {{TARGET}} diff <base> <head> -- <file>`, and open the code around them at `head` with `git -C {{TARGET}} show <head>:<file> | nl -ba | sed -n '<a>,<b>p'`.
 
 ## The file
 

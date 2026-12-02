@@ -31,7 +31,18 @@ test("names the new dependency between components, with the import line behind i
   assert.deepEqual(r.edgesRemoved, []);
   assert.equal(r.components.find((c) => c.id === "store.audit").change, "added");
   assert.ok(r.review.find((g) => g.component === "(no component)").files.includes("packages/billing/src/invoice.ts"), "a new package outside the configured containers has no component");
-  assert.ok(r.neighbors.includes("api.src") === false, "api.src changed (health.ts deleted), so it is touched, not a neighbor");
+});
+
+test("draws the changed declarations, the added and deleted files, and the unchanged code that calls what changed", () => {
+  const node = Object.fromEntries(r.diagram.nodes.map((n) => [n.id, [n.kind, n.change, n.parent]]));
+  assert.deepEqual(node["packages/store/src/orders.ts#saveOrder"], ["declaration", "edited", "store.src"]);
+  assert.deepEqual(node["packages/store/src/audit/log.ts"], ["file", "added", "store.audit"]);
+  assert.deepEqual(node["packages/api/src/health.ts"], ["file", "removed", "api.src"]);
+  assert.deepEqual(node["packages/api/src/server.ts#handleRequest"], ["declaration", "unchanged", "api.src"]);
+  const edge = Object.fromEntries(r.diagram.edges.map((e) => [`${e.from} -> ${e.to}`, e.change]));
+  assert.equal(edge["packages/store/src/orders.ts#saveOrder -> packages/store/src/audit/log.ts"], "added");
+  assert.equal(edge["packages/api/src/server.ts#handleRequest -> packages/store/src/orders.ts#saveOrder"], "unchanged");
+  assert.equal(r.headline, "This change adds `invoice.ts`, `log.ts`, `idOf` and 1 more; removes `health.ts`; edits 1 declaration");
 });
 
 test("sorts declarations into added, edited and removed", () => {
@@ -58,7 +69,7 @@ test("orders review from the component others depend on", () => {
 test("writes one self-contained page, and the site adds it", () => {
   const page = f.read("build/changes/audit.html");
   assert.match(page, /<figure class="diagram">/);
-  assert.match(page, /This change adds 1 dependency between components/);
+  assert.match(page, /<p class="dg-heading">This change adds <code>/);
   assert.doesNotMatch(page, /<link rel="stylesheet"|<script src=/, "assets are inlined");
   assert.equal(f.atlas("analyze").code, 0);
   const b = f.atlas("build", "--no-model");

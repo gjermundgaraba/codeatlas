@@ -180,12 +180,22 @@ export const EvidenceRow = Schema.Struct({ file: Str, line: Num, kind: Str, what
 export type EvidenceRow = typeof EvidenceRow.Type;
 const Span = Schema.Tuple([Num, Num]);
 const CompEdge = Schema.Struct({ from: Str, to: Str, file: Str, line: Num, detail: Str, count: Num });
+const Changed = Schema.Literals(["added", "edited", "removed"]);
+export type Changed = typeof Changed.Type;
+const DiagramNode = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("component"), id: Str, change: Schema.Literals(["added", "edited", "removed", "unchanged"]), hidden: Num }),
+  Schema.Struct({ kind: Schema.Literals(["declaration", "file"]), id: Str, parent: Str, change: Schema.Literals(["added", "edited", "removed", "unchanged"]), name: Str, file: Str, start: Num, end: Num, names: Strings }),
+]);
+export type DiagramNode = typeof DiagramNode.Type;
+const DiagramEdge = Schema.Struct({ from: Str, to: Str, change: Schema.Literals(["added", "removed", "unchanged"]), file: Str, line: Num, count: Num });
+export type DiagramEdge = typeof DiagramEdge.Type;
 export const Change = Schema.Struct({
-  id: Str, base: Str, head: Str, subject: Str, date: Str, commits: Num,
-  files: Schema.Array(Schema.Struct({ path: Str, from: opt(Str), added: Num, removed: Num, binary: Schema.Boolean, hunks: Schema.Array(Schema.Struct({ old: Span, new: Span })) })),
-  decls: Schema.Array(Schema.Struct({ id: Str, file: Str, name: Str, kind: Str, change: Str, start: Num, end: Num, headFile: opt(Str) })),
-  components: Schema.Array(Schema.Struct({ id: Str, files: Num, added: Num, removed: Num, change: Str })),
-  neighbors: Strings, edgesAdded: Schema.Array(CompEdge), edgesRemoved: Schema.Array(CompEdge), context: Schema.Array(CompEdge),
+  id: Str, base: Str, head: Str, title: Str, headline: Str, date: Str, commits: Num,
+  files: Schema.Array(Schema.Struct({ path: Str, from: opt(Str), change: Changed, added: Num, removed: Num, binary: Schema.Boolean, hunks: Schema.Array(Schema.Struct({ old: Span, new: Span })) })),
+  decls: Schema.Array(Schema.Struct({ id: Str, file: Str, name: Str, kind: Str, change: Changed, start: Num, end: Num, headFile: opt(Str) })),
+  components: Schema.Array(Schema.Struct({ id: Str, files: Num, added: Num, removed: Num, change: Changed })),
+  diagram: Schema.Struct({ nodes: Schema.Array(DiagramNode), edges: Schema.Array(DiagramEdge) }),
+  edgesAdded: Schema.Array(CompEdge), edgesRemoved: Schema.Array(CompEdge),
   blast: Schema.Struct({ files: Num, components: Schema.Record(Str, Num), entries: Schema.Array(Schema.Struct({ kind: Str, label: Str, file: Str, line: Num })) }),
   risks: Schema.Struct({
     newCycles: Schema.Array(Strings),

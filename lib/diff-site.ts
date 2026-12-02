@@ -1,8 +1,8 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { CITE_RE, GRAPH_BUDGET, ROOT, esc, plural, type CitedMap } from "./util.ts";
+import { CITE_RE, ROOT, esc, plural, type CitedMap } from "./util.ts";
 import { linker, type Change } from "./facts.ts";
-import { drawFigure, layoutGraph, themedBox, themedLine, type Arrow } from "./figure.ts";
+import { drawFigure, layoutGraph, themedBox, themedLine, type Arrow, type Box, type Paint } from "./figure.ts";
 import { loadLines, readText, type Atlas } from "./io.ts";
 import { loadChangeNarration, type ChangeNarration } from "./content.ts";
 import { lineTotals } from "./diff.ts";
@@ -10,6 +10,9 @@ import { siteScript } from "./site-script.ts";
 import { bars, chip, code, commitChip, figure, island, withCode } from "./html.ts";
 
 type Rev = "base" | "head";
+
+const CHANGE_WORD = { added: "new", removed: "removed", edited: "edited" } as const;
+const changePaint = (change: keyof typeof CHANGE_WORD | "unchanged"): Paint => ({ ...themedBox(change !== "unchanged"), ...(change === "added" && { stroke: "var(--success)" }), ...(change === "removed" && { stroke: "var(--destructive)", opacity: 0.6 }) });
 
 const MAX_HUNK_LINES = 240;
 
@@ -37,29 +40,35 @@ const renderChange = (atlas: Atlas, r: Change, story: ChangeNarration | undefine
     return k;
   };
   const cite = (rev: Rev, p: string, a: number, b = a) => { const k = evKey(rev, p, a, b); return chip(k, ev[k].gh, p, a, b); };
-  const names = [...r.components.map((c) => c.id), ...r.neighbors];
+  const names = [...new Set([...r.components.map((c) => c.id), ...r.diagram.nodes.filter((n) => n.kind === "component").map((n) => n.id)])];
   const prose = (t: string | undefined) => withCode(t ?? "")
     .replace(CITE_RE, (_, p: string, a: string, b: string | undefined, c: string | undefined) => (c ? commitChip(links.head.commit(c), c) : cite("head", p.trim(), +a, +(b ?? a))));
   const short = (c: string) => { const last = c.split(".").slice(-1)[0]; return names.filter((x) => x.split(".").slice(-1)[0] === last).length > 1 ? c : last; };
   const { plus, minus } = lineTotals(r);
 
-  const moved = [...r.edgesAdded, ...r.edgesRemoved].flatMap((e) => [e.from, e.to]);
-  const shown = [...new Set([...r.components.map((c) => c.id), ...r.neighbors.filter((x) => moved.includes(x))])].slice(0, GRAPH_BUDGET.nodes);
-  const inView = new Set(shown);
-  const budget = GRAPH_BUDGET.edgesPerNode * shown.length;
-  const edges: Arrow<string>[] = [];
-  const arrow = (e: { from: string; to: string }, label: string, ref: string, kind?: "added" | "removed"): Arrow<string> => ({ from: e.from, to: e.to, label, line: kind === "removed" ? "dashed" : "solid", color: themedLine(kind === "added"), ref });
-  for (const e of r.edgesAdded) if (inView.has(e.from) && inView.has(e.to)) edges.push(arrow(e, `new: ${e.count > 1 ? `${e.count} imports` : "imports"}`, evKey("head", e.file, e.line), "added"));
-  for (const e of r.edgesRemoved) if (inView.has(e.from) && inView.has(e.to)) edges.push(arrow(e, "removed", evKey("base", e.file, e.line), "removed"));
-  for (const e of [...r.context].sort((a, b) => b.count - a.count)) if (edges.length < budget && inView.has(e.from) && inView.has(e.to)) edges.push(arrow(e, "imports", evKey("head", e.file, e.line)));
-  const comp = new Map<string, (typeof r.components)[number]>(r.components.map((c) => [c.id, c]));
-  const nodes = shown.map((id) => { const c = comp.get(id); return { id, title: short(id), sub: c ? `${c.change === "edited" ? "" : c.change + " · "}+${c.added} −${c.removed}, ${plural(c.files, "file")}` : "unchanged", paint: themedBox(!!c) }; });
-  const title = r.edgesAdded.length || r.edgesRemoved.length
-    ? `This change ${[r.edgesAdded.length && `adds ${plural(r.edgesAdded.length, "dependency", "dependencies")}`, r.edgesRemoved.length && `removes ${r.edgesRemoved.length}`].filter(Boolean).join(" and ")} between components, across ${plural(r.components.length, "component")}`
-    : `This change stays inside the existing dependencies of ${plural(r.components.length, "component")}`;
-  const diagram = nodes.length && edges.length
-    ? figure(drawFigure(`change-${r.id}`, title, yield* layoutGraph({ boxes: nodes, arrows: edges.slice(0, budget) }), (k) => k), "Blue boxes changed; gray boxes are unchanged components on a dependency the change adds or removes. Blue arrows are dependencies the change adds, dashed arrows ones it removes. Select an arrow for the import behind it.", title)
-    : `<p class="dg-heading">${esc(title)}</p><div class="chips">${r.components.map((c) => `<span class="ui-chip">${esc(short(c.id))} +${c.added} −${c.removed}</span>`).join(" ")}</div>`;
+  const kids = new Map<string, Box<string>[]>();
+  const items = r.diagram.nodes.flatMap((n) => (n.kind === "component" ? [] : [n]));
+  for (const n of items) {
+    const rev: Rev = n.change === "removed" ? "base" : "head";
+    const where = n.kind === "file" ? (n.names.length ? `${n.names.slice(0, 2).join(", ")}${n.names.length > 2 ? ` +${n.names.length - 2}` : ""}` : n.file.split("/").at(-2) ?? "") : n.file.split("/").pop();
+    const sub = `${n.change === "unchanged" ? "uses it" : `${CHANGE_WORD[n.change]}${n.kind === "file" ? " file" : ""}`} · ${where}`;
+    (kids.get(n.parent) ?? kids.set(n.parent, []).get(n.parent)!).push({ id: n.id, title: n.name === "(top-level)" ? "top-level code" : n.name, sub, paint: changePaint(n.change), ref: evKey(rev, n.file, n.start, n.end) });
+  }
+  const comp = new Map(r.components.map((c) => [c.id, c]));
+  const boxes = r.diagram.nodes.flatMap((n): Box<string>[] => {
+    if (n.kind !== "component") return [];
+    const c = comp.get(n.id), children = kids.get(n.id);
+    const title = `${short(n.id)}${children && n.hidden ? ` · ${n.hidden} more changed` : ""}`;
+    return [{ id: n.id, title, sub: c ? `${c.change === "edited" ? "" : c.change + " · "}+${c.added} −${c.removed}, ${plural(c.files, "file")}` : n.change === "unchanged" ? "unchanged" : undefined, paint: themedBox(n.change !== "unchanged"), children }];
+  });
+  const arrows = r.diagram.edges.map((e): Arrow<string> => ({
+    from: e.from, to: e.to, label: e.change === "added" ? "new" : e.change === "removed" ? "removed" : "uses",
+    line: e.change === "removed" ? "dashed" : "solid", color: themedLine(e.change === "added"), ref: evKey(e.change === "removed" ? "base" : "head", e.file, e.line),
+  }));
+  const title = r.headline;
+  const diagram = boxes.length
+    ? figure(drawFigure(`change-${r.id}`, title, yield* layoutGraph({ boxes, arrows }), (k) => k), "Dashed boxes are components, with the declarations and files the change adds (green), edits (blue) and removes (red) inside, and unchanged code that uses what it edits (gray). Blue arrows are references the change adds, dashed arrows ones it removes. Select a box or an arrow for its code.", title)
+    : `<p class="dg-heading">${withCode(title)}</p>`;
 
   const bc = Object.entries(r.blast.components).sort((a, b) => b[1] - a[1]).slice(0, 12);
   const blast = `<h2>Who it can break</h2><p>${plural(r.blast.files, "other file")} in ${plural(Object.keys(r.blast.components).length, "component")} reach the changed code${r.blast.entries.length ? `, from ${plural(r.blast.entries.length, "entry point")}` : ""}.</p>
@@ -92,7 +101,7 @@ ${r.blast.entries.length ? `<ul class="entries">${r.blast.entries.slice(0, 15).m
     return `<details class="file"><summary>${code(f.from ? `${f.from} → ${p}` : p)} <span class="ui-num ui-muted">+${f.added} −${f.removed}</span> ${ds}</summary>${f.binary ? "<p class=\"ui-muted\">binary</p>" : hunkHtml(f)}</details>`;
   }).join("")}`).join("")}`;
 
-  const body = `<article class="prose change" style="max-width:none"><h1>${esc(r.subject)}</h1>${story?.intent ? `<p class="intent">${prose(story.intent)}</p>` : ""}
+  const body = `<article class="prose change" style="max-width:none"><h1>${esc(r.title)}</h1>${story?.intent ? `<p class="intent">${prose(story.intent)}</p>` : ""}
 <p class="pagemeta"><span><code>${r.base.slice(0, 8)}..${r.head.slice(0, 8)}</code></span><span>${plural(r.commits, "commit")}</span><span>${plural(r.files.length, "file")} <span class="ui-num">+${plus} −${minus}</span></span><span>${plural(r.decls.length, "declaration")} changed</span></p>
 ${diagram}${risks}${blast}${review}
 <p class="ui-caption">${story ? "The intent, chapters and callouts were written by an agent (<code>atlas check</code> verifies their citations at the head commit); everything else was computed" : "Computed"} by <code>atlas diff</code> from the code at both commits${story ? "" : "; no model wrote any of it"}.</p></article>`;
@@ -104,7 +113,7 @@ export const standalonePage = (atlas: Atlas, r: Change) =>
   const { body, ev } = yield* changePage(atlas, r);
   const inline = (text: string) => text.replace(/<\/script/gi, "<\\/script");
   const assets = Object.fromEntries(yield* Effect.forEach(["kit.css", "site.css", "change.css"], (f) => Effect.map(readText(path.join(ROOT, "site/assets", f)), (t) => [f, inline(t)] as const)));
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(r.subject)} · ${esc(atlas.config.name)}</title>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(r.title)} · ${esc(atlas.config.name)}</title>
 <style>${assets["kit.css"]}\n${assets["site.css"]}\n${assets["change.css"]}\nmain.solo { max-width: 1000px; margin: 0 auto; padding: 24px 20px 48px; }</style></head>
 <body><main class="solo">${body}</main>
 ${island(ev, "ev")}<script>${inline(siteScript())}</script></body></html>`;

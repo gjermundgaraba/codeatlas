@@ -222,14 +222,14 @@ const flowCmd = Command.make("flow", {
     console.log(`\nskeleton: ${path.relative(process.cwd(), yield* writeFlow(atlas, r, c))} (${r.walkthrough.steps.length} steps, ${r.walkthrough.steps.flatMap((s) => s.branches ?? []).length} branches, ${r.boundaries.length} boundaries on steps and branches); write its text, then copy it to content/walkthroughs/${r.id}.json`);
 }))).pipe(described("walkthrough skeleton from the call graph -> work/flows/<id>.json"));
 
-const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argument.withDefault("HEAD~1..HEAD"), Argument.withDescription("<base>..<head> in the target (default HEAD~1..HEAD)")), id: opt(Flag.String("id").pipe(Flag.withDescription("the change page id (default from the range)"))), json }, (c) => withAtlas((atlas) => Effect.gen(function* () {
-    const r = yield* diff(atlas, c.range, { id: c.id });
+const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argument.withDefault("HEAD~1..HEAD"), Argument.withDescription("<base>..<head> in the target (default HEAD~1..HEAD)")), id: opt(Flag.String("id").pipe(Flag.withDescription("the change page id (default from the range)"))), title: opt(Flag.String("title").pipe(Flag.withDescription("the page title, such as the pull request's (default the head commit's subject)"))), json }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+    const r = yield* diff(atlas, c.range, { id: c.id, title: c.title });
     const page = atlas.build("changes", `${r.id}.html`);
     yield* writeText(page, yield* standalonePage(atlas, r));
     if (c.json) { process.stdout.write(JSON.stringify(r, null, 1) + "\n"); return; }
     console.log(diffText(r));
     console.log(`page: ${path.relative(process.cwd(), page)} (one file; \`atlas build\` also adds it to the site)`);
-}))).pipe(described("what a change (<base>..<head>) does to the architecture, with no agent: touched components, new and removed dependencies, blast radius, new cycles, rules and divergences, missing co-change partners -> facts/changes/<id>.json and build/changes/<id>.html"));
+}))).pipe(described("what a change (<base>..<head>) does, with no agent: the declarations and files it adds, edits and removes and their callers, new and removed dependencies, blast radius, new cycles, rules and divergences, missing co-change partners -> facts/changes/<id>.json and build/changes/<id>.html"));
 
 function report(r: CheckResult) {
   console.log(`check @ ${r.head.slice(0, 8)}: ${plural(r.claims.length, "claim")}`);

@@ -11,8 +11,9 @@ import { writeOwners } from "./analyze/model.ts";
 import { cycles, layerOrder, lift } from "./digraph.ts";
 import { EDGES, depEdges, follows, importGraph } from "./edges.ts";
 import { parseRules, ruleFacts, runRules, violationLabel } from "./rules.ts";
-import type { Change, FileEdge } from "./facts.ts";
+import type { Change, Decl, FileEdge } from "./facts.ts";
 import { reflexion } from "./reflexion.ts";
+import { changeDiagram, OUTSIDE } from "./change-diagram.ts";
 
 const COUPLING_MIN = 50;
 const LIMIT = 40;
@@ -22,13 +23,13 @@ type Range = readonly [number, number];
 type ChangedFile = Types.DeepMutable<Change["files"][number]>;
 type CompChange = Types.Mutable<Change["components"][number]>;
 
-export const diff = (atlas: Atlas, range: string, { id }: { id?: string } = {}) => Effect.scoped(Effect.gen(function* () {
+export const diff = (atlas: Atlas, range: string, { id, title }: { id?: string | undefined; title?: string | undefined } = {}) => Effect.scoped(Effect.gen(function* () {
   const [baseArg, headArg] = range.includes("..") ? range.split(/\.\.\.?/) : [range, "HEAD"];
   const head = (yield* atlas.git("rev-parse", "--verify", `${headArg || "HEAD"}^{commit}`)).trim();
   const base = (yield* (range.includes("...") ? atlas.git("merge-base", baseArg || "HEAD", head) : atlas.git("rev-parse", "--verify", `${baseArg || "HEAD"}^{commit}`))).trim();
   const tmp = yield* makeTempDirectory("atlas-diff-");
   const B = yield* snapshot(atlas, base, path.join(tmp, "base")), H = yield* snapshot(atlas, head, path.join(tmp, "head"));
-  return yield* compare(atlas, B, H, { base, head, id: id ?? `${base.slice(0, 7)}-${head.slice(0, 7)}` });
+  return yield* compare(atlas, B, H, { base, head, id: id ?? `${base.slice(0, 7)}-${head.slice(0, 7)}`, title: title ?? (yield* atlas.git("log", "-1", "--format=%s", head)).trim() });
 }));
 
 const snapshot = (atlas: Atlas, rev: string, dir: string) => Effect.gen(function* () {
@@ -43,15 +44,17 @@ const snapshot = (atlas: Atlas, rev: string, dir: string) => Effect.gen(function
   return { a, rev, ...facts, fileOwner, rules: ruleFacts(facts) };
 });
 
-const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { base: string; head: string; id: string }) => Effect.gen(function* () {
+const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title }: { base: string; head: string; id: string; title: string }) => Effect.gen(function* () {
   const files: ChangedFile[] = [];
   for (const line of (yield* atlas.git("diff", "--numstat", "-M", base, head)).split("\n").filter(Boolean)) {
     const [add, del, ...rest] = line.split("\t");
     const p = rest.join("\t");
     const m = p.match(/^(.*)\{(.*) => (.*)\}(.*)$/) ?? p.match(/^()(.*) => (.*)()$/);
     const from = m ? (m[1] + m[2] + m[4]).replace(/\/\//g, "/") : p, to = m ? (m[1] + m[3] + m[4]).replace(/\/\//g, "/") : p;
-    files.push({ path: to, from: from !== to ? from : undefined, added: +add || 0, removed: +del || 0, binary: add === "-", hunks: [] });
+    files.push({ path: to, from: from !== to ? from : undefined, change: "edited", added: +add || 0, removed: +del || 0, binary: add === "-", hunks: [] });
   }
+  const status = new Map((yield* atlas.git("diff", "--name-status", "-M", base, head)).split("\n").filter(Boolean).map((l) => { const [s, ...p] = l.split("\t"); return [p.at(-1)!, s[0]] as const; }));
+  for (const f of files) f.change = status.get(f.path) === "A" ? "added" : status.get(f.path) === "D" ? "removed" : "edited";
   const byPath = new Map(files.map((f) => [f.path, f]));
   let cur: ChangedFile | undefined;
   for (const line of (yield* atlas.git("diff", "-U0", "-M", "--no-color", base, head)).split("\n")) {
@@ -67,11 +70,13 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
 
   const decls: Types.Mutable<Change["decls"]> = [];
   const touched = new Set<string>();
+  const declsIn = Map.groupBy(Object.values(H.graph.decls).filter((d) => d.name !== "(top-level)"), (d) => d.file);
+  const ownLines = (d: Decl, [x, y]: Range) => d.name !== "(top-level)" || Array.from({ length: Math.max(1, y - x + 1) }, (_, i) => x + i).some((l) => !declsIn.get(d.file)?.some((o) => l >= o.start && l <= o.end));
   for (const [k, d] of Object.entries(H.graph.decls)) {
     const f = byPath.get(d.file);
     if (!f) continue;
     const was = B.graph.decls[`${oldPath(f)}#${d.name}`];
-    const change = !was ? "added" : f.hunks.some((h) => touches(d.start, d.end, h.new)) ? "edited" : null;
+    const change = !was ? "added" : f.hunks.some((h) => touches(d.start, d.end, h.new) && ownLines(d, h.new)) ? "edited" : null;
     if (change) { decls.push({ id: k, file: d.file, name: d.name, kind: d.kind, change, start: d.start, end: d.end }); touched.add(k); }
   }
   const renamedFrom = new Map(files.filter((f) => f.from).map((f) => [f.from!, f.path]));
@@ -106,8 +111,6 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   }
   const headComps = new Set(Object.values(H.owner)), baseComps = new Set(Object.values(B.owner));
   for (const c of comps.values()) c.change = !baseComps.has(c.id) ? "added" : !headComps.has(c.id) ? "removed" : "edited";
-  const neighbors = new Set<string>();
-  for (const { from: a, to: b } of eH.values()) { if (comps.has(a) && !comps.has(b)) neighbors.add(b); if (comps.has(b) && !comps.has(a)) neighbors.add(a); }
 
   const users = new Map<string, Set<string>>();
   const link = (to: string, from: string) => { if (!users.has(to)) users.set(to, new Set()); users.get(to)!.add(from); };
@@ -162,12 +165,11 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id }: { b
   const order = layerOrder([...comps.keys()], lift(importGraph(H.files, H.fileEdges, { types: true }), (f) => H.owner[f]), (c) => [comps.get(c)!.files ? 0 : 1, c]);
   const filesByComp = order.map((c) => ({ component: c, files: files.filter((f) => compOfFile.get(f) === c).map((f) => f.path) }));
   const other = files.filter((f) => !compOfFile.has(f)).map((f) => f.path);
-  if (other.length) filesByComp.push({ component: "(no component)", files: other });
+  if (other.length) filesByComp.push({ component: OUTSIDE, files: other });
 
   const result: Change = {
-    id, base, head, subject: (yield* atlas.git("log", "-1", "--format=%s", head)).trim(), date: (yield* atlas.git("log", "-1", "--format=%cI", head)).trim(), commits: +(yield* atlas.git("rev-list", "--count", `${base}..${head}`)).trim(),
-    files, decls, components: [...comps.values()], neighbors: [...neighbors].sort(), edgesAdded, edgesRemoved,
-    context: [...eH].filter(([k, e]) => eB.has(k) && (comps.has(e.from) || comps.has(e.to))).map(([, e]) => ({ from: e.from, to: e.to, ...edgeEv(e.edges) })),
+    id, base, head, title, date: (yield* atlas.git("log", "-1", "--format=%cI", head)).trim(), commits: +(yield* atlas.git("rev-list", "--count", `${base}..${head}`)).trim(),
+    files, decls, components: [...comps.values()], ...changeDiagram(B, H, { files, decls, components: [...comps.values()] }), edgesAdded, edgesRemoved,
     blast: { files: reachedFiles.filter((f) => !byPath.has(f)).length, components: blastComps, entries: entries.slice(0, LIMIT) },
     risks: { newCycles, rulesBroken, divergences, missingPartners: missingPartners.sort((a, b) => b.degree - a.degree).slice(0, LIMIT), staleClaims: claims },
     review: filesByComp,
@@ -181,6 +183,7 @@ export const lineTotals = (r: Change) => ({ plus: r.files.reduce((a, f) => a + f
 export function diffText(r: Change) {
   const L: string[] = [];
   const { plus, minus } = lineTotals(r);
+  L.push(`${r.title}\n${r.headline}`);
   L.push(`diff ${r.base.slice(0, 8)}..${r.head.slice(0, 8)}: ${plural(r.commits, "commit")}, ${plural(r.files.length, "file")} (+${plus} −${minus}), ${plural(r.decls.length, "declaration")} changed, ${plural(r.components.length, "component")} touched`);
   for (const c of r.components) L.push(`  ${c.change.padEnd(7)} ${c.id}  ${plural(c.files, "file")} +${c.added} −${c.removed}`);
   for (const e of r.edgesAdded) L.push(`  new dependency ${e.from} -> ${e.to}  (${e.file}:${e.line})`);

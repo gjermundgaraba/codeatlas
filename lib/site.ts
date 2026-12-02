@@ -126,7 +126,7 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, audits, r
   add("Architecture", "facts.html", "Structure and history", 20);
   if (rules) add("Architecture", "invariants.html", "Invariants", 30);
   for (const n of explore.nav) add(...n);
-  for (const c of changes) add("Changes", `changes/${c.id}.html`, c.subject.slice(0, 60), 50);
+  for (const c of changes) add("Changes", `changes/${c.id}.html`, c.title.slice(0, 60), 50);
   const hasReflexion = !!reflexion;
   if (hasReflexion) add("Architecture", "reflexion.html", "Declared vs actual", 15);
   if (agentFiles.length) add("For agents", "agent-files.html", "Agent context files", 50);
@@ -298,7 +298,7 @@ ${CHARTS.map((k) => `<h2>${CHART_VIEWS[k].title}</h2>${chart(k, facts)}`).join("
   for (const c of changes) {
     const { body, ev } = c.page;
     const rel = `changes/${c.id}.html`;
-    write(rel, shell(rel, rel, c.subject, `<link rel="stylesheet" href="../assets/change.css">${body}`, ev));
+    write(rel, shell(rel, rel, c.title, `<link rel="stylesheet" href="../assets/change.css">${body}`, ev));
   }
 
   if (agentFiles.length) {
@@ -349,7 +349,7 @@ ${agentFiles.map((f) => `<h2>${code(f)}</h2>${agentDiff(f)}`).join("")}</article
     const pictures = [
       shape ? `<h2>The system</h2>${modelFigure(shape.id, shape.title, "")}` : "",
       flows.length ? `<h2>How work moves through it</h2>${flows.map((w) => walkthroughFigure(w.id, "", "", ev)).join("")}` : "",
-      changes.length ? `<h2>Recent changes</h2><div class="cards">${changes.slice(-6).reverse().map((c) => card(`changes/${c.id}.html`, c.subject, `${c.files.length} files, ${c.edgesAdded.length} new and ${c.edgesRemoved.length} removed dependencies`)).join("")}</div>` : "",
+      changes.length ? `<h2>Recent changes</h2><div class="cards">${changes.slice(-6).reverse().map((c) => card(`changes/${c.id}.html`, c.title, c.headline)).join("")}</div>` : "",
     ].join("");
     const trust = `<p class="ui-caption">${claims.length} claims checked against commit <code>${short}</code>${audits.length ? `; ${describeAudits(audits)}` : ""}${refresh ? `; ${refresh.stale.length} stale at ${refresh.to.slice(0, 8)}` : ""}.</p>`;
     const body = `<article class="prose" style="max-width:none">${home ? "" : `<h1>${esc(atlas.config.name)} atlas</h1>`}${intro ? `<div style="max-width:76ch">${intro}</div>` : ""}${pictures}<h2>Explore</h2><div class="cards">${sections.join("")}</div>${trust}</article>`;
