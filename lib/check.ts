@@ -280,7 +280,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     if (row.verdict === "wrong" && !fixed) problem(c.page, `${c.id}: audited wrong: ${row.note}; fix the claim, then append {"key": "${row.key}", "fixed": true} to content/audits/fixes.jsonl`);
   }
 
-  const unchecked = model ? [] : (yield* loadClaims(atlas)).filter((c) => c.kind === "model" && c.head === head);
+  const unchecked = model ? [] : (yield* loadClaims(atlas).pipe(Effect.orElseSucceed(() => []))).filter((c) => c.kind === "model" && c.head === head);
   yield* writeJSONL(atlas.build("claims.jsonl"), [...claims.map((c) => ({ head, ...c })), ...unchecked]);
   return { head, claims, files, unverified, todos, problems, model: modelStats, modelSkipped: model ? null : modelEmbeds.map((e) => `${e.at} model:${e.view}`), audits, rules };
 });
