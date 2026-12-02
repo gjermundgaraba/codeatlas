@@ -5,7 +5,8 @@ import { exists, listFiles, readText, writeJSON, writeText, type Atlas } from ".
 import { readFact, readOptionalFact } from "../load-facts.ts";
 import { loadValidModel, modelStyles, openingZoom, READABLE_ZOOM, viewerLayout } from "../model-views.ts";
 import { citation, globRe, q, sample, type ComponentRule, type Container } from "../util.ts";
-import type { FileEdge, Files } from "../facts.ts";
+import type { Files } from "../facts.ts";
+import { componentImports } from "../edges.ts";
 import { generatedSpec, ident, unitsModel } from "./units-model.ts";
 
 interface Comp { id: string; container: string; members: string[]; loc: number; rule: ComponentRule | undefined; module: string | null }
@@ -37,16 +38,6 @@ export const generateModel = (atlas: Atlas, inScope: readonly string[]) => Effec
     const c = (comp[key] ??= { id, container, members: [], loc: 0, rule, module: rule ? null : r.module });
     c.members.push(f);
     c.loc += r.loc;
-  }
-  const pairs: Record<string, { from: string; to: string; imports: FileEdge[]; names: Record<string, number> }> = {};
-  for (const e of edges) {
-    if (files[e.from].test) continue;
-    const a = owner[e.from], b = owner[e.to];
-    if (!a || !b || a === b) continue;
-    const k = `${a} -> ${b}`;
-    const p = (pairs[k] ??= { from: a, to: b, imports: [], names: {} });
-    p.imports.push(e);
-    for (const n of e.names) if (n !== "*" && n !== "default") p.names[n] = (p.names[n] ?? 0) + 1;
   }
   const units = cfg.componentsFrom === "units"
     ? unitsModel(atlas.config, { units: yield* readOptionalFact(atlas, "units"), entries: (yield* readOptionalFact(atlas, "calls"))?.entries ?? [], graph: yield* readFact(atlas, "graph"), owner, files })
@@ -81,9 +72,11 @@ export const generateModel = (atlas: Atlas, inScope: readonly string[]) => Effec
   }
   let relations = 0;
   const drawn: Record<string, number> = {}, titles: Record<string, string> = {};
-  for (const [k, { from: a, to: b, imports: ps, names }] of Object.entries(pairs).sort((x, y) => y[1].imports.length - x[1].imports.length)) {
+  for (const [k, { from: a, to: b, edges: ps }] of [...componentImports(files, edges, owner)].sort((x, y) => y[1].edges.length - x[1].edges.length)) {
     const extraTags = unitsOn ? unitsOn.importEdge(a, b) : [];
     if (!extraTags) continue;
+    const names: Record<string, number> = {};
+    for (const n of ps.flatMap((e) => e.names)) if (n !== "*" && n !== "default") names[n] = (names[n] ?? 0) + 1;
     const top = Object.entries(names).sort((x, y) => y[1] - x[1]).map(([n]) => n);
     relations++;
     L.push(`  system.${a} -> system.${b} '${q(sample(top, 3) || "imports")}' {`, "    #generated");
