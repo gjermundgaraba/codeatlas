@@ -7,7 +7,7 @@ import { CITE_RE, ROOT, citation, citedRange, esc, plural, q, type CitedMap } fr
 import { copyFile, exists, listFiles, makeDirectory, readDirectory, readJSON, readText, remove, likec4, loadLines, writeText, type Atlas } from "./io.ts";
 import { loadFacts, readChange, readFact, readOptionalFact } from "./load-facts.ts";
 import type { Reflexion } from "./reflexion.ts";
-import { clustered, linker, type WalkthroughSpec } from "./facts.ts";
+import { clustered, linker, plainText, type WalkthroughSpec } from "./facts.ts";
 import { describeRules, type RulesResult } from "./rules.ts";
 import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, auditTally, citationGroups, describeAudits, loadDiagrams, loadEvals, loadWalkthroughs, markdownLines, loadPages, pageEmbeds, type Audit, type Chart, type Claim, type EvidenceRange, type EvalFile, type ParsedDiagram, walkthroughLanes, type WalkthroughFile, type WalkthroughNode } from "./content.ts";
 import { invariantsPage } from "./rules-site.ts";
@@ -19,7 +19,7 @@ import { siteScript } from "./site-script.ts";
 import { flattenMarkdownOrString, type LayoutedView } from "likec4/core/types";
 import { drawFigure, layoutGraph, layoutSequence, themedBox, themedLine, type Graph, type Laid } from "./figure.ts";
 import { modelGraph, modelStyles, viewerLayout } from "./model-views.ts";
-import { bars, chip, code, commitChip, figure, island, type CiteChip } from "./html.ts";
+import { bars, chip, code, commitChip, figure, island, withCode, type CiteChip } from "./html.ts";
 
 const MAX_LINES = 160;
 const marked = new Marked({ renderer: { codespan: ({ text }) => code(text) } });
@@ -114,7 +114,7 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, audits, r
     const v = modelViews.find((v) => v.id === id);
     if (!v) return `<div class="cards"><a class="card" href="${up}${viewerHref(id)}"><span class="t">${esc(caption || id)}</span><span class="s">Open in the interactive model viewer</span></a></div>`;
     const open = viewerOk ? ` <a href="${up}${viewerHref(id)}">Open in the viewer</a>` : "";
-    return figure(drawFigure(`mv-${v.id}`, v.title, v.laid, () => ""), `${esc(caption || v.title)}.${open}`);
+    return figure(drawFigure(`mv-${v.id}`, v.title, v.laid, () => ""), `${withCode(caption || v.title)}.${open}`);
   };
 
   const nav: NavItem[] = [];
@@ -138,9 +138,9 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, audits, r
   const upOf = (rel: string) => "../".repeat(rel.split("/").length - 1);
   const shell = (rel: string, current: string, title: string, body: string, ev: CitedMap = {}) => {
     const up = upOf(rel);
-    const navHtml = groups.map((g) => `<div class="group">${esc(g)}</div>` + nav.filter((n) => n.group === g).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title)).map((n) => `<a href="${up}${n.href}"${n.href === current ? ' aria-current="page"' : ""}>${esc(n.title)}</a>`).join("")).join("");
+    const navHtml = groups.map((g) => `<div class="group">${esc(g)}</div>` + nav.filter((n) => n.group === g).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title)).map((n) => `<a href="${up}${n.href}"${n.href === current ? ' aria-current="page"' : ""}>${withCode(n.title)}</a>`).join("")).join("");
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} · ${esc(atlas.config.name)} atlas</title><link rel="stylesheet" href="${up}assets/kit.css"><link rel="stylesheet" href="${up}assets/site.css"></head>
+<title>${esc(plainText(title))} · ${esc(atlas.config.name)} atlas</title><link rel="stylesheet" href="${up}assets/kit.css"><link rel="stylesheet" href="${up}assets/site.css"></head>
 <body><div data-mount="menu"></div><div class="shell"><nav class="side" aria-label="Atlas"><div class="brand">${esc(atlas.config.name)} atlas</div><div class="meta">${short}${atlas.config.repoUrl ? ` · <a href="${esc(link.commit(head))}">commit</a>` : ""}</div>${navHtml}
 <div class="theme" data-mount="theme"></div></nav>
 <main>${body}</main></div>
@@ -194,7 +194,7 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script></body></html>`;
   };
   const drawn = (id: string, title: string, laid: Laid<Ref>, ev: CitedMap) => drawFigure(id, title, laid, (r) => evidencePayload(ev, r.path, r.start, r.end, r.text));
   const diagramFigure = (title: string, svg: string, caption: string, more = "") =>
-    figure(svg, `${esc(caption.replace(/([^.])$/, "$1."))}${caption ? " " : ""}Select an arrow or box for the code behind it.${more}`, title);
+    figure(svg, `${withCode(caption.replace(/([^.])$/, "$1."))}${caption ? " " : ""}Select an arrow or box for the code behind it.${more}`, title);
   const agentDiff = (rel: string) => {
     const draft = drafts.get(rel);
     if (draft == null) return `<p class="marker">missing agent file ${esc(rel)}</p>`;
@@ -265,7 +265,7 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script></body></html>`;
     const audited = pageAudits(`walkthrough/${w.id}`);
     const footer = `<p class="ui-caption" style="margin-top: 16px">Snippets are read from ${esc(atlas.config.name)} at <code>${short}</code>, and each of the ${count} boxes is checked against its lines by <code>atlas check</code>.${audited.length ? ` Verifier audits: ${describeAudits(audited)}.` : ""}</p>`;
     const rel = `walkthroughs/${w.id}.html`;
-    write(rel, shell(rel, rel, s.label ?? s.title, `<link rel="stylesheet" href="../assets/walkthrough.css"><h1>${esc(s.label ?? s.title)}</h1><div class="wt"><div data-mount="walkthrough"></div>${footer}</div>${island(data, "wt-data")}`));
+    write(rel, shell(rel, rel, s.label ?? s.title, `<link rel="stylesheet" href="../assets/walkthrough.css"><h1>${withCode(s.label ?? s.title)}</h1><div class="wt"><div data-mount="walkthrough"></div>${footer}</div>${island(data, "wt-data")}`));
   }
 
   for (const { rel: name, text: html } of views) {
@@ -331,7 +331,7 @@ ${agentFiles.map((f) => `<h2>${code(f)}</h2>${agentDiff(f)}`).join("")}</article
     const home = bySlug.get("index") ?? bySlug.get("overview");
     let intro = "", ev: CitedMap = {};
     if (home) ({ html: intro, ev } = renderMarkdown(home.body, "index.html", home.slug));
-    const card = (href: string, t: string, s: string) => `<a class="card" href="${href}"><span class="t">${esc(t)}</span><span class="s">${esc(s)}</span></a>`;
+    const card = (href: string, t: string, s: string) => `<a class="card" href="${href}"><span class="t">${withCode(t)}</span><span class="s">${withCode(s)}</span></a>`;
     const sections = [
       ...pages.filter((p) => p !== home && p.meta.featured).map((p) => card(`${p.slug}.html`, p.meta.navTitle ?? p.title, p.meta.summary ?? p.group)),
       ...walkthroughs.map((w) => card(`walkthroughs/${w.id}.html`, w.spec.label ?? w.id, w.spec.title)),
@@ -361,7 +361,7 @@ ${agentFiles.map((f) => `<h2>${code(f)}</h2>${agentDiff(f)}`).join("")}</article
 type ChartView = { title: string; render: (f: ChartFacts, cap: (t: string) => string) => string };
 const CHART_VIEWS: Record<Chart, ChartView> = {
   hotspots: { title: "Change hotspots", render: (f, cap) => bars(f.hot.slice(0, 15).map((h) => ({ label: h.entity, value: h.revisions, ctx: h.with_test > h.revisions / 2 })), (v) => `${v} revisions`) + cap(`Revisions per file over ${f.gs.months} months (${f.gs.commits} commits). Gray: more than half of those changes came with the file's tests.`) },
-  coupling: { title: "Files that change together", render: (f, cap) => bars(f.coup.slice(0, 15).map((c) => ({ label: `${c.entity.split("/").slice(-2).join("/")} ↔ ${c.coupled.split("/").slice(-2).join("/")}`, value: c.degree, ctx: c.imports })), (v) => `${v}%`) + cap(`Share of commits that change both files. Blue: no import between them (hidden coupling); gray: they import each other.`) },
+  coupling: { title: "Files that change together", render: (f, cap) => bars(f.coup.slice(0, 15).map((c) => ({ label: `${c.entity} ↔ ${c.coupled}`, value: c.degree, ctx: c.imports })), (v) => `${v}%`) + cap(`Share of commits that change both files. Blue: no import between them (hidden coupling); gray: they import each other.`) },
   clusters: { title: "Import clusters vs modules", render: (f, cap) => {
     const imports = f.clusters && clustered(f.clusters.imports), combined = f.clusters && clustered(f.clusters.combined);
     if (!imports) return `<p class="ui-muted">No clusters (install uv to run the clustering step).</p>`;
