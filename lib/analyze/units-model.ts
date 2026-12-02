@@ -6,7 +6,7 @@ import { EDGES } from "../edges.ts";
 interface EntryUnit { unit: string; kind?: string; label: string; file: string; line: number | undefined; wiring?: boolean }
 interface UnitComp {
   key: string; kind: "service" | "entry"; area: string; services: Service[]; providers: Set<string>; decls: Set<string>; tags: Set<string>; entries: EntryUnit[];
-  file?: string; id?: string; ref?: string; title?: string; named?: string[];
+  file?: string; id?: string; ref?: string; title?: string;
 }
 interface Relation { from: string; to: string; needs: Set<string>; wires: Set<string>; ev: string[]; count: number }
 
@@ -118,7 +118,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
     }
   }
 
-  const taken: Record<string, Set<string>> = {};
+  const taken: Record<string, Set<string>> = {}, namedBy: Record<string, string[]> = {};
   for (const c of Object.values(comps).sort((a, b) => a.key.localeCompare(b.key))) {
     let names = c.kind === "service" ? c.services.map((s) => s.name) : [...new Set(c.entries.map((e) => declOf(e.unit).split("#")[1].replace(/^\(top-level\)$/, path.posix.basename(e.file))))];
     const shared = c.services.length > 1 && [...c.providers].find((p) => c.services.every((s) => providersOf(s).includes(p)));
@@ -132,7 +132,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
     c.id = id;
     c.ref = `system.${c.area}.${id}`;
     c.title = sample(names, 3);
-    c.named = names.slice(0, 3);
+    namedBy[c.ref] = names.slice(0, 3);
   }
 
   const compOfService: Record<string, UnitComp> = {};
@@ -212,10 +212,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
   for (const x of Object.values(externals).filter((x) => x.own && x.users.length)) {
     lines.push(`  ${x.ref} = external '${q(x.title)}' {`, "    #generated", "    #unit", `    description '${q(`Required from ${x.module}, not provided in the repository; ${new Set(x.requiredBy).size} declarations yield it.`)}'`, "    metadata {", `      evidence '${q(`yield* ${x.name} at ${x.users.slice(0, 6).join(" ")}`)}'`, "    }", "  }");
   }
-  const namedBy: Record<string, string[]> = Object.fromEntries([
-    ...Object.values(comps).map((c) => [c.ref!, c.named!]),
-    ...Object.values(externals).filter((x) => x.own).map((x) => [x.ref, [x.name.split(".")[0]]]),
-  ]);
+  for (const x of Object.values(externals)) if (x.own) namedBy[x.ref] = [x.name.split(".")[0]];
   let relations = 0;
   for (const r of Object.values(rel).sort((a, b) => (a.from + a.to).localeCompare(b.from + b.to))) {
     relations++;
