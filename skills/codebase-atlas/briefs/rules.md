@@ -2,6 +2,8 @@
 
 You are writing the architecture rules for the repository at {{TARGET}}: 8–15 invariants such as "nothing in the domain code touches the database" or "the browser app never imports server code", each with its reason and a machine-checkable form that `atlas check` evaluates against the dependency facts on every run. Write them to `{{ATLAS}}/content/rules.md`. Never write into the target. The reader of the result is {{READER}}; the rules tell them which boundaries hold and which the code already crosses.
 
+{{SOURCES}}
+
 You propose; the graph decides. Keep only rules that hold today, or whose violations you record as known exceptions with a reason. A rule you cannot state with a reason from the repository is not an invariant; leave it out.
 
 ## Where rules come from

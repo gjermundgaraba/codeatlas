@@ -7,7 +7,7 @@ You maintain this repository for the long term, and its design is up to you. Whe
 - The site's claim ids (`<slug>#<n>`) come from `citationGroups` in `lib/content.ts`, which both `check` and the site use. Changing how claims are split renumbers ids, and audit rows then match by `key` or text, so keep the split stable.
 - JS/TS analysis uses the TypeScript compiler API, pinned to typescript 6.x because TypeScript 7 (the native compiler) has no stable JS API. Do not add Babel or other parsers for JS/TS.
 - Python helpers run with `python3 -I`; clustering runs through `uv run --with igraph --with leidenalg --with scikit-learn`. Keep both runnable without a project virtualenv.
-- Briefs in `skills/codebase-atlas/briefs/` are prompts for subagents. `atlas brief` replaces `{{ATLAS}}`, `{{TARGET}}`, `{{READER}}` and `<codeatlas>` and appends `skills/codebase-atlas/brief-sources.md`, which every subagent needs, so no brief repeats it; keep each brief complete on its own otherwise, because the subagent sees nothing else.
+- Briefs in `skills/codebase-atlas/briefs/` are prompts for subagents. `atlas brief` replaces `{{ATLAS}}`, `{{TARGET}}`, `{{READER}}` and `<codeatlas>`, and a line that is only `{{NAME}}` with `skills/codebase-atlas/<name>.md`, which holds text several briefs share; keep each brief complete on its own with those, because the subagent sees nothing else.
 
 ## Skills
 
