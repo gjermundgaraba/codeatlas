@@ -192,7 +192,8 @@ export function analyzeTs({ target, files, jsFiles, tracked, packageDirs }: { ta
         if (ts.isIdentifier(n) && !isMemberOfValue(n) && !(n.parent && "name" in n.parent && (n.parent as ts.NamedDeclaration).name === n && declOfNode.has(n.parent))) {
           const s = checker.getSymbolAtLocation(n), to = symbolTarget(s);
           const from = owner ?? topLevelId;
-          const pkg = to ? null : importOf(s), name = pkg?.external && ((pkg.name === "*" && memberNamedBy(n)) || pkg.name);
+          const pkg = to ? null : importOf(s), member = memberNamedBy(n);
+          const name = pkg?.external && pkg.name && (!member ? pkg.name : pkg.name === "*" ? member : `${pkg.name}.${member}`);
           const use = <R extends { count: number; lines: number[] }>(store: Map<string, R>, k: string, make: () => R) => {
             const r = store.get(k) ?? make();
             const line = lineOf(sf, n.getStart(sf));

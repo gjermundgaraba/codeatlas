@@ -170,7 +170,7 @@ function matcher(facts: RuleFacts) {
       case "unit": { if (!ep.node) return false; const [file, name = file] = ep.node.split("#"); return s.memberRe ? s.re.test(file) && named(s.memberRe, name) : named(s.exact, name); }
       case "external": { const n = ep.external; return !!n && (n.split(".")[0] === v || n.split(".").pop() === v || n.startsWith(v + ".") || s.exact.test(n)); }
       case "any": return true;
-      case "package": return !!ep.package && s.re.test(ep.package) && (!s.memberRe || (!!ep.export && s.memberRe.test(ep.export)));
+      case "package": return !!ep.package && s.re.test(ep.package) && (!s.memberRe || (!!ep.export && named(s.memberRe, ep.export)));
     }
     return false;
   };
