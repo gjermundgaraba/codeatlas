@@ -192,7 +192,7 @@ export function unitsModel(config: AtlasConfig, { units, entries, graph, owner, 
     if (c.kind === "service") {
       const prov = [...c.providers].map((p) => p.split("#")[1]);
       desc = `${c.services.length > 1 ? `Services ${c.services.map((s) => s.name).join(", ")}; p` : "P"}${prov.length ? `rovided by ${prov.join(", ")}` : "rovider not found in the repository"}.`;
-    } else desc = `${[...new Set(c.entries.map((e) => e.label))].slice(0, 2).join("; ")}${c.entries.length > 2 ? "; …" : ""}.`;
+    } else desc = `${sample([...new Set(c.entries.map((e) => e.label))], 2)}.`;
     desc += ` ${fl.length} file${fl.length === 1 ? "" : "s"}, ${loc} lines.`;
     const evidence = [...new Set([...named.map(ev), ...c.entries.map((e) => e.line && citation(e.file, e.line)), ...helpers.map(ev)].filter(Boolean))];
     const L: string[] = [`${c.id} = component '${q(c.title)}' {`, "  #generated"];

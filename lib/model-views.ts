@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { LikeC4 } from "likec4";
-import { LikeC4Styles } from "likec4/core/styles";
+import { ElementNodeMetrics, elementNodePaddings, LikeC4Styles } from "likec4/core/styles";
 import { flattenMarkdownOrString, type LayoutedView } from "likec4/core/types";
 import { layoutGraph, type Arrow, type Box, type Graph, type Metrics } from "./figure.ts";
 import { listFiles, writeJSON, type Atlas } from "./io.ts";
@@ -107,13 +107,39 @@ export const modelGraph = (view: LayoutedView, styles: LikeC4Styles): Graph<neve
 const DIRECTION = { TB: "DOWN", BT: "UP", LR: "RIGHT", RL: "LEFT" } as const;
 const VIEWER_GROUP = { top: 40, pad: 20, inset: 13, titleWidth: (title: string) => title.length * 10, titleSlides: false };
 
+// LikeC4 1.61 estimates a character at CHAR_EM of the font size when it fits text into a node.
+const CHAR_EM = 0.55;
+// LikeC4 1.61 centres node text and draws the node's action buttons over its bottom 30 px; the text stays 6 px above them.
+const TEXT_BOTTOM_INSET = 36;
+
+const lineCount = (text: string, perLine: number) => text.split(/\r?\n/).reduce((n, paragraph) => {
+  let lines = 0, used = Infinity;
+  for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+    if (used + 1 + word.length <= perLine) used += 1 + word.length;
+    else [lines, used] = [lines + Math.ceil(word.length / perLine), word.length % perLine || perLine];
+  }
+  return n + Math.max(lines, 1);
+}, 0);
+const nodeHeight = (n: LayoutedView["nodes"][number], styles: LikeC4Styles) => {
+  const { sizes: { size }, values: { padding, textSize } } = styles.nodeSizes(n.style);
+  const pad = elementNodePaddings(n.shape, padding);
+  const blocks = ([["title", n.title, 1], ["technology", n.technology, ElementNodeMetrics.technology.fontSizeRatio], ["description", flattenMarkdownOrString(n.description), ElementNodeMetrics.description.fontSizeRatio]] as const).flatMap(([kind, text, ratio]) => {
+    const { lineHeight, maxLines } = ElementNodeMetrics[kind];
+    const perLine = Math.floor((n.width - pad.left - pad.right) / (CHAR_EM * textSize * ratio));
+    return text?.trim() && maxLines[size] ? [Math.min(lineCount(text.trim(), perLine), maxLines[size]) * textSize * ratio * lineHeight] : [];
+  });
+  const gap = n.technology && n.description ? ElementNodeMetrics.contentGapDense : ElementNodeMetrics.contentGap;
+  const text = blocks.reduce((h, b) => h + b, 0) + gap * (blocks.length - 1);
+  return Math.max(n.height, Math.ceil(text + pad.top - pad.bottom + 2 * TEXT_BOTTOM_INSET));
+};
+
 // likec4 1.61 draws a view from `.likec4/<id>.likec4.snap` in place of its Graphviz layout and expects edge points encoded as cubic Bézier segments (1 + 3k points).
 // VIEWER_GROUP's top, inset and title width are measured from likec4 1.61's compound title.
 export const viewerLayout = (view: LayoutedView, styles: LikeC4Styles) => Effect.gen(function* () {
   const graph = { ...modelGraph(view, styles), direction: DIRECTION[view.autoLayout.direction] };
   const nodes = new Map<string, LayoutedView["nodes"][number]>(view.nodes.map((n) => [n.id, n]));
   const metrics: Metrics = {
-    box: (b) => ({ w: nodes.get(b.id)!.width, h: nodes.get(b.id)!.height }),
+    box: (b) => ({ w: nodes.get(b.id)!.width, h: nodeHeight(nodes.get(b.id)!, styles) }),
     label: (a, i) => ({ lines: [a.label!], w: view.edges[i]!.labelBBox!.width, h: view.edges[i]!.labelBBox!.height }),
     group: VIEWER_GROUP,
     spacing: { node: view.autoLayout.nodeSep ?? 40, layer: view.autoLayout.rankSep ?? 40 },
