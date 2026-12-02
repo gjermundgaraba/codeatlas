@@ -1,7 +1,7 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { CITE_RE, ROOT, esc, plural, type CitedMap } from "./util.ts";
-import { linker, type Change } from "./facts.ts";
+import { linker, type Change, type Changed, type Shown } from "./facts.ts";
 import { drawFigure, layoutGraph, themedBox, themedLine, type Arrow, type Box, type Paint } from "./figure.ts";
 import { loadLines, readText, type Atlas } from "./io.ts";
 import { loadChangeNarration, type ChangeNarration } from "./content.ts";
@@ -11,8 +11,8 @@ import { bars, chip, code, commitChip, figure, island, withCode } from "./html.t
 
 type Rev = "base" | "head";
 
-const CHANGE_WORD = { added: "new", removed: "removed", edited: "edited" } as const;
-const changePaint = (change: keyof typeof CHANGE_WORD | "unchanged"): Paint => ({ ...themedBox(change !== "unchanged"), ...(change === "added" && { stroke: "var(--success)" }), ...(change === "removed" && { stroke: "var(--destructive)", opacity: 0.6 }) });
+const CHANGE_WORD: Record<Changed, string> = { added: "new", removed: "removed", edited: "edited" };
+const changePaint = (change: Shown): Paint => ({ ...themedBox(change !== "unchanged"), ...(change === "added" && { stroke: "var(--success)" }), ...(change === "removed" && { stroke: "var(--destructive)", opacity: 0.6 }) });
 
 const MAX_HUNK_LINES = 240;
 

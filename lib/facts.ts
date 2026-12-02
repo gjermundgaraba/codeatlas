@@ -180,11 +180,17 @@ export const EvidenceRow = Schema.Struct({ file: Str, line: Num, kind: Str, what
 export type EvidenceRow = typeof EvidenceRow.Type;
 const Span = Schema.Tuple([Num, Num]);
 const CompEdge = Schema.Struct({ from: Str, to: Str, file: Str, line: Num, detail: Str, count: Num });
-const Changed = Schema.Literals(["added", "edited", "removed"]);
+const CHANGES = ["added", "edited", "removed"] as const;
+const Changed = Schema.Literals(CHANGES);
 export type Changed = typeof Changed.Type;
+const Shown = Schema.Literals([...CHANGES, "unchanged"]);
+export type Shown = typeof Shown.Type;
+export const OUTSIDE = "(no component)";
+const Placed = { id: Str, parent: Str, change: Shown, name: Str, file: Str, start: Num, end: Num };
 const DiagramNode = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("component"), id: Str, change: Schema.Literals(["added", "edited", "removed", "unchanged"]), hidden: Num }),
-  Schema.Struct({ kind: Schema.Literals(["declaration", "file"]), id: Str, parent: Str, change: Schema.Literals(["added", "edited", "removed", "unchanged"]), name: Str, file: Str, start: Num, end: Num, names: Strings }),
+  Schema.Struct({ kind: Schema.Literal("component"), id: Str, change: Shown, hidden: Num }),
+  Schema.Struct({ kind: Schema.Literal("declaration"), ...Placed }),
+  Schema.Struct({ kind: Schema.Literal("file"), ...Placed, names: Strings }),
 ]);
 export type DiagramNode = typeof DiagramNode.Type;
 const DiagramEdge = Schema.Struct({ from: Str, to: Str, change: Schema.Literals(["added", "removed", "unchanged"]), file: Str, line: Num, count: Num });

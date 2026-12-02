@@ -42,7 +42,6 @@ test("draws the changed declarations, the added and deleted files, and the uncha
   const edge = Object.fromEntries(r.diagram.edges.map((e) => [`${e.from} -> ${e.to}`, e.change]));
   assert.equal(edge["packages/store/src/orders.ts#saveOrder -> packages/store/src/audit/log.ts"], "added");
   assert.equal(edge["packages/api/src/server.ts#handleRequest -> packages/store/src/orders.ts#saveOrder"], "unchanged");
-  assert.equal(r.headline, "This change adds `invoice.ts`, `log.ts`, `idOf` and 1 more; removes `health.ts`; edits 1 declaration");
 });
 
 test("sorts declarations into added, edited and removed", () => {

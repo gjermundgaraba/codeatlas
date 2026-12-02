@@ -11,9 +11,9 @@ import { writeOwners } from "./analyze/model.ts";
 import { cycles, layerOrder, lift } from "./digraph.ts";
 import { EDGES, depEdges, follows, importGraph } from "./edges.ts";
 import { parseRules, ruleFacts, runRules, violationLabel } from "./rules.ts";
-import type { Change, Decl, FileEdge } from "./facts.ts";
+import { OUTSIDE, type Change, type Decl, type FileEdge } from "./facts.ts";
 import { reflexion } from "./reflexion.ts";
-import { changeDiagram, OUTSIDE } from "./change-diagram.ts";
+import { changeDiagram } from "./change-diagram.ts";
 
 const COUPLING_MIN = 50;
 const LIMIT = 40;
@@ -45,16 +45,15 @@ const snapshot = (atlas: Atlas, rev: string, dir: string) => Effect.gen(function
 });
 
 const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title }: { base: string; head: string; id: string; title: string }) => Effect.gen(function* () {
+  const status = new Map((yield* atlas.git("diff", "--name-status", "-M", base, head)).split("\n").filter(Boolean).map((l) => { const [s, ...p] = l.split("\t"); return [p.at(-1)!, s[0]] as const; }));
   const files: ChangedFile[] = [];
   for (const line of (yield* atlas.git("diff", "--numstat", "-M", base, head)).split("\n").filter(Boolean)) {
     const [add, del, ...rest] = line.split("\t");
     const p = rest.join("\t");
     const m = p.match(/^(.*)\{(.*) => (.*)\}(.*)$/) ?? p.match(/^()(.*) => (.*)()$/);
     const from = m ? (m[1] + m[2] + m[4]).replace(/\/\//g, "/") : p, to = m ? (m[1] + m[3] + m[4]).replace(/\/\//g, "/") : p;
-    files.push({ path: to, from: from !== to ? from : undefined, change: "edited", added: +add || 0, removed: +del || 0, binary: add === "-", hunks: [] });
+    files.push({ path: to, from: from !== to ? from : undefined, change: status.get(to) === "A" ? "added" : status.get(to) === "D" ? "removed" : "edited", added: +add || 0, removed: +del || 0, binary: add === "-", hunks: [] });
   }
-  const status = new Map((yield* atlas.git("diff", "--name-status", "-M", base, head)).split("\n").filter(Boolean).map((l) => { const [s, ...p] = l.split("\t"); return [p.at(-1)!, s[0]] as const; }));
-  for (const f of files) f.change = status.get(f.path) === "A" ? "added" : status.get(f.path) === "D" ? "removed" : "edited";
   const byPath = new Map(files.map((f) => [f.path, f]));
   let cur: ChangedFile | undefined;
   for (const line of (yield* atlas.git("diff", "-U0", "-M", "--no-color", base, head)).split("\n")) {
