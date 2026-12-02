@@ -196,7 +196,7 @@ export function diffText(r: Change) {
   return L.join("\n");
 }
 
-export function diffMarkdown(r: Change, image?: string) {
+export function diffMarkdown(r: Change) {
   const k = risks(r);
-  return ["<!-- atlas-change -->", `**${r.title}**`, "", ...(image ? [`![The change](${image})`, ""] : []), r.headline, "", summary(r), "", ...(k.length ? k.map((x) => `- ⚠️ ${x}`) : ["No new cycles, broken rules, undeclared dependencies or missing co-change partners."]), ""].join("\n");
+  return ["<!-- atlas-change -->", `**${r.title}**`, "", r.headline, "", summary(r), "", ...(k.length ? k.map((x) => `- ⚠️ ${x}`) : ["No new cycles, broken rules, undeclared dependencies or missing co-change partners."]), ""].join("\n");
 }

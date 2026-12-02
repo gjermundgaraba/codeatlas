@@ -228,7 +228,7 @@ const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argu
     const { html, image } = yield* standalonePage(atlas, r);
     yield* writeText(page, html);
     if (image) yield* writeText(atlas.build("changes", `${r.id}.svg`), image);
-    yield* writeText(atlas.build("changes", `${r.id}.md`), diffMarkdown(r, image && `${r.id}.svg`));
+    yield* writeText(atlas.build("changes", `${r.id}.md`), diffMarkdown(r));
     if (c.json) { process.stdout.write(JSON.stringify(r, null, 1) + "\n"); return; }
     console.log(diffText(r));
     console.log(`page: ${path.relative(process.cwd(), page)} (one file; \`atlas build\` also adds it to the site)`);
