@@ -271,16 +271,13 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const byKey = new Map(claims.map((c) => [c.key, c]));
   const audits: Audit[] = [];
   const rows = yield* loadAudits(atlas);
-  for (const { file, line, problems: ps } of [...rows.verdicts, ...rows.fixes]) for (const p of ps) problem(`audits/${file}`, `${file}:${line}: ${p}`);
-  const current = new Map(rows.verdicts.flatMap(({ value: row }) => (row ? [[row.key, row] as const] : [])));
-  const fixedKeys = new Set(rows.fixes.flatMap(({ value }) => (value ? [value.key] : [])));
-  for (const { file, line, value } of rows.fixes) if (value && !current.has(value.key)) problem(`audits/${file}`, `${file}:${line}: fix row ${value.key} matches no audit row; give it the key of the row it fixes`);
+  for (const { file, line, problems: ps } of rows) for (const p of ps) problem(`audits/${file}`, `${file}:${line}: ${p}`);
+  const current = new Map(rows.flatMap(({ value: row }) => (row ? [[row.key, row] as const] : [])));
   for (const row of current.values()) {
     const c = byKey.get(row.key);
     if (!c) continue;
-    const fixed = fixedKeys.has(row.key);
-    audits.push({ page: c.page, claim: c.id, verdict: row.verdict, note: row.note, by: row.by, ...(fixed && { fixed }) });
-    if (row.verdict === "wrong" && !fixed) problem(c.page, `${c.id}: audited wrong: ${row.note}; rewrite or delete the claim, which retires this row, or, if its text stays, append {"key": "${row.key}", "fixed": true} to content/audits/fixes.jsonl`);
+    audits.push({ page: c.page, claim: c.id, verdict: row.verdict, note: row.note, by: row.by });
+    if (row.verdict === "wrong") problem(c.page, `${c.id}: audited wrong: ${row.note}; rewrite or delete the claim, which retires this row, or, if its text stays, have the verifier re-audit it`);
   }
 
   const unchecked = model ? [] : (yield* loadClaims(atlas).pipe(Effect.orElseSucceed(() => []))).filter((c) => c.kind === "model" && c.head === head);
