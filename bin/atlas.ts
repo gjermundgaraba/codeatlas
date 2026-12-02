@@ -238,7 +238,7 @@ function report(r: CheckResult) {
     const f = r.files.find((x) => x.at === at), mine = problems.filter((p) => p.file === at).length, waiting = pending.filter((p) => p.file === at).length;
     console.log(`  ${at}: ${[f?.claims !== undefined && plural(f.claims, "claim"), f?.size, mine ? plural(mine, "problem") : "no problems", waiting && `${waiting} pending`].filter(Boolean).join("; ")}`);
   }
-  if (r.modelSkipped) console.log(`model: not checked (--no-model): model evidence, reflexion and ${r.modelSkipped.length} model: embeds${r.modelSkipped.length ? ` (${r.modelSkipped.join(", ")})` : ""}; model audit rows pass unmatched until the full \`atlas check\` matches them to model claims, and build/claims.jsonl keeps the model claims of the last full check`);
+  if (r.modelSkipped) console.log(`model: not checked (--no-model): model evidence, reflexion and ${r.modelSkipped.length} model: embeds${r.modelSkipped.length ? ` (${r.modelSkipped.join(", ")})` : ""}, and build/claims.jsonl keeps the model claims of the last full check`);
   if (r.audits.length) console.log(`audits: ${describeAudits(r.audits)}`);
   if (r.unverified) console.log(`UNVERIFIED markers: ${r.unverified}`);
   if (r.todos.length) console.log(`TODO markers: ${r.todos.length} (${r.todos.join(", ")})`);

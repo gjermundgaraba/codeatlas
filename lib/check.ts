@@ -185,7 +185,10 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       if (kind === "element") code.set(key, ranges);
       if (item.source) relationEvidence.set(key, evidence);
       if (kind === "relation" && !generated(item) && !crossesNoCode.has(key)) relations.push({ where, target: item.target.model, ranges });
-      if (!generated(item)) claims.push({ id: `model/${kind}/${label}`, key: hash16(`model\n${kind}\n${label}`), kind: "model", page: "model", claim: `${item.title ?? label}${description ? ": " + description : ""}`, evidence });
+      if (!generated(item)) {
+        const claim = `${item.title ?? label}${description ? ": " + description : ""}`;
+        claims.push({ id: `model/${kind}/${label}`, key: hash16(`model\n${kind}\n${label}\n${claim}`), kind: "model", page: "model", claim, evidence });
+      }
     }
     const { owner, files } = yield* facts;
     const ownsCode = (id: string, f: string) => !!owner[f] && within(id, `system.${owner[f]}`);

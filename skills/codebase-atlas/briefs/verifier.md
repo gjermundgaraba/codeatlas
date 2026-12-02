@@ -29,7 +29,7 @@ Append one JSON object per line to `{{ATLAS}}/content/audits/<your-name>.jsonl`,
 {"id": "wiki/billing#12", "key": "<key from claims.jsonl>", "text": "<the claim text>", "verdict": "partial", "note": "Read src/billing/handlers.ts:12-40: five handlers are registered (refund is the fifth); the doc comment says four.", "by": "<your-name>"}
 ```
 
-Every `note`, `confirmed` included, starts with `Read <path:a-b>, …:` naming the lines that settle the verdict, then says what is off, if anything. Do not fix pages yourself; the orchestrator fixes each `wrong` and `partial` claim, and `atlas check` fails while a claim audited `wrong` keeps its text and no fix row marks it fixed. To re-audit a claim, append a new row with every field above for its current `key` and text from `build/claims.jsonl`: a rewrite gives a claim a new key, and a claim split in two gets two. `atlas check` counts the latest row for each key a current claim has. If `atlas check` rejects one of your rows as malformed, correct that line in place.
+Every `note`, `confirmed` included, starts with `Read <path:a-b>, …:` naming the lines that settle the verdict, then says what is off, if anything. Do not fix pages yourself; the orchestrator fixes each `wrong` and `partial` claim. To re-audit a claim, append a new row with every field above for its current `key` and text from `build/claims.jsonl`: a rewrite gives a claim a new key, and a claim split in two gets two. `atlas check` counts the latest row for each key a current claim has. If `atlas check` rejects one of your rows as malformed, correct that line in place.
 
 Your final message gives the counts per verdict, quotes each wrong claim with its correction, and lists the ids of claims you were given but left without a row.
 
