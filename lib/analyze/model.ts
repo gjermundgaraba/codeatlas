@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import type { LayoutedView } from "likec4/core/types";
 import { exists, listFiles, readText, writeJSON, writeText, type Atlas } from "../io.ts";
 import { readFact, readOptionalFact } from "../load-facts.ts";
-import { loadValidModel, modelStyles, openingZoom, READABLE_ZOOM, viewerLayout } from "../model-views.ts";
+import { loadValidModel, modelStyles, READABLE_ZOOM, viewerZoom } from "../model-views.ts";
 import { citation, globRe, q, sample, type ComponentRule, type Container } from "../util.ts";
 import type { Files } from "../facts.ts";
 import { componentImports } from "../edges.ts";
@@ -195,7 +195,7 @@ const unreadableViews = (atlas: Atlas) => Effect.gen(function* () {
   const { model } = (yield* loadValidModel(atlas))!;
   const styles = modelStyles(model);
   const generated = Object.values<LayoutedView>(model.views).filter((v) => v.tags?.includes("generated"));
-  const zooms = yield* Effect.forEach(generated, (v) => Effect.map(viewerLayout(v, styles), (laid) => [v.id, openingZoom(laid.bounds)] as const));
+  const zooms = yield* Effect.forEach(generated, (v) => Effect.map(viewerZoom(v, styles), (zoom) => [v.id, zoom] as const));
   return zooms.filter(([, zoom]) => zoom < READABLE_ZOOM).map(([id]) => id);
 });
 
