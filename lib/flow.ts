@@ -389,8 +389,9 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
   for (const seg of segments) {
     const hits: TraceNode[] = [], ends: TraceNode[] = [];
     walkNodes(seg, (n) => { if (n.hit) hits.push(n); else if (n.crossed || viaScopes.has(n.scope)) ends.push(n); });
-    const viaHits = hits.filter(throughVia);
-    ends.push(...(viaHits.length ? viaHits : hits));
+    const viaHits = hits.filter(throughVia), hit = viaHits.length ? viaHits : hits;
+    const lookups = hit.filter((n) => n.stops.every((st) => st.kind !== "target" || (st.site.via === "sql" && !st.site.writes.length)));
+    ends.push(...(lookups.length < hit.length ? hit.filter((n) => !lookups.includes(n)) : hit));
     if (!ends.length) { const end = hopEnd(seg); ends.push(end); if (end !== seg) ended.add(seg); }
     const toGoal = new Set<string>();
     for (const n of ends) for (let p: TraceNode | undefined = n; p; p = p.parent) { spine.add(p); toGoal.add(p.scope); }
@@ -416,7 +417,7 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
     return n.depth * 2 + condRank(n.cond) - (n.stops.some((s) => isBound(s) || s.kind === "store") ? 1 : 0);
   };
   const reachedStops = (n: TraceNode): Stop[] => [...n.stops, ...n.kids.filter((k) => !k.repeats).flatMap(reachedStops)];
-  const onlyLooksUp = (n: TraceNode) => { const st = reachedStops(n); return st.length > 0 && st.every((s) => !handOff(s) && !isBound(s)); };
+  const onlyLooksUp = (n: TraceNode) => { const st = reachedStops(n); return st.length > 0 && st.every((s) => !handOff(s) && (s.kind === "dynamic" || !isBound(s))); };
   const beside = [...spine].flatMap((n) => n.kids.filter((k) => gate(k) || runtimeBound(k)));
   const chosen = new Set<TraceNode>([...[...spine].filter((n) => !onlyHandsToLibrary(n)), ...beside]), shown = new Set([...spine, ...beside].map((n) => n.scope));
   let room = Math.max(3, maxSteps);
@@ -620,7 +621,7 @@ function trace(calls: Calls, units: Units, files: Files, owner: Record<string, s
   for (const r of all) r.json = node(r);
   for (const r of all) {
     const callee = () => all.find((x) => x.parentStep === r && !x.branch);
-    for (let next = callee(); !r.branch && r.json!.to === "" && next?.n.file === r.n.file; next = callee()) {
+    for (let next = callee(); !r.branch && r.json!.to === "" && next; next = callee()) {
       r.json = joined(r.json!, next.json!);
       all.splice(all.indexOf(next), 1);
       for (const x of all) if (x.parentStep === next) x.parentStep = r;
@@ -740,13 +741,16 @@ const onPath = (n: TraceNode, test: (scope: string) => boolean) => { for (let p:
 const shortId = (id: string) => (id.startsWith("external:") ? id.slice(9) : id.split("#")[1] ?? id);
 const slug = (s: string) => s.toLowerCase().replace(/\(.*$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "flow";
 const stripOut = ({ out, from, to, branches, ...rest }: Step): Branch => rest;
-const joined = (a: Step, b: Step): Step => ({
-  ...a,
-  to: b.to ?? "",
-  code: [{ path: a.code[0].path, lines: merge([...a.code[0].lines, ...b.code[0].lines].map(([x, y = x]): Span => [x, y]), 0), expect: [...new Set([...a.code[0].expect, ...b.code[0].expect])].slice(0, 4) }],
-  ...(a.boundary || b.boundary ? { boundary: a.boundary && b.boundary ? { kind: a.boundary.kind, note: `${a.boundary.note}; then ${b.boundary.note}` } : (a.boundary ?? b.boundary)! } : {}),
-  flow: { ...a.flow, calls: [...a.flow.calls, ...b.flow.calls], stops: [...a.flow.stops, ...b.flow.stops] },
-});
+const joined = (a: Step, b: Step): Step => {
+  const [first, ...rest] = [...Map.groupBy([...a.code, ...b.code], (c) => c.path)].map(([path, cs]) => ({ path, lines: merge(cs.flatMap((c) => c.lines).map(([x, y = x]): Span => [x, y]), 0), expect: [...new Set(cs.flatMap((c) => c.expect))].slice(0, 4) }));
+  return {
+    ...a,
+    to: b.to ?? "",
+    code: [first!, ...rest],
+    ...(a.boundary || b.boundary ? { boundary: a.boundary && b.boundary ? { kind: a.boundary.kind, note: `${a.boundary.note}; then ${b.boundary.note}` } : (a.boundary ?? b.boundary)! } : {}),
+    flow: { ...a.flow, calls: [...a.flow.calls, ...b.flow.calls], stops: [...a.flow.stops, ...b.flow.stops] },
+  };
+};
 function merge(spans: Span[], gap: number) {
   const s = spans.filter(([a]) => a > 0).sort((x, y) => x[0] - y[0]);
   const out: Span[] = [];

@@ -1185,7 +1185,7 @@ export const outboxWorker = Layer.effectDiscard(Effect.gen(function* () {
   assert.deepEqual([plainSteps.at(-1).flow.scope.split("#")[1], plainSteps.flatMap((s) => (s.branches ?? []).map((b) => b.flow.scope.split("#")[1]))], ["post", ["markSent"]], plain.out);
 });
 
-test("atlas flow --to shows what the target step does and leaves no step without an arrow where the trace knows one", () => {
+test("atlas flow --to shows what the target step does, ends at the write when it names a table the flow writes, and leaves no step without an arrow where the trace knows one", () => {
   f.writeRepo("packages/machines/src/machines.ts", `import { Effect } from "effect";
 import { HttpClient } from "@effect/platform/HttpClient";
 import { sql } from "some-db";
@@ -1253,6 +1253,29 @@ export function start(id: string) {
   assert.deepEqual(JSON.parse(started.out).steps.map((s) => [s.flow.scope.split("#")[1], s.from, s.to, s.code[0].lines]), [["start", undefined, "api.src", [[4, 7]]], ["ensure", "api.src", "HTTP API in sandboxes.ts", [[4, 8], [10, 17]]]], started.out);
   const handed = f.atlas("flow", "start", "--to", "POST /sandboxes", "--then", "handleRequest", "--json");
   assert.equal(JSON.parse(handed.out).steps.find((s) => s.flow.scope.endsWith("#handleRequest"))?.from, "HTTP API in sandboxes.ts", handed.out);
+  f.writeRepo("packages/store/src/peek.ts", `import { sql } from "some-db";
+export const peek = (id: string) => sql\`SELECT id FROM crates WHERE id = \${id}\`;
+`);
+  f.writeRepo("packages/api/src/crates.ts", `import { sql } from "some-db";
+import { peek } from "../../store/src/peek.js";
+
+const save = (id: string) => sql\`INSERT INTO crates (id) VALUES (\${id})\`;
+
+export function crate(id: string) {
+  peek(id);
+  return save(id);
+}
+
+export function look(id: string) {
+  return peek(id);
+}
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "crates");
+  assert.equal(f.atlas("analyze").code, 0);
+  const crated = f.atlas("flow", "crate", "--to", "crates", "--json");
+  assert.deepEqual(JSON.parse(crated.out).steps.map((s) => s.flow.scope.split("#")[1]), ["crate", "save"], "--to a table ends where the flow writes it, not at a lookup before");
+  assert.deepEqual(JSON.parse(f.atlas("flow", "look", "--to", "crates", "--json").out).steps.map((s) => s.flow.scope.split("#")[1]), ["look", "peek"], "and at a lookup when the flow only reads it");
 });
 
 test("atlas flow --to keeps on the path a second route that calls a helper on the way to the target again, when the target does no I/O", () => {
