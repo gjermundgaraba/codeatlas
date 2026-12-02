@@ -1028,10 +1028,11 @@ def submit_nested(body):
   }
 });
 
-test("a bare imported platform service is an external in units and in calls, and atlas flow draws every request one client sends to one API lane and prints the route each sends, wherever the request was built", () => {
+test("a bare imported platform service is an external in units and in calls, and atlas flow draws every request one client sends to one API lane and prints the route each sends, wherever the request was built, a client passed in by its type and a lookup a yield*ed cache holds included", () => {
   f.writeRepo("packages/api/src/fetcher.ts", `import { Effect } from "effect";
 import { HttpClient } from "@effect/platform/HttpClient";
 import * as HttpClientRequest from "@effect/platform/HttpClientRequest";
+import * as Cache from "effect/Cache";
 
 export const fetchStatus = Effect.gen(function* () {
   const http = yield* HttpClient;
@@ -1044,18 +1045,53 @@ export const fetchStatus = Effect.gen(function* () {
   yield* relay(Math.random() > 0.5 ? HttpClientRequest.get("/jobs") : HttpClientRequest.put("/jobs"));
   return yield* http.get("https://status");
 });
+
+const asApi = (client: HttpClient) => client;
+const fetchToken = (id: string) => Effect.gen(function* () {
+  const api = asApi(yield* HttpClient);
+  return yield* api.post(\`/tokens/\${id}\`);
+});
+export const tokenFor = Effect.gen(function* () {
+  const tokens = yield* Cache.make((id: string) => fetchToken(id));
+  const lookup = (id: string) => Cache.get(tokens, id);
+  return lookup;
+});
 `);
   f.git("add", ".");
   f.git("commit", "-qm", "fetcher");
   assert.equal(f.atlas("analyze").code, 0);
   const http = JSON.parse(f.read("facts/units.json")).externals.find((e) => e.name === "HttpClient");
-  assert.deepEqual(http?.requiredBy, ["packages/api/src/fetcher.ts#fetchStatus"]);
+  assert.deepEqual(http?.requiredBy, ["packages/api/src/fetcher.ts#fetchStatus", "packages/api/src/fetcher.ts#fetchToken"]);
   const r = f.atlas("flow", "fetchStatus", "--json");
   assert.equal(r.code, 0, r.out);
   const [root, send, relay] = JSON.parse(r.out).steps;
   assert.ok(root.flow.stops.some((s) => s.startsWith("external: HttpClient GET https://status `http.get`")), r.out);
   assert.ok(send?.flow.stops.some((s) => s.startsWith("external: HttpClient POST /status/*")), r.out);
   assert.deepEqual([send?.from, send?.to, relay?.to], ["api.src", "HTTP API in fetcher.ts", "HTTP API in fetcher.ts"], r.out);
+  const cached = f.atlas("flow", "tokenFor.lookup", "--to", "POST /tokens/*", "--json");
+  assert.equal(cached.code, 0, cached.out);
+  assert.equal(JSON.parse(cached.out).steps.at(-1).to, "HTTP API in fetcher.ts", cached.out);
+});
+
+test("a definition named with --via that the model calls first runs before the definition that ends the flow", () => {
+  f.writeRepo("packages/api/src/tools.ts", `import { Effect } from "effect";
+import { HttpClient } from "@effect/platform/HttpClient";
+import { defineTool } from "some-tasks";
+import { sql } from "some-db";
+
+export const pickBox = defineTool({ name: "pick_box", execute: (id: string) => sql\`INSERT INTO picks (id) VALUES (\${id})\` });
+export const openBox = defineTool({ name: "open_box", execute: (id: string) => Effect.gen(function* () {
+  const http = yield* HttpClient;
+  yield* http.post("/open");
+}) });
+`);
+  f.git("add", ".");
+  f.git("commit", "-qm", "tools");
+  assert.equal(f.atlas("analyze").code, 0);
+  const r = f.atlas("flow", "pick_box", "--to", "POST /open", "--via", "pickBox.execute", "--json");
+  assert.equal(r.code, 0, r.out);
+  const order = JSON.parse(r.out).steps.flatMap((s) => [s, ...(s.branches ?? [])]).map((s) => s.flow.scope.split("#")[1]);
+  assert.ok(order.indexOf("pickBox.execute") >= 0 && order.indexOf("pickBox.execute") < order.indexOf("openBox.execute"), order.join("\\n"));
 });
 
 test("atlas flow follows an interface member an object names by reference, takes the interface member or a route a stop prints as --to, points a step at the next step it calls rather than a lookup before it, puts a step before what it calls and the boundary on the step past it, and names no route without a fixed path", () => {

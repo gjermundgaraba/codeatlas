@@ -12,7 +12,7 @@ export interface Framework {
   services: ReadonlyMap<string, readonly ts.TypeElement[]>;
   shapes: ReadonlyMap<ts.Node, string>;
   wired: ReadonlySet<string>;
-  serviceOf: (expr: ts.Expression) => ServiceRef | null;
+  serviceOf: (expr: ts.Expression | ts.EntityName) => ServiceRef | null;
   implemented: (obj: ts.ObjectLiteralExpression) => string | null;
 }
 
@@ -62,6 +62,7 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     n = unwrap(n);
     if (!n || d > 6) return false;
     if (isFn(n)) return true;
+    if (ts.isYieldExpression(n)) return containsFn(n.expression, d + 1);
     if (ts.isCallExpression(n) || ts.isNewExpression(n)) return containsFn(n.expression, d + 1) || (n.arguments ?? []).some((a: ts.Node) => containsFn(a, d + 1));
     if (ts.isPropertyAccessExpression(n)) return containsFn(n.expression, d + 1);
     if (ts.isObjectLiteralExpression(n)) return n.properties.some((p: ts.Node) => (ts.isPropertyAssignment(p) ? containsFn(p.initializer, d + 1) : ts.isMethodDeclaration(p)));
@@ -239,6 +240,8 @@ export function extractCalls(ctx: TsContext, fw: Framework, given: CallEntry[], 
     if (ts.isTypeQueryNode(t)) { const r = ts.isQualifiedName(t.exprName) ? t.exprName.left : t.exprName; return ts.isIdentifier(r) ? nameBinding(r) : null; }
     if (ts.isTypeReferenceNode(t) && ts.isIdentifier(t.typeName) && SUBSET_TYPE.test(t.typeName.text)) return typeBinding(t.typeArguments?.[0]);
     if (ts.isTypeReferenceNode(t)) {
+      const outside = fw.serviceOf(t.typeName);
+      if (outside?.kind === "external") return { kind: "client", client: outside.name, key: keyAt(t) };
       const n = ts.isQualifiedName(t.typeName) ? t.typeName.right : t.typeName;
       return nameBinding(n, ts.isQualifiedName(t.typeName) ? t.typeName.left : null);
     }
