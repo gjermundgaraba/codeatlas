@@ -49,21 +49,20 @@ const READABLE_SCALE = 0.85;
 const TITLE = { px: 12, line: 16, max: 120 }, SMALL = { px: 11, line: 14, max: 90 }, GROUP_CHAR = 7, PAD = 12, GROUP_TOP = 26, CLEAR = 4;
 const DASH = { solid: "", dashed: ` stroke-dasharray="5 3"`, dotted: ` stroke-dasharray="1 3"` } as const;
 
-// The page draws figures in the reader's system sans; DejaVu Sans is the widest common one, so text laid out with its advances fits in any of them.
 const DEJAVU_SANS_ADVANCES = [32, 41, 46, 84, 64, 96, 78, 28, 40, 40, 50, 84, 32, 37, 32, 34, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 34, 34, 84, 84, 84, 54, 100, 69, 69, 70, 78, 64, 58, 78, 76, 30, 30, 66, 56, 87, 75, 79, 61, 79, 70, 64, 62, 74, 69, 99, 69, 62, 69, 40, 34, 40, 84, 50, 50, 62, 64, 55, 64, 62, 36, 64, 64, 28, 28, 58, 28, 98, 64, 62, 64, 64, 42, 53, 40, 64, 60, 82, 60, 60, 53, 64, 34, 64, 84];
-const textWidth = (text: string, { px }: typeof TITLE) => ([...text].reduce((w, c) => w + (DEJAVU_SANS_ADVANCES[c.charCodeAt(0) - 32] ?? 100), 0) * px) / 100;
+const estimateTextWidth = (text: string, { px }: typeof TITLE) => ([...text].reduce((w, c) => w + (DEJAVU_SANS_ADVANCES[c.charCodeAt(0) - 32] ?? 100), 0) * px) / 100;
 
 const words = (text: string) => text.split(/\s+/).filter(Boolean).flatMap((w) => w.split(/(?<=[^/]\/)(?=[^/])/).map((part, i) => ({ part, joint: i ? "" : " " })));
 const wrap = (text: string, font: typeof TITLE) => {
   const lines: string[] = [];
   for (const { part, joint } of words(text)) {
     const last = lines.at(-1);
-    if (last !== undefined && textWidth(`${last}${joint}${part}`, font) <= font.max) lines[lines.length - 1] = `${last}${joint}${part}`;
+    if (last !== undefined && estimateTextWidth(`${last}${joint}${part}`, font) <= font.max) lines[lines.length - 1] = `${last}${joint}${part}`;
     else lines.push(part);
   }
   return lines;
 };
-const widthOf = (lines: ReadonlyArray<string>, font: typeof TITLE) => Math.max(0, ...lines.map((l) => textWidth(l, font)));
+const widthOf = (lines: ReadonlyArray<string>, font: typeof TITLE) => Math.max(0, ...lines.map((l) => estimateTextWidth(l, font)));
 const text = (b: Box<unknown>) => ({ title: wrap(b.title, TITLE), sub: b.sub ? wrap(b.sub, SMALL) : [] });
 const size = (b: Box<unknown>) => {
   const t = text(b);
