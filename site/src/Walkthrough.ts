@@ -5,7 +5,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { CodeView } from "../../lib/answer-view.ts";
-import { WalkthroughSpec, type WtNode } from "../../lib/facts.ts";
+import { plainText, WalkthroughSpec, type WtNode } from "../../lib/facts.ts";
 
 const Box = Schema.Struct({ l: Schema.Number, r: Schema.Number, t: Schema.Number, b: Schema.Number, m: Schema.Number });
 const Layout = Schema.Struct({ width: Schema.Number, height: Schema.Number, boxes: Schema.Record(Schema.String, Box) });
@@ -96,7 +96,7 @@ export const Walkthrough = Html.component({
     const answered = Object.keys(model.answers).length;
     const right = d.quiz.filter((q, i) => model.answers[i] === q.answer).length;
     return h.div.children(
-      h.div.class("ui-header").children(h.p.class("ui-title").children(...prose(h, d.title)), h.p.class("ui-sub").children(...prose(h, d.sub))),
+      h.div.class("ui-header").children(h.p.class("ui-title").attr("id", "wt-title").children(...prose(h, d.title)), h.p.class("ui-sub").children(...prose(h, d.sub))),
       h.p.class("h").children("What you need to know first"),
       h.ul.class("bg").children(...d.background.map(([term, def]) => h.li.children(h.span.class("term").children(...prose(h, term)), " ", ...prose(h, def)))),
       h.p.class("h").children("The idea"),
@@ -107,13 +107,13 @@ export const Walkthrough = Html.component({
         h.button.class("ui-btn outline sm").attr("aria-label", "Next step").on("click", Message.Stepped({ by: 1 })).children("Next ›"),
         h.span.class("ui-label ui-num").children(parent ? `Side branch of step ${d.steps.indexOf(parent) + 1}` : `Step ${index} of ${d.steps.length}`),
       ),
-      h.div.attrs({ id: "flow", role: "group", "aria-label": d.title.replace(/`/g, "") })
+      h.div.attrs({ id: "flow", role: "group", "aria-labelledby": "wt-title" })
         .onMount(MeasureBoxes({ selected: model.selected }).pipe(Mount.map((layout) => Message.Measured({ layout }))))
         .children(
           wires(h, d, model.layout),
           h.div.children(...d.steps.flatMap((s, i) => [
             h.div.class("step").attr("data-step", s.id).children(node(s, false, i + 1), h.div.class("branches").children(...s.branches.map((b) => node(b, true))), owner === s.id ? detail(selected) : ""),
-            i < d.steps.length - 1 ? h.div.class("gap").attr("title", s.out.replace(/`/g, "")).children(...prose(h, s.out)) : "",
+            i < d.steps.length - 1 ? h.div.class("gap").attr("title", plainText(s.out)).children(...prose(h, s.out)) : "",
           ])),
         ),
       h.p.class("ui-caption cap").children("Solid boxes are the main path, in order. Dashed boxes are side branches. Select a box for its explanation and the real code. ", ...prose(h, d.omits)),

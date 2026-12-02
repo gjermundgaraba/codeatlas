@@ -7,7 +7,7 @@ import { CITE_RE, ROOT, citation, citedRange, esc, plural, q, type CitedMap } fr
 import { copyFile, exists, listFiles, makeDirectory, readDirectory, readJSON, readText, remove, likec4, loadLines, writeText, type Atlas } from "./io.ts";
 import { loadFacts, readChange, readFact, readOptionalFact } from "./load-facts.ts";
 import type { Reflexion } from "./reflexion.ts";
-import { clustered, linker, type WalkthroughSpec } from "./facts.ts";
+import { clustered, linker, plainText, type WalkthroughSpec } from "./facts.ts";
 import { describeRules, type RulesResult } from "./rules.ts";
 import { CHARTS, EMBED_RE, NAV_GROUPS, VERDICTS, auditTally, citationGroups, describeAudits, loadDiagrams, loadEvals, loadWalkthroughs, markdownLines, loadPages, pageEmbeds, type Audit, type Chart, type Claim, type EvidenceRange, type EvalFile, type ParsedDiagram, walkthroughLanes, type WalkthroughFile, type WalkthroughNode } from "./content.ts";
 import { invariantsPage } from "./rules-site.ts";
@@ -114,7 +114,7 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, audits, r
     const v = modelViews.find((v) => v.id === id);
     if (!v) return `<div class="cards"><a class="card" href="${up}${viewerHref(id)}"><span class="t">${esc(caption || id)}</span><span class="s">Open in the interactive model viewer</span></a></div>`;
     const open = viewerOk ? ` <a href="${up}${viewerHref(id)}">Open in the viewer</a>` : "";
-    return figure(drawFigure(`mv-${v.id}`, v.title, v.laid, () => ""), `${esc(caption || v.title)}.${open}`);
+    return figure(drawFigure(`mv-${v.id}`, v.title, v.laid, () => ""), `${withCode(caption || v.title)}.${open}`);
   };
 
   const nav: NavItem[] = [];
@@ -138,9 +138,9 @@ function renderSite(atlas: Atlas, { head, graphFacts, explore, claims, audits, r
   const upOf = (rel: string) => "../".repeat(rel.split("/").length - 1);
   const shell = (rel: string, current: string, title: string, body: string, ev: CitedMap = {}) => {
     const up = upOf(rel);
-    const navHtml = groups.map((g) => `<div class="group">${esc(g)}</div>` + nav.filter((n) => n.group === g).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title)).map((n) => `<a href="${up}${n.href}"${n.href === current ? ' aria-current="page"' : ""}>${esc(n.title)}</a>`).join("")).join("");
+    const navHtml = groups.map((g) => `<div class="group">${esc(g)}</div>` + nav.filter((n) => n.group === g).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title)).map((n) => `<a href="${up}${n.href}"${n.href === current ? ' aria-current="page"' : ""}>${withCode(n.title)}</a>`).join("")).join("");
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title.replace(/`/g, ""))} · ${esc(atlas.config.name)} atlas</title><link rel="stylesheet" href="${up}assets/kit.css"><link rel="stylesheet" href="${up}assets/site.css"></head>
+<title>${esc(plainText(title))} · ${esc(atlas.config.name)} atlas</title><link rel="stylesheet" href="${up}assets/kit.css"><link rel="stylesheet" href="${up}assets/site.css"></head>
 <body><div data-mount="menu"></div><div class="shell"><nav class="side" aria-label="Atlas"><div class="brand">${esc(atlas.config.name)} atlas</div><div class="meta">${short}${atlas.config.repoUrl ? ` · <a href="${esc(link.commit(head))}">commit</a>` : ""}</div>${navHtml}
 <div class="theme" data-mount="theme"></div></nav>
 <main>${body}</main></div>
@@ -194,7 +194,7 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script></body></html>`;
   };
   const drawn = (id: string, title: string, laid: Laid<Ref>, ev: CitedMap) => drawFigure(id, title, laid, (r) => evidencePayload(ev, r.path, r.start, r.end, r.text));
   const diagramFigure = (title: string, svg: string, caption: string, more = "") =>
-    figure(svg, `${esc(caption.replace(/([^.])$/, "$1."))}${caption ? " " : ""}Select an arrow or box for the code behind it.${more}`, title);
+    figure(svg, `${withCode(caption.replace(/([^.])$/, "$1."))}${caption ? " " : ""}Select an arrow or box for the code behind it.${more}`, title);
   const agentDiff = (rel: string) => {
     const draft = drafts.get(rel);
     if (draft == null) return `<p class="marker">missing agent file ${esc(rel)}</p>`;
