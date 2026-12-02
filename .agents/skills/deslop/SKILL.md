@@ -49,6 +49,7 @@ Deliver diagnosis and evidence. Do not prescribe replacements, implementation st
 - Abstractions, wrappers, helpers, or indirection that add complexity without a current benefit
 - Duplicated implementations, including a parallel path: new code that mirrors a path the codebase already has for another owner, scope or variant where a parameter on the existing path would serve both. Search the code beside the diff for the path it mirrors, not only the diff itself.
 - Unused flexibility, or configuration, dependencies, and files without a concrete need
+- A runtime lookup, discovery step or dependency that a value configured once could replace
 - Hand-maintained copies of an existing source of truth (lists, tables, switches, or enums mirroring a registry or schema) that must be edited in sync. Sweep every file in scope for them. A plausible reason for the copy is not enough if deriving from the source could meet it (e.g. sorting keys for a stable order).
 - Custom machinery that suitable existing code, standard-library functions, native features, or installed dependencies could replace
 - Belt-and-suspenders handling: multiple guards, fallbacks, validations, wrappers, or retries protecting the same invariant without a concrete failure mode
