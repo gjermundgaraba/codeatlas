@@ -105,5 +105,5 @@ nav.side .meta a { display: inline; padding: 0; color: var(--muted-foreground); 
 .diagram .dg-life { fill: none; stroke: var(--border); }
 .diagram .dg-cite { cursor: pointer; outline: none; }
 .diagram .dg-cite:hover text, .diagram .dg-cite.active text, .diagram .dg-cite:focus-visible text { fill: var(--link); }
-.diagram .dg-cite:hover rect, .diagram .dg-cite.active rect, .diagram .dg-cite:focus-visible rect { stroke: var(--link); }
+.diagram .dg-cite:hover rect:not(.dg-label-bg), .diagram .dg-cite.active rect:not(.dg-label-bg), .diagram .dg-cite:focus-visible rect:not(.dg-label-bg) { stroke: var(--link); }
 .diagram figcaption { margin-top: 6px; }
