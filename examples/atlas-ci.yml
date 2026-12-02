@@ -1,6 +1,10 @@
 # For an optional atlas kept in docs/atlas, set "target": "../.." in its atlas.json.
+# The diagram shows inline in the comment when the repository has an ATLAS_COMMENT_TOKEN secret: a fine-grained token with write access to its pull requests and contents. GitHub accepts image uploads only from a person's token, not the workflow's own.
 name: atlas
 on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
 jobs:
   atlas:
     runs-on: ubuntu-latest
@@ -18,12 +22,35 @@ jobs:
         run: |
           node tools/codeatlas/bin/atlas.ts init . --out "$RUNNER_TEMP/atlas"
           cd "$RUNNER_TEMP/atlas"
-          node "$GITHUB_WORKSPACE/tools/codeatlas/bin/atlas.ts" diff "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}" --id pr-${{ github.event.number }} --title "$TITLE" | tee diff.txt
-          { echo '```'; cat diff.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+          node "$GITHUB_WORKSPACE/tools/codeatlas/bin/atlas.ts" diff "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}" --id pr-${{ github.event.number }} --title "$TITLE"
+      - id: page
+        uses: actions/upload-artifact@v7
         with:
-          name: atlas-change
-          path: ${{ runner.temp }}/atlas/build/changes/
+          path: ${{ runner.temp }}/atlas/build/changes/pr-${{ github.event.number }}.html
+          archive: false
+      - name: Post the change on the pull request
+        env:
+          GH_TOKEN: ${{ secrets.ATLAS_COMMENT_TOKEN || github.token }}
+          UPLOAD_TOKEN: ${{ secrets.ATLAS_COMMENT_TOKEN }}
+          PR: ${{ github.event.number }}
+          PAGE: ${{ steps.page.outputs.artifact-url }}
+        run: |
+          changes="$RUNNER_TEMP/atlas/build/changes"
+          {
+            echo '<!-- atlas-change -->'
+            if [ -n "$UPLOAD_TOKEN" ] && [ -f "$changes/pr-$PR.svg" ]; then
+              url=$(curl -fsS -X POST -H "Authorization: Bearer $UPLOAD_TOKEN" -H "Accept: application/vnd.github+json" -H "Content-Type: application/octet-stream" \
+                --data-binary "@$changes/pr-$PR.svg" "https://uploads.github.com/user-attachments/assets?name=pr-$PR.svg&content_type=image/svg%2Bxml&repository_id=${{ github.repository_id }}" | jq -r .url)
+              echo "![The change]($url)"
+              echo
+            fi
+            cat "$changes/pr-$PR.md"
+            echo
+            echo "[Open the change page]($PAGE) (sign in to GitHub; kept for the artifact retention period)"
+          } > comment.md
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate --jq '.[] | select(.body | startswith("<!-- atlas-change -->")) | .id' | head -n1)
+          if [ -n "$id" ]; then gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@comment.md >/dev/null; else gh pr comment "$PR" --body-file comment.md; fi
+          cat comment.md >> "$GITHUB_STEP_SUMMARY"
       - name: Check the atlas at its pinned commit
         if: hashFiles('docs/atlas/atlas.json') != ''
         working-directory: docs/atlas

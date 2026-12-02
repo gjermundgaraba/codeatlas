@@ -181,22 +181,34 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title
 
 export const lineTotals = (r: Change) => ({ plus: r.files.reduce((a, f) => a + f.added, 0), minus: r.files.reduce((a, f) => a + f.removed, 0) });
 
-export function diffText(r: Change) {
-  const L: string[] = [];
+const summary = (r: Change) => {
   const { plus, minus } = lineTotals(r);
-  L.push(`${r.title}\n${r.headline}`);
-  L.push(`diff ${r.base.slice(0, 8)}..${r.head.slice(0, 8)}: ${plural(r.commits, "commit")}, ${plural(r.files.length, "file")} (+${plus} −${minus}), ${plural(r.decls.length, "declaration")} changed, ${plural(r.components.length, "component")} touched`);
+  return `${r.base.slice(0, 8)}..${r.head.slice(0, 8)}: ${plural(r.commits, "commit")}, ${plural(r.files.length, "file")} (+${plus} −${minus}), ${plural(r.decls.length, "declaration")} changed, ${plural(r.components.length, "component")} touched`;
+};
+
+const risks = (r: Change) => {
+  const k = r.risks, L: string[] = [];
+  for (const e of r.diagram.edges) for (const x of e.risks) L.push(`${x.kind === "rule" ? `breaks rule ${x.rule}` : x.kind === "cycle" ? "closes a new cycle" : "dependency the model does not declare"}: ${e.from} -> ${e.to}  (${e.file}:${e.line})`);
+  for (const n of r.diagram.nodes) if (n.kind === "partner") for (const w of n.with) L.push(`${w.changed} changed without ${n.id} (together in ${w.degree}% of their commits${w.imports ? "" : ", no import between them"})`);
+  for (const c of k.newCycles) L.push(`new cycle ${c.join(" <-> ")}`);
+  for (const v of k.rulesBroken ?? []) L.push(`rule ${v.rule} newly broken: ${v.what}`);
+  for (const d of k.divergences ?? []) L.push(`dependency the model does not declare: ${d.from} -> ${d.to}${d.evidence[0] ? `  (${d.evidence[0].file}:${d.evidence[0].line})` : ""}`);
+  for (const m of k.missingPartners) L.push(`${m.changed} changed without ${m.partner} (together in ${m.degree}% of their commits${m.imports ? "" : ", no import between them"})`);
+  if (k.staleClaims?.length) L.push(`${plural(k.staleClaims.length, "atlas claim")} cite lines this change edits`);
+  return L;
+};
+
+export function diffText(r: Change) {
+  const L = [r.title, r.headline, `diff ${summary(r)}`];
   for (const c of r.components) L.push(`  ${c.change.padEnd(7)} ${c.id}  ${plural(c.files, "file")} +${c.added} −${c.removed}`);
   for (const e of r.edgesAdded) L.push(`  new dependency ${e.from} -> ${e.to}  (${e.file}:${e.line})`);
   for (const e of r.edgesRemoved) L.push(`  removed dependency ${e.from} -> ${e.to}`);
   L.push(`blast: ${plural(r.blast.files, "other file")} use the change, reached from ${plural(r.blast.roots.length, "root")}${r.blast.roots.length ? ": " + r.blast.roots.slice(0, 6).map((x) => `${x.label} (${plural(x.steps, "step")})`).join(", ") : ""}`);
-  const k = r.risks;
-  for (const e of r.diagram.edges) for (const x of e.risks) L.push(`risk: ${x.kind === "rule" ? `breaks rule ${x.rule}` : x.kind === "cycle" ? "closes a new cycle" : "dependency the model does not declare"}: ${e.from} -> ${e.to}  (${e.file}:${e.line})`);
-  for (const n of r.diagram.nodes) if (n.kind === "partner") for (const w of n.with) L.push(`risk: ${w.changed} changed without ${n.id} (together in ${w.degree}% of their commits${w.imports ? "" : ", no import between them"})`);
-  for (const c of k.newCycles) L.push(`risk: new cycle ${c.join(" <-> ")}`);
-  for (const v of k.rulesBroken ?? []) L.push(`risk: rule ${v.rule} newly broken: ${v.what}`);
-  for (const d of k.divergences ?? []) L.push(`risk: dependency the model does not declare: ${d.from} -> ${d.to}${d.evidence[0] ? `  (${d.evidence[0].file}:${d.evidence[0].line})` : ""}`);
-  for (const m of k.missingPartners) L.push(`risk: ${m.changed} changed without ${m.partner} (together in ${m.degree}% of their commits${m.imports ? "" : ", no import between them"})`);
-  if (k.staleClaims?.length) L.push(`atlas: ${plural(k.staleClaims.length, "claim")} cite lines this change edits`);
+  for (const k of risks(r)) L.push(`risk: ${k}`);
   return L.join("\n");
+}
+
+export function diffMarkdown(r: Change) {
+  const k = risks(r);
+  return [`**${r.title}**`, "", r.headline, "", summary(r), "", ...(k.length ? k.map((x) => `- ⚠️ ${x}`) : ["No new cycles, broken rules, undeclared dependencies or missing co-change partners."])].join("\n");
 }

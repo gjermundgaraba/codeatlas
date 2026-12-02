@@ -94,15 +94,4 @@ nav.side .meta a { display: inline; padding: 0; color: var(--muted-foreground); 
 .diagram .dg-pan .ui-row { justify-content: flex-end; margin-bottom: 6px; }
 .diagram .dg-pan .ui-btn:disabled { opacity: 0.4; cursor: default; }
 .diagram .dg-scroll { overflow-x: auto; scrollbar-width: thin; }
-.diagram svg { display: block; max-width: 100%; height: auto; font-family: var(--font-sans); }
-.diagram .dg-name { font-size: 12px; font-weight: 500; }
-.diagram .dg-sub, .diagram .dg-group, .diagram .dg-label { font-size: 11px; }
-.diagram .dg-label { fill: var(--muted-foreground); }
-.diagram .dg-label-bg { fill: var(--background); }
-.diagram .dg-group { paint-order: stroke; stroke: var(--background); stroke-width: 3px; }
-.diagram .dg-edge { fill: none; }
-.diagram .dg-life { fill: none; stroke: var(--border); }
-.diagram .dg-cite { cursor: pointer; outline: none; }
-.diagram .dg-cite:hover text, .diagram .dg-cite.active text, .diagram .dg-cite:focus-visible text { fill: var(--link); }
-.diagram .dg-cite:hover rect:not(.dg-label-bg), .diagram .dg-cite.active rect:not(.dg-label-bg), .diagram .dg-cite:focus-visible rect:not(.dg-label-bg) { stroke: var(--link); }
 .diagram figcaption { margin-top: 6px; }
