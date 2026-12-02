@@ -1,0 +1,11 @@
+.dg { display: block; max-width: 100%; height: auto; font-family: var(--font-sans); }
+.dg .dg-name { font-size: 12px; font-weight: 500; }
+.dg .dg-sub, .dg .dg-group, .dg .dg-label { font-size: 11px; }
+.dg .dg-label { fill: var(--muted-foreground); }
+.dg .dg-label-bg { fill: var(--background); }
+.dg .dg-group { paint-order: stroke; stroke: var(--background); stroke-width: 3px; }
+.dg .dg-edge { fill: none; }
+.dg .dg-life { fill: none; stroke: var(--border); }
+.dg .dg-cite { cursor: pointer; outline: none; }
+.dg .dg-cite:hover text, .dg .dg-cite.active text, .dg .dg-cite:focus-visible text { fill: var(--link); }
+.dg .dg-cite:hover rect:not(.dg-label-bg), .dg .dg-cite.active rect:not(.dg-label-bg), .dg .dg-cite:focus-visible rect:not(.dg-label-bg) { stroke: var(--link); }
