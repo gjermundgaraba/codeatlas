@@ -102,13 +102,16 @@ test("pages draw diagrams and model views inline instead of linking them", () =>
   assert.match(html, /<figure class="diagram">.*<svg class="dg".*>packages\/api<\/tspan>.*<\/svg>.*<\/figure>/s);
 });
 
-test("a model view with more relations than twice its elements fails check", () => {
+test("a model view with more relations than twice its elements, or that the viewer opens below the readable zoom, fails check", () => {
   const meta = "    metadata {\n      evidence '⟦README.md#L1⟧'\n    }";
-  const people = [0, 1, 2, 3].map((i) => `  p${i} = person 'Person ${i}' {\n${meta}\n  }`);
-  const pairs = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3], [1, 0], [2, 0], [3, 0]];
+  const people = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => `  p${i} = person 'Person ${i}' {\n${meta}\n  }`);
+  const pairs = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3], [1, 0], [2, 0], [3, 0], [4, 5], [4, 6], [4, 7], [4, 8], [4, 9]];
   const rels = pairs.map(([a, b]) => `  p${a} -> p${b} 'talks to' {\n${meta}\n  }`);
-  f.write("content/model/crowd.c4", `model {\n${[...people, ...rels].join("\n")}\n}\nviews {\n  view crowd {\n    include p0, p1, p2, p3\n  }\n}\n`);
-  assert.match(f.atlas("check").out, /model view crowd: 4 nodes and 9 edges/);
+  const views = "  view crowd {\n    include p0, p1, p2, p3\n  }\n  view wide {\n    include p4, p5, p6, p7, p8, p9\n  }";
+  f.write("content/model/crowd.c4", `model {\n${[...people, ...rels].join("\n")}\n}\nviews {\n${views}\n}\n`);
+  const out = f.atlas("check").out;
+  assert.match(out, /model view crowd: 4 nodes and 9 edges/);
+  assert.match(out, /model view wide: the viewer opens it at zoom 0\.\d\d, below the 0\.75 at which its text reads/);
   fs.rmSync(path.join(f.dir, "content/model/crowd.c4"));
 });
 

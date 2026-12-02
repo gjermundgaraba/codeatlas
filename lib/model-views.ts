@@ -52,7 +52,7 @@ export interface DrawnView {
 // likec4 1.61's static viewer opens a view fitted into the window inside 70px of top padding and 32px on the other sides, never above zoom 1.
 const WINDOW: Size = { width: 1280, height: 800 }, FIT_PADDING = { x: 64, y: 102 };
 export const READABLE_ZOOM = 0.75;
-export const openingZoom = ({ width, height }: Size) => Math.min(1, (WINDOW.width - FIT_PADDING.x) / width, (WINDOW.height - FIT_PADDING.y) / height);
+const openingZoom = ({ width, height }: Size) => Math.min(1, (WINDOW.width - FIT_PADDING.x) / width, (WINDOW.height - FIT_PADDING.y) / height);
 
 export const within = (id: string, root: string) => id === root || id.startsWith(root + ".");
 const refId = (x: any): string | null => (x.ref && !x.selector ? x.ref.model ?? x.ref.deployment : null);
@@ -160,3 +160,5 @@ export const viewerLayout = (view: LayoutedView, styles: LikeC4Styles) => Effect
     }),
   } as LayoutedView;
 });
+
+export const viewerZoom = (view: LayoutedView, styles: LikeC4Styles) => Effect.map(viewerLayout(view, styles), (laid) => openingZoom(laid.bounds));
