@@ -5,7 +5,7 @@ description: "The order a change follows from finished code to a merged pull req
 
 # Landing a change
 
-Load the `review-findings` skill now, together with this one.
+Load the `review-findings` skill with this one.
 
 ## The order
 
