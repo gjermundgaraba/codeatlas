@@ -124,6 +124,14 @@ test("container titles reach the model from atlas.json, the first matching compo
   assert.equal(f.atlas("analyze").code, 0);
 });
 
+test("a folder named like a LikeC4 keyword analyzes to a model LikeC4 parses", () => {
+  f.writeRepo("packages/store/src/predicate/valid.ts", "export const valid = (s: string) => s.length > 0;\n");
+  f.git("add", ".");
+  f.git("commit", "-qm", "keyword folder");
+  const a = f.atlas("analyze");
+  assert.equal(a.code, 0, a.out);
+});
+
 test("a misplaced key in atlas.json fails with its path", () => {
   const original = f.read("atlas.json");
   setConfig((c) => { c.model.units = { externals: {} }; });
