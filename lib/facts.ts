@@ -201,7 +201,7 @@ export type EdgeKind = typeof EdgeKind.Type;
 const BlastNode = Schema.Union([
   Schema.Struct({ role: Schema.Literal("changed"), id: Str, name: Str, change: Changed, file: Str, line: Num }),
   Schema.Struct({ role: Schema.Literal("between"), id: Str, names: Strings, file: Str, line: Num }),
-  Schema.Struct({ role: Schema.Literal("entry"), id: Str, kind: Str, label: Str, file: Str, line: Num }),
+  Schema.Struct({ role: Schema.Literal("root"), id: Str, kind: Str, label: Str, file: Str, line: Num }),
 ]);
 export type BlastNode = typeof BlastNode.Type;
 export const Change = Schema.Struct({
@@ -213,7 +213,7 @@ export const Change = Schema.Struct({
   edgesAdded: Schema.Array(CompEdge), edgesRemoved: Schema.Array(CompEdge),
   blast: Schema.Struct({
     files: Num,
-    entries: Schema.Array(Schema.Struct({ kind: Str, label: Str, file: Str, line: Num, steps: Num })),
+    roots: Schema.Array(Schema.Struct({ kind: Str, label: Str, file: Str, line: Num, steps: Num })),
     tree: Schema.Struct({ nodes: Schema.Array(BlastNode), edges: Schema.Array(Schema.Struct({ from: Str, to: Str, kind: EdgeKind, file: Str, line: Num })) }),
   }),
   risks: Schema.Struct({

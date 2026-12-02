@@ -69,7 +69,7 @@ test("orders review from the component others depend on", () => {
 });
 
 test("the blast radius follows uses of the changed declarations, not imports of their file", () => {
-  assert.deepEqual(r.blast.entries.map((e) => e.label), ["handleRequest"], "report.ts imports db.ts but uses only the unchanged db");
+  assert.deepEqual(r.blast.roots.map((x) => x.label), ["handleRequest"], "report.ts imports db.ts but uses only the unchanged db");
   assert.deepEqual(r.blast.tree.edges.map((e) => `${e.from} -> ${e.to}`), ["packages/api/src/server.ts#handleRequest -> packages/store/src/orders.ts#saveOrder"]);
 });
 

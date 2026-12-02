@@ -111,7 +111,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title
   const headComps = new Set(Object.values(H.owner)), baseComps = new Set(Object.values(B.owner));
   for (const c of comps.values()) c.change = !baseComps.has(c.id) ? "added" : !headComps.has(c.id) ? "removed" : "edited";
 
-  const blastRadius = blast(H, new Map([...files.map((f) => [f.path, f.change] as const), ...decls.filter((d) => d.change !== "removed").map((d) => [d.id, d.change] as const)]));
+  const blastRadius = blast(H, new Map([...files.map((f) => [f.path, f.change] as const), ...decls.map((d) => [d.id, d.change] as const)]));
 
   const compCycles = (S: Snapshot) => cycles(lift(importGraph(S.files, S.fileEdges, { types: false }), (f) => S.owner[f]));
   const baseCycles = new Set(compCycles(B).map((c) => c.join(",")));
@@ -175,7 +175,7 @@ export function diffText(r: Change) {
   for (const c of r.components) L.push(`  ${c.change.padEnd(7)} ${c.id}  ${plural(c.files, "file")} +${c.added} −${c.removed}`);
   for (const e of r.edgesAdded) L.push(`  new dependency ${e.from} -> ${e.to}  (${e.file}:${e.line})`);
   for (const e of r.edgesRemoved) L.push(`  removed dependency ${e.from} -> ${e.to}`);
-  L.push(`blast: ${plural(r.blast.files, "other file")} reach the change, from ${plural(r.blast.entries.length, "entry point")}${r.blast.entries.length ? ": " + r.blast.entries.slice(0, 6).map((e) => e.label).join(", ") : ""}`);
+  L.push(`blast: ${plural(r.blast.files, "other file")} use the change, reached from ${plural(r.blast.roots.length, "root")}${r.blast.roots.length ? ": " + r.blast.roots.slice(0, 6).map((x) => `${x.label} (${plural(x.steps, "step")})`).join(", ") : ""}`);
   const k = r.risks;
   for (const c of k.newCycles) L.push(`risk: new cycle ${c.join(" <-> ")}`);
   for (const v of k.rulesBroken ?? []) L.push(`risk: rule ${v.rule} newly broken: ${v.what}`);
