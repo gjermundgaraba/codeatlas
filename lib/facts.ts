@@ -205,10 +205,8 @@ const WtNode = Schema.Struct({
   id: Schema.String,
   label: Schema.String,
   sub: Schema.String,
-  ref: Schema.String,
-  gh: Schema.String,
   text: Schema.String,
-  code: Schema.Array(Schema.NullOr(Schema.Tuple([Schema.Number, Schema.String]))),
+  code: Schema.Array(Schema.Struct({ ref: Schema.String, gh: Schema.String, rows: Schema.Array(Schema.NullOr(Schema.Tuple([Schema.Number, Schema.String]))) })),
   boundary: Schema.optional(Schema.Struct({ kind: Schema.String, note: Schema.String })),
 });
 export type WtNode = typeof WtNode.Type;

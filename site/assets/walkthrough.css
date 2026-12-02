@@ -27,6 +27,7 @@
 .detail p { max-width: 65ch; text-wrap: pretty; margin: 0 0 8px; }
 .ref { font-family: var(--font-mono); font-size: 11px; color: var(--muted-foreground); overflow-wrap: anywhere; margin-bottom: 6px; }
 pre.code { margin: 0; padding: 10px 12px; background: var(--card); box-shadow: 0 0 0 1px var(--border); border-radius: var(--radius); font: 11px/16px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+pre.code + .ref { margin-top: 14px; }
 pre.code .ln { color: var(--muted-foreground); user-select: none; display: inline-block; min-width: 4ch; margin-right: 8px; text-align: right; }
 pre.code .row { display: block; padding-left: calc(4ch + 8px); text-indent: calc(-4ch - 8px); }
 .q { margin-bottom: 16px; max-width: 65ch; }

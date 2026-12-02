@@ -19,9 +19,10 @@
    "sub": "routes/checkout.ts",
    "from": "Shopper",
    "to": "Checkout route",
-   "path": "src/routes/checkout.ts",
-   "lines": [[12, 30]],
-   "expect": ["router.post(\"/checkout\"", "orders.createPending"],
+   "code": [
+    {"path": "src/routes/checkout.ts", "lines": [[12, 30]], "expect": ["router.post(\"/checkout\"", "orders.createPending"]},
+    {"path": "src/orders/store.ts", "lines": [[8, 16]], "expect": ["status: 'pending'"]}
+   ],
    "text": "The route validates the cart, then stores a `pending` order before talking to the provider. If the provider call fails, the order stays pending and a sweeper cancels it later.",
    "out": "a pending order id"
   },
@@ -31,9 +32,7 @@
    "sub": "payments/provider.ts",
    "from": "Checkout route",
    "to": "Payment provider",
-   "path": "src/payments/provider.ts",
-   "lines": [[40, 58]],
-   "expect": ["createIntent", "metadata: { orderId }"],
+   "code": [{"path": "src/payments/provider.ts", "lines": [[40, 58]], "expect": ["createIntent", "metadata: { orderId }"]}],
    "text": "The provider client creates an intent carrying the order id in its metadata, which is how the webhook finds the order again.",
    "out": "an intent id stored on the order"
   },
@@ -43,9 +42,7 @@
    "sub": "routes/webhooks.ts",
    "from": "Payment provider",
    "to": "Webhook route",
-   "path": "src/routes/webhooks.ts",
-   "lines": [[20, 44]],
-   "expect": ["verifySignature", "WHERE status = 'pending'"],
+   "code": [{"path": "src/routes/webhooks.ts", "lines": [[20, 44]], "expect": ["verifySignature", "WHERE status = 'pending'"]}],
    "text": "The webhook verifies the provider's signature, then sets the order to `paid` only where it is still pending. This conditional update is what makes repeated deliveries harmless.",
    "out": "a paid order",
    "boundary": {"kind": "handoff", "note": "Nothing in our code calls this handler: the payment provider calls the webhook URL when the payment settles, minutes or days later."},
@@ -54,9 +51,7 @@
      "id": "duplicate",
      "label": "Same webhook twice",
      "sub": "update matches no row",
-     "path": "src/routes/webhooks.ts",
-     "lines": [[45, 50]],
-     "expect": ["rowsAffected === 0"],
+     "code": [{"path": "src/routes/webhooks.ts", "lines": [[45, 50]], "expect": ["rowsAffected === 0"]}],
      "text": "A second delivery updates no row, and the handler still answers 200 so the provider stops retrying."
     }
    ]
