@@ -99,19 +99,22 @@ test("writes one self-contained page whose review groups light their files on th
   assert.match(f.read("build/site/index.html"), /href="changes\/audit\.html"/);
 });
 
-test("a narration's citations resolve at the change's head, a chapter naming a file outside the change fails check without breaking the page, and a chapter lights the drawn boxes it names", () => {
+test("a narration's citations resolve at the change's head, a chapter naming a file outside the change or a node off the diagram, or text over budget, fails check without breaking the page, and a chapter lights the drawn boxes it names", () => {
   f.write("content/changes/audit.json", JSON.stringify({
     intent: "Saved orders are audited.",
-    chapters: [{ title: "Audit", files: ["packages/store/src/audit/log.ts", "nope.ts"], nodes: ["store.audit", "gone.ts#stale"], text: "record prints the event. ⟦packages/store/src/audit/log.ts#L40⟧" }],
+    chapters: [{ title: "Audit", files: ["packages/store/src/audit/log.ts", "nope.ts"], nodes: ["store.audit"], text: "record prints the event. ⟦packages/store/src/audit/log.ts#L40⟧" }, { title: "Gone", nodes: ["nope.ts#gone"], text: "word ".repeat(300) }],
   }));
   const bad = f.atlas("check", "--no-model");
   assert.match(bad.out, /change\/audit chapter 1 at \w+: packages\/store\/src\/audit\/log\.ts#L40-L40 range outside/);
   assert.match(bad.out, /change\/audit: chapter file nope\.ts is not in the change/);
+  assert.match(bad.out, /change\/audit: chapter 2 names nope\.ts#gone, which the diagram does not draw/);
+  assert.doesNotMatch(bad.out, /chapter 1 names/, "a component id the diagram draws passes");
+  assert.match(bad.out, /change\/audit: the narration has 308 words, over the 300/);
   const d = f.atlas("diff", "HEAD~1..HEAD", "--id", "audit");
   assert.equal(d.code, 0, d.out);
   const lit = [...f.read("build/changes/audit.html").matchAll(/<section class="chapter" data-lit="([^"]*)"/g)].map((m) => JSON.parse(m[1].replaceAll("&quot;", '"')));
   assert.ok(lit[0].includes("packages/store/src/audit/log.ts"), "naming a component lights the boxes drawn inside it");
-  assert.ok(!lit[0].includes("gone.ts#stale"), "an id the diagram does not draw lights nothing");
+  assert.deepEqual(lit[1], [], "an id the diagram does not draw lights nothing");
 });
 
 test("reviews a change whose component imports one the change leaves alone", () => {
