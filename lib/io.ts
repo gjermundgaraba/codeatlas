@@ -16,6 +16,7 @@ const fsDo = <A, R = never>(f: (fs: FileSystem.FileSystem) => Effect.Effect<A, {
   Effect.gen(function* () { return yield* Effect.mapError(f(yield* FileSystem.FileSystem), failed); });
 
 export const exists = (p: string) => fsDo((fs) => fs.exists(p));
+export const realPath = (p: string) => fsDo((fs) => fs.realPath(p));
 export const readText = (p: string) => fsDo((fs) => fs.readFileString(p));
 export const writeText = (p: string, text: string) => {
   const tmp = `${p}.${process.pid}.tmp`;
@@ -102,6 +103,7 @@ export const loadAtlas = (dir = ".") =>
       if (up === d) return yield* new AtlasError({ message: `no atlas.json in ${path.resolve(dir)} or its parents; run \`atlas init <target>\` first or pass --atlas <dir>` });
       d = up;
     }
+    d = yield* realPath(d);
     const target = path.resolve(d, config.target);
     if (!(yield* exists(path.join(target, ".git")))) return yield* new AtlasError({ message: `target ${target} is not a git checkout` });
     const p = (...a: string[]) => path.join(d, ...a);
