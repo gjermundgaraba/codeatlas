@@ -67,7 +67,7 @@ const renderChange = (atlas: Atlas, r: Change, story: ChangeNarration | undefine
   }));
   const title = r.headline;
   const diagram = boxes.length
-    ? figure(drawFigure(`change-${r.id}`, title, yield* layoutGraph({ boxes, arrows }), (k) => k), "Dashed boxes are components, with the declarations and files the change adds (green), edits (blue) and removes (red) inside, and unchanged code that uses what it edits (gray). Blue arrows are references the change adds, dashed arrows ones it removes. Select a box or an arrow for its code.", title)
+    ? `<div id="change-diagram">${figure(drawFigure(`change-${r.id}`, title, yield* layoutGraph({ boxes, arrows }), (k) => k), "Dashed boxes are components, with the declarations and files the change adds (green), edits (blue) and removes (red) inside, and unchanged code that uses what it edits (gray). Blue arrows are references the change adds, dashed arrows ones it removes. Select a box or an arrow for its code.", title)}</div>`
     : `<p class="dg-heading">${withCode(title)}</p>`;
 
   const bc = Object.entries(r.blast.components).sort((a, b) => b[1] - a[1]).slice(0, 12);
@@ -93,17 +93,22 @@ ${r.blast.entries.length ? `<ul class="entries">${r.blast.entries.slice(0, 15).m
     const cut = Math.max(0, L.length - MAX_HUNK_LINES);
     return `<pre class="hunk">${L.slice(0, MAX_HUNK_LINES).map((l) => `<span class="${l[0] === "+" ? "add" : l[0] === "-" ? "del" : l.startsWith("@@") ? "at" : ""}">${esc(l) || " "}</span>`).join("\n")}${cut ? `\n<span class="at">… ${cut} more lines</span>` : ""}</pre>`;
   };
-  const groups: { title: string; text?: string; files: readonly string[] }[] = story?.chapters.length ? story.chapters.map((c) => ({ title: c.title, text: c.text, files: [...new Set(c.files)].filter((p) => r.files.some((x) => x.path === p)) })) : r.review.map((g) => ({ title: g.component, files: g.files }));
-  if (story?.chapters.length) { const listed = new Set(groups.flatMap((g) => g.files)); const rest = r.files.map((f) => f.path).filter((p) => !listed.has(p)); if (rest.length) groups.push({ title: "Everything else", files: rest }); }
-  const review = `<h2>Review in this order</h2><p class="ui-muted">${story?.chapters.length ? "Chapters in the order the change builds up." : "Components the others depend on come first."}</p>${groups.map((g, i) => `<h3>${i + 1}. ${esc(g.title)}</h3>${g.text ? `<p>${prose(g.text)}</p>` : ""}${g.files.map((p) => {
-    const f = r.files.find((x) => x.path === p)!;
+  const narrated = !!story?.chapters.length;
+  const groups: { title: string; text?: string; files: readonly string[]; nodes: readonly string[] }[] = narrated
+    ? story!.chapters.map((c) => ({ title: c.title, text: c.text, files: [...new Set(c.files)].filter((p) => r.files.some((x) => x.path === p)), nodes: c.nodes }))
+    : r.review.map((g) => ({ title: g.component, files: g.files, nodes: [] }));
+  if (narrated) { const listed = new Set(groups.flatMap((g) => g.files)); const rest = r.files.map((f) => f.path).filter((p) => !listed.has(p)); if (rest.length) groups.push({ title: "Everything else", files: rest, nodes: [] }); }
+  const lit = (nodes: readonly string[]) => r.diagram.nodes.filter((n) => nodes.includes(n.id) || (n.kind !== "component" && nodes.includes(n.parent))).map((n) => n.id);
+  const fileButton = (p: string, id: string) => {
+    const f = r.files.find((x) => x.path === p)!, name = code(f.from ? `${f.from} → ${p}` : p);
     const ds = (declsBy.get(p) ?? []).map((d) => `<span class="ui-chip" data-change="${d.change}">${d.change === "added" ? "+" : d.change === "removed" ? "−" : "~"} ${esc(d.name)}</span>`).join(" ");
-    return `<details class="file"><summary>${code(f.from ? `${f.from} → ${p}` : p)} <span class="ui-num ui-muted">+${f.added} −${f.removed}</span> ${ds}</summary>${f.binary ? "<p class=\"ui-muted\">binary</p>" : hunkHtml(f)}</details>`;
-  }).join("")}`).join("")}`;
+    return `<li><button type="button" class="file" popovertarget="${id}">${name} <span class="ui-num ui-muted">+${f.added} −${f.removed}</span></button> ${ds}<div popover id="${id}" class="hunks"><p>${name}</p>${f.binary ? "<p class=\"ui-muted\">binary</p>" : hunkHtml(f)}</div></li>`;
+  };
+  const review = `<h2>Review in this order</h2><p class="ui-muted">${narrated ? "Chapters in the order the change builds up. Each one lights its part of the diagram." : "Components the others depend on come first."} Select a file for its diff.</p><div class="chapters">${narrated ? `<div data-mount="chapters" data-for="change-diagram" data-count="${groups.length}"></div>` : ""}${groups.map((g, i) => `<section class="chapter" data-lit="${esc(JSON.stringify(lit(g.nodes)))}"><h3>${i + 1}. ${esc(g.title)}</h3>${g.text ? `<p>${prose(g.text)}</p>` : ""}<ul class="files">${g.files.map((p, j) => fileButton(p, `hunks-${i}-${j}`)).join("")}</ul></section>`).join("")}</div>`;
 
   const body = `<article class="prose change" style="max-width:none"><h1>${esc(r.title)}</h1>${story?.intent ? `<p class="intent">${prose(story.intent)}</p>` : ""}
 <p class="pagemeta"><span><code>${r.base.slice(0, 8)}..${r.head.slice(0, 8)}</code></span><span>${plural(r.commits, "commit")}</span><span>${plural(r.files.length, "file")} <span class="ui-num">+${plus} −${minus}</span></span><span>${plural(r.decls.length, "declaration")} changed</span></p>
-${diagram}${risks}${blast}${review}
+${diagram}${review}${risks}${blast}
 <p class="ui-caption">${story ? "The intent, chapters and callouts were written by an agent (<code>atlas check</code> verifies their citations at the head commit); everything else was computed" : "Computed"} by <code>atlas diff</code> from the code at both commits${story ? "" : "; no model wrote any of it"}.</p></article>`;
   return { body, ev, cited };
 });

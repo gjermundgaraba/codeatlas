@@ -7,6 +7,7 @@
 - `diff-text` prints the title and headline, the touched components, new and removed dependencies, the blast radius and the risks.
 - `diff-json` prints the change as JSON; every run writes `facts/changes/<id>.json`.
 - `diff-page` writes `build/changes/<id>.html` as one self-contained file.
+- `diff-chapters` plays a narration's chapters over the diagram, lighting the boxes each one names.
 - `diff-stale` counts the atlas claims whose cited lines the change edits, and names them in the JSON and on the page.
 - `diff-bad-range` fails with an `atlas:` error, not a stack trace, for a range git cannot resolve.
 - `site-change` adds the page to the site's Changes group and to Home's Recent changes.
@@ -26,7 +27,8 @@ Preconditions:
 - **JSON.** Run `$A diff HEAD~1..HEAD --id audit --json`. `edgesAdded` is `store.src → store.audit` at `packages/store/src/orders.ts` line 2, `decls` marks `record` `added` and `saveOrder` `edited`, `diagram.edges` has `packages/store/src/orders.ts#saveOrder → packages/store/src/audit/log.ts` `added` and the unchanged caller `packages/api/src/server.ts#handleRequest → …#saveOrder`, and `risks.staleClaims` is `[]`. `facts/changes/audit.json` exists.
 - **Stale claims.** Append `saveOrder stores the order. ⟦packages/store/src/orders.ts#L3-L6⟧` to the page and run `$A check`, then `$A diff HEAD~1..HEAD --id audit`. It counts 1 claim whose lines the change edits, and the JSON's `risks.staleClaims` holds `orders#2`.
 - **Bad range.** Run `$A diff nope..HEAD; echo $?`. It prints an `atlas: Command failed: git …` error and exits `1`, with no stack trace.
-- **Standalone page.** Open `file://$ATLAS/build/changes/audit.html`. The heading reads `Audit every saved order`, a `figure.diagram` draws `saveOrder` in `store.src` → the new file `log.ts` in `audit`, and the page loads no stylesheet or script by URL. Each file is a collapsed `details.file`; opening one shows its `pre.hunk`.
+- **Standalone page.** Open `file://$ATLAS/build/changes/audit.html`. The heading reads `Audit every saved order`, a `figure.diagram` draws `saveOrder` in `store.src` → the new file `log.ts` in `audit`, and the page loads no stylesheet or script by URL. Each file under "Review in this order" is a `button.file`; selecting it opens a popover with its `pre.hunk`.
+- **Narrated chapters.** Write `content/changes/audit.json` with two chapters, the first naming `"nodes": ["store.audit"]`, then `$A check --no-model` and `$A diff HEAD~1..HEAD --id audit`. On the page a player reads `Chapter 1 of 2`, only the first `section.chapter` shows, and inside `#change-diagram` the `log.ts` box carries `lit` while `saveOrder` is dimmed. Next shows chapter 2 and moves the light. Without a narration there is no player and every group shows.
 - **Site page.** `$A build`, then open `changes/audit.html` on the site. The navigation's Changes group links it as `Audit every saved order`, and Home's `Recent changes` card reads the headline.
 
 ## Gotchas
