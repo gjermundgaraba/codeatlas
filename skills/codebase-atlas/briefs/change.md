@@ -25,8 +25,9 @@ Work read-only on the target. Write only `{{ATLAS}}/content/changes/<id>.json`, 
 ```
 
 - `chapters`: 1–5, in the order a reviewer should read them: what the rest builds on first (schemas, types, ports), then the code that uses it, then entry points, then tests. Together they list every changed code file exactly once; leave out lockfiles and generated files.
-- `nodes`: the ids of the diagram boxes the chapter is about, copied from `diagram.nodes` in the facts: `path#name` for a declaration, the path for a file box, the component id for a component box, which lights every box inside it. The page plays the chapters over the diagram and lights these boxes and the arrows between them, so name what the reader should look at, including an unchanged caller when the chapter is about who calls the new code. Tests and files the diagram does not draw are not in `diagram.nodes`, so a chapter about only those names none. Ids can change when `atlas diff` reruns, because how far components roll up depends on what else changed: after re-diffing, check the ids again.
+- `nodes`: the ids of the diagram boxes the chapter is about, copied from `diagram.nodes` in the facts: `path#name` for a declaration, the path for a file box, the component id for a component box, which lights every box inside it. The page plays the chapters over the diagram and lights these boxes and the arrows between them, so name what the reader should look at, including an unchanged caller when the chapter is about who calls the new code. Tests and files the diagram does not draw are not in `diagram.nodes`, so a chapter about only those names none.
 - `callouts`: 0–5. Start from `risks` and `edgesAdded` in the facts and keep only those you confirmed in the code; add what the facts cannot see. Say nothing when nothing needs saying.
+- The intent, chapter texts and callouts together stay within 300 words, citations not counted; `check` fails a narration over that.
 - Every sentence in `text` ends with citations of the lines **at `head`** that show it, or, for something the change removes, `commit:<base>`, as Citations below says.
 
 {{CITATIONS}}

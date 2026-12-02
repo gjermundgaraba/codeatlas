@@ -9,7 +9,7 @@ type Ranked = { readonly id: string; readonly rank: readonly [number, number, nu
 type Ref = { from: string; to: string; line: number; side: "base" | "head" };
 
 const basename = (p: string) => p.split("/").pop()!;
-const fileOf = (node: string) => node.split("#")[0];
+export const fileOf = (node: string) => node.split("#")[0];
 const CHANGE_RANK: Record<Shown, number> = { added: 0, removed: 0, edited: 1, unchanged: 2 };
 const byRank: Order.Order<Ranked> = Order.combine(
   Order.mapInput(Order.Tuple([Order.Number, Order.Number, Order.Number, Order.Number]), (x: Ranked) => x.rank),
