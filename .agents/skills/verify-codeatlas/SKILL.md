@@ -11,6 +11,8 @@ An atlas author meets codeatlas through the `atlas` CLI, the stage briefs their 
 
 There is no service to keep running. Run `npm ci` once; the CLI is `node bin/atlas.ts`, run as TypeScript with no build step. Each CLI drive runs in its own disposable atlas, as the section below says. The site is static files: serve a built atlas's site in the background with `python3 -m http.server -d "$ATLAS/build/site" <port> >/tmp/site.log 2>&1 &` and wait until `curl -sf http://127.0.0.1:<port>/index.html` succeeds. Teardown is stopping that server and deleting the fixture as "A disposable atlas" says.
 
+codeatlas has no deployed service: in production an author's agent runs the CLI from a checkout on their own machine or CI, on their own repository, and they serve the site from a static host they choose. This environment doesn't reproduce their machine, CI, agent or host; a real repository, as below, stands in for theirs, and `python3 -m http.server` for their host.
+
 ## Doctor
 
 Run it before the first drive and after any drive that fails unexpectedly; each line rules out the environment, not the code:
