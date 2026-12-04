@@ -47,9 +47,9 @@ a.commit { font: 11px var(--font-mono); }
 .badge { display: inline-flex; align-items: center; gap: 4px; font: 11px/16px var(--font-sans); padding: 0 6px; border-radius: 9px; vertical-align: 1px; cursor: help; white-space: nowrap; }
 .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .badge.confirmed { color: var(--success); box-shadow: 0 0 0 1px color-mix(in srgb, var(--success) 40%, transparent); }
-.badge.partial { color: var(--warning); box-shadow: 0 0 0 1px color-mix(in srgb, var(--warning) 45%, transparent); }
+.badge.exceptions { color: var(--warning); box-shadow: 0 0 0 1px color-mix(in srgb, var(--warning) 45%, transparent); }
 .badge.wrong { color: var(--destructive); box-shadow: 0 0 0 1px color-mix(in srgb, var(--destructive) 45%, transparent); }
-.badge.unsupported { color: var(--muted-foreground); box-shadow: 0 0 0 1px var(--border); }
+.badge.invalid { color: var(--muted-foreground); box-shadow: 0 0 0 1px var(--border); }
 .badges-off .badge { display: none; }
 .marker { font-size: 11px; padding: 0 5px; border-radius: 4px; background: var(--muted); color: var(--muted-foreground); }
 #pop { z-index: 20; width: min(720px, calc(100vw - var(--side) - 24px)); max-height: var(--available-height); display: flex; flex-direction: column; background: var(--background); border-radius: 10px; box-shadow: 0 0 0 1px var(--border), 0 12px 32px -8px rgb(0 0 0 / 0.25); overflow: hidden; }

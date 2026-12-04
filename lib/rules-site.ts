@@ -3,7 +3,7 @@ import { code, withCode, type CiteChip } from "./html.ts";
 import type { EvidenceRow } from "./facts.ts";
 import { ruleCounts, type RuleResult, type RulesResult, type Violation } from "./rules.ts";
 
-const STATUS_BADGE: Record<string, string> = { holds: "confirmed", "holds with exceptions": "partial", violated: "wrong", invalid: "unsupported" };
+const STATUS_BADGE: Record<string, string> = { holds: "confirmed", "holds with exceptions": "exceptions", violated: "wrong", invalid: "invalid" };
 
 export function invariantsPage(result: RulesResult, { render, cite }: { render: (md: string) => { html: string; ev: CitedMap }; cite: CiteChip }) {
   const byId = new Map(result.rules.map((r) => [r.id, r]));
