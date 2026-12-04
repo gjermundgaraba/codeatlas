@@ -15,7 +15,7 @@ You were started to review a spec, a change or the whole repository, and to repo
 - **The alternatives you ruled out,** each with how much it would remove and why it loses.
 - **Don't invent or escalate unlikely corner cases.** Handling for one is a finding against the change, as the `architecture` skill says.
 - **What you checked and found fine,** in a short list, so the session that started you knows what was covered. Say what you skipped and why.
-- **Questions only the owner can answer,** listed apart from the findings, each with your recommendation and its tradeoff. The session that started you decides what to ask.
+- **Questions only the owner can answer,** listed apart from the findings, each with your recommendation and its tradeoff. A corner case the `architecture` skill rules out is never one of them: leave it out. The session that started you decides what to ask.
 
 ## How you reply
 
