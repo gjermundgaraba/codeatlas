@@ -1,6 +1,6 @@
 ---
 name: spec-review
-description: "How to review a ticket's spec against the owner's principles, the requester's words and the repository's rules, and report ranked findings without editing. Load it when a thread asks you to review a spec. Not for writing a spec, which is `ticket-spec`, or for reviewing code."
+description: "How to review a ticket's spec against the owner's principles, the requester's words and the repository's rules, and report ranked findings without editing. Load it when you are asked to review a spec. Not for writing a spec, which is `ticket-spec`, or for reviewing code."
 ---
 
 # Spec review
