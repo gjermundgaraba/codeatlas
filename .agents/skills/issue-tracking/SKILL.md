@@ -5,7 +5,7 @@ description: "How the project's own issues are filed and kept in the tracker: wh
 
 # Issue tracking
 
-The project's own issues are in the [codeatlas project](https://linear.app/cosmoslabs/project/codeatlas-897bb58c4b26) of the gg team in Linear, key `GG`. File new ones there, and write issue keys in branches, pull requests, commits, documents and threads: a branch is `gg-<n>-<slug>` and a commit message starts with `GG-<n>:`.
+The project's own issues are in the [codeatlas project](https://linear.app/cosmoslabs/project/codeatlas-897bb58c4b26) of the gg team in Linear, key `GG`; the gg team also holds other work, so look for codeatlas's issues in that project. File new ones there, and write issue keys in branches, pull requests, commits, documents and threads: a branch is `gg-<n>-<slug>` and a commit message starts with `GG-<n>:`.
 
 ## Filing
 
