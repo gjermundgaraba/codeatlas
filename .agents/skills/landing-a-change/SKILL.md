@@ -1,6 +1,6 @@
 ---
 name: landing-a-change
-description: "The order a change follows from finished code to a merged pull request: verify, push, a no-comments pass and a deslop review thread, the PR, the bot review loop and merging on green checks. Load it once a change is built, when told to ship, and for \"Ready to merge\" when a PR you own gets new comments."
+description: "The order a change follows from finished code to a merged pull request: verify, push, a no-comments pass and a deslop review, the PR, the bot review loop and merging on green checks. Load it once a change is built, when told to ship, and for \"Ready to merge\" when a PR you own gets new comments."
 ---
 
 # Landing a change
@@ -11,13 +11,13 @@ Load the `review-findings` skill with this one.
 
 1. Run the verify command AGENTS.md names, then check the change by hand with the project's verification skill, end to end where the skill can run it. Say in your report what you ran and what you could not run. When the project has no verification skill yet, write one with the `create-verification-skill` skill; when the skill no longer matches the app, fix it with `maintain-verification-skill`.
 2. Push the branch.
-3. Start one fresh thread with `create_thread`, with the model, effort and features AGENTS.md's "Review threads" names for the no-comments pass, to run the `no-comments` skill on the pushed branch. Its prompt names the repository and the branch, pre-approves encoding each constraint comment as the cheapest in-scope type, runtime check, test or lint rule, asks it to push what it accepts to that branch, and asks it to reply to you with its report. Wait for its reply and pull its commits before step 4, so the review sees the branch that merges.
-4. Start one fresh thread with `create_thread` to review the pushed branch. Its prompt is the text below, word for word, with SCOPE/DIFF replaced by the repository and the branch and OUTCOME by the issue's "Done when" and the requester's words, quoted, followed only by a line that asks it to reply to you with its findings:
+3. Start one fresh agent on a fast model, with none of this session's history and as a separate session where your host can, to run the `no-comments` skill on the pushed branch. Its prompt names the repository and the branch, pre-approves encoding each constraint comment as the cheapest in-scope type, runtime check, test or lint rule, asks it to push what it accepts to that branch, and asks it to reply to you with its report. Wait for its reply and pull its commits before step 4, so the review sees the branch that merges.
+4. Start one fresh agent the same way to review the pushed branch. Its prompt is the text below, word for word, with SCOPE/DIFF replaced by the repository and the branch and OUTCOME by the issue's "Done when", or the requester's outcome when there is no issue, and the requester's words, quoted, followed only by a line that asks it to reply to you with its findings:
 
    > Use the deslop and architecture skills to review SCOPE/DIFF for correctness and worthwhile simplifications in code and architecture. The change exists to reach this outcome: OUTCOME. Judge the branch against that outcome, not against its own mechanism, and question every part of it: could less reach the outcome, by dropping pieces, or with no code at all, such as a setting in config, the tracker or a platform? Identify concrete opportunities to improve maintainability, reduce hand-rolled solutions, cut special handling for unlikely corner cases, and remove product or code constraints that are unnecessarily restrictive (including agent behavior better left to prompts or skills). Do not assume all requirements and special cases need to be maintained, especially if removing them opens up opportunities. Do not edit files.
 
 5. Handle its findings with the `review-findings` skill, and push again.
-6. Open the PR, and set the issue In Review as `linear-issues` says. Subscribe to the PR's checks and comments so a result wakes you.
+6. Open the PR, and set the issue In Review as `issue-tracking` says. Wait for the PR's checks and comments, with whatever your host offers to wake you on them.
 
 When a PR was opened without steps 3 to 5, run them now. New comments on a PR don't restart them: handle those as "Ready to merge" says.
 

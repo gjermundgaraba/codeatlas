@@ -16,8 +16,8 @@ Ask in plain words and say what changes in practice, not what changes in the cod
    - `blocks`: the question, then links to what they need to read, such as the spec and examples worth seeing, the background, and your recommendation and why.
    - `for`: only when the answer must come from particular people, such as a yes on a spec, from the people your brief names.
    - `options`: the answers they are likely to give, with your recommendation marked `recommended`.
-   - `space`: "Codeatlas", the Space the work belongs to, so the question shows in that Space's section.
-   - `context`: in a ticket thread, its issue's key and title, such as "GG-203 Install the software factory in codeatlas"; in the Space's coordinator, "Codeatlas coordinator".
+   - `space`: the name of the Space the work belongs to, which a ticket thread's brief gives, so the question shows in that Space's section.
+   - `context`: in a ticket thread, its issue's key and title, such as "LOO-464 Show which context each inbox question comes from"; in a Space's coordinator, "<Space> coordinator".
 3. Keep working on everything the answer doesn't change. Then show each question in your thread too with `inbox_ask_here`, in parallel when there are several, and wait for an answer in either place. Dismissing a dialog or writing a message instead closes its question, while an inbox answer ends the dialogs and leaves their questions open; the plugin's note on that message names each and says what to do. Without `inbox_ask_here`, as in a Space's own thread, end your turn saying which inbox questions you wait on, each with the link `inbox_open` returned. Each answer wakes you, so set nothing else to wake you. When you lose track of a question, find it with `inbox_list`.
 
 ## When the answer arrives

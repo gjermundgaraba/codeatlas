@@ -1,11 +1,11 @@
 ---
-name: linear-issues
-description: "How the project's own issues are filed and kept in the tracker: where they go, what an issue holds, sub-issues and follow-ups, links, and the states a ticket moves through. Load it before filing, updating, linking or moving an issue, or when a GG- number needs finding."
+name: issue-tracking
+description: "How the project's own issues are filed and kept in the tracker: where they go, what an issue holds, sub-issues and follow-ups, links, and the states a ticket moves through. Load it before filing, updating, linking or moving an issue."
 ---
 
-# Linear issues
+# Issue tracking
 
-codeatlas's issues are in the [codeatlas project](https://linear.app/cosmoslabs/project/codeatlas-897bb58c4b26) of the gg team in Linear, key `GG`. The gg team is Gjermund's personal team and also holds other work, so look for codeatlas issues in that project and file new ones there. Write issue keys in branches, pull requests, commits, documents and threads: a branch is `gg-<n>-<slug>` and a commit message starts with `GG-<n>:`.
+The project's own issues are in the [codeatlas project](https://linear.app/cosmoslabs/project/codeatlas-897bb58c4b26) of the gg team in Linear, key `GG`. File new ones there, and write issue keys in branches, pull requests, commits, documents and threads: a branch is `gg-<n>-<slug>` and a commit message starts with `GG-<n>:`.
 
 ## Filing
 
