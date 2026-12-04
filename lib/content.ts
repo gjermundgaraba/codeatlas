@@ -5,7 +5,7 @@ import { marked, type Token, type Tokens } from "marked";
 import { exists, listFiles, readText, type Atlas } from "./io.ts";
 import { AtlasError, CITE_RE, decodeJSON, decodeJSONL, overBudget } from "./util.ts";
 
-export const VERDICTS = ["confirmed", "partial", "wrong", "unsupported"] as const;
+export const VERDICTS = ["confirmed", "wrong"] as const;
 export type Verdict = (typeof VERDICTS)[number];
 export const LineEvidence = Schema.Struct({ path: Schema.String, start: Schema.Number, end: Schema.Number, ok: Schema.Boolean, sha256: Schema.optionalKey(Schema.String), error: Schema.optionalKey(Schema.String) });
 export type LineEvidence = typeof LineEvidence.Type;

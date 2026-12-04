@@ -173,7 +173,7 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script></body></html>`;
   };
   const badge = (c: Claim | null | undefined) => {
     const a = c && auditOf.get(c.id);
-    return a ? `<span class="badge ${esc(a.verdict)}" title="${esc(`${a.verdict} — ${a.note} (${a.by})`)}">${esc(a.verdict)}</span>` : "";
+    return a ? `<span class="badge ${esc(a.verdict)}" title="${esc(`${a.verdict}${a.note ? ` — ${a.note}` : ""} (${a.by})`)}">${esc(a.verdict)}</span>` : "";
   };
 
   const embed = (kind: string, arg: string, caption: string, rel: string, ev: CitedMap) => {
