@@ -1,6 +1,6 @@
 ---
 name: review-findings
-description: "How a thread decides what to do with review findings it receives, from a spec review, a deslop review, or bot or human comments on a pull request. Load it when findings arrive, before acting on any of them. Not for doing a review."
+description: "How an agent decides what to do with review findings it receives, from a spec review, a deslop review, or bot or human comments on a pull request. Load it when findings arrive, before acting on any of them. Not for doing a review."
 ---
 
 # Review findings
