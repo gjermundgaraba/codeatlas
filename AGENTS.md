@@ -25,7 +25,7 @@ Code carries as few comments as possible. A reason goes into a name, a data shap
 
 Tests are as few as possible too. A test stays only when it is the one check that fails on a regression a caller or user would notice and that types, the other tests and `atlas check` miss. Test each behavior once, through the most outward interface that still shows what broke (usually the `atlas` CLI on the fixture), and write no test for an unlikely corner case that breaches no hard boundary (see the `architecture` skill), for what a type or a dependency already guarantees, or for call order, mock interactions or incidental wording. The `deslop` skill applies this rule to tests.
 
-The owner's design preferences are in [`.agents/principles.md`](.agents/principles.md). Write every change to them and the `architecture` skill from the first line, with no slop and no comment the comment rule above doesn't keep: the reviews that follow check the change, they don't clean it up. What passes between threads is in [`.agents/handoff.md`](.agents/handoff.md).
+The owner's design preferences are in [`.agents/principles.md`](.agents/principles.md). Write every change to them and the `architecture` skill from the first line, with no slop and no comment the comment rule above doesn't keep: the reviews that follow check the change, they don't clean it up. What passes between agents is in [`.agents/handoff.md`](.agents/handoff.md).
 
 ## Verification
 
@@ -39,11 +39,11 @@ Run `npm test` before handing off changes. Check a change by hand with the `veri
 
 Adding, removing or changing what the product does for the people who use it, including its limits and safeguards, beyond what the requester asked for, is Gjermund's call, even when you have a clear recommendation, and whether the idea came from you, your spec or a review finding. Leave it out and ask. What a simpler design does in an unlikely corner case is not such a call (principle 3 in `.agents/principles.md`).
 
-Ask Gjermund through the `orchestrator-inbox` skill, one question at a time, in plain words: the context and any examples worth seeing, your recommendation, why, and the tradeoffs he should know. Say what changes in practice; he answers "i dont understand" to a question put in the code's terms.
+Ask Gjermund as the `asking-the-owner` skill says.
 
-## Review threads
+## Reviewers
 
-A thread started to review a spec or a change follows [`.agents/reviewers.md`](.agents/reviewers.md). The no-comments pass runs with model `openai/gpt-6.2-sol`, effort `high` and features `["fast"]`.
+An agent started to review a spec or a change follows [`.agents/reviewers.md`](.agents/reviewers.md).
 
 ## Rules the design relies on
 

@@ -57,4 +57,4 @@ Serve the site as Launch says and open the changed pages with agent-browser at a
 
 ## Evidence
 
-Save screenshots and command output under `.amp/in/artifacts/verify-codeatlas/`. Report the commands you ran with their decisive output, the screenshots, and what you could not run and why.
+Save screenshots and command output under `.verify-codeatlas/`, which `.gitignore` lists. Report the commands you ran with their decisive output, the screenshots, and what you could not run and why.
