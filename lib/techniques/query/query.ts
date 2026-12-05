@@ -27,7 +27,7 @@ export const query = (atlas: Atlas, cmd: string, args: string[], opts: QueryFlag
 });
 
 export const checkQueryEmbeds = (ctx: CheckContext) => Effect.gen(function* () {
-  const embeds = ctx.embeds("query").filter((e) => e.page);
+  const embeds = ctx.embeds("query");
   if (!embeds.length) return;
   let ix: Index | null = null;
   const facts = yield* ctx.facts;

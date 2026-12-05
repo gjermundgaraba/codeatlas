@@ -19,7 +19,6 @@ const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argu
 }))).pipe(described("what a change (<base>..<head>) does, with no agent: the declarations and files it adds, edits and removes and their callers, new and removed dependencies, blast radius, new cycles, rules and divergences, missing co-change partners -> facts/changes/<id>.json and build/changes/<id>.html and .svg (the diagram alone)"));
 
 export const diff: Technique = {
-  name: "diff",
   commands: [diffCmd],
   check: (ctx) => lazy(() => import("./check.ts"), (m) => m.checkChanges(ctx)),
   site: (ctx) => lazy(() => import("./site.ts"), (m) => m.diffSite(ctx)),

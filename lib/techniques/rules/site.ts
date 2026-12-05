@@ -55,6 +55,7 @@ ${r.errors.length ? `<ul>${r.errors.map((e) => `<li class="marker">${esc(e)}</li
 }
 
 export const rulesSite = (rules: RulesResult | null) => Effect.succeed<SitePart>(!rules ? {} : {
+  groups: { Architecture: 4 },
   nav: [{ group: "Architecture", href: "invariants.html", title: "Invariants", order: 30 }],
   cards: [{ order: 50, href: "invariants.html", title: "Invariants", sub: `${plural(rules.summary.rules, "architecture rule")}: ${describeRules(rules.summary)}` }],
   claimHref: { rules: (c) => `${c.page}.html` },

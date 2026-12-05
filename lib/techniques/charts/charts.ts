@@ -4,8 +4,14 @@ import { esc } from "../../core/text.ts";
 import { bars, marked } from "../../core/html.ts";
 import { readFact, readOptionalFact } from "../../facts/load.ts";
 import { clustered } from "../../facts/schema.ts";
-import { CHARTS, type Chart } from "./index.ts";
-import type { SiteLoad, SitePart } from "../technique.ts";
+import type { CheckContext, SiteLoad, SitePart } from "../technique.ts";
+
+const CHARTS = ["hotspots", "coupling", "clusters", "modules"] as const;
+type Chart = (typeof CHARTS)[number];
+
+export const checkCharts = (ctx: CheckContext) => Effect.sync(() => {
+  for (const e of ctx.embeds("chart")) if (!(CHARTS as readonly string[]).includes(e.arg)) ctx.problem(e.file, `${e.at}: chart:${e.arg} is not a chart; use ${CHARTS.join(", ")}`);
+});
 
 const loadChartFacts = (atlas: Atlas) => Effect.all({ hot: readFact(atlas, "hotspots"), coup: readFact(atlas, "coupling"), clusters: readOptionalFact(atlas, "clusters"), modules: readFact(atlas, "modules"), gs: readFact(atlas, "git-summary") });
 type ChartFacts = Effect.Success<ReturnType<typeof loadChartFacts>>;
@@ -14,6 +20,7 @@ export const chartsSite = ({ atlas }: SiteLoad) => Effect.gen(function* () {
   const facts = yield* loadChartFacts(atlas);
   const summary = (yield* exists(atlas.facts("SUMMARY.md"))) ? yield* readText(atlas.facts("SUMMARY.md")) : "";
   return {
+    groups: { Architecture: 4 },
     nav: [{ group: "Architecture", href: "facts.html", title: "Structure and history", order: 20 }],
     cards: [{ order: 40, href: "facts.html", title: "Structure and history", sub: "Hotspots, co-change coupling, clusters vs folders" }],
     embeds: { chart: (_, { arg, caption }) => chart(arg, facts, caption) },

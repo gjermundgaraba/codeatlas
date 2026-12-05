@@ -32,9 +32,6 @@ test("a fresh atlas with its one dependency declared builds before any other age
   assert.equal(m.code, 0, m.out);
   assert.deepEqual(JSON.parse(m.out).rows.map((r) => r.key).sort(), [...new Set(owners)].sort());
   assert.ok(fs.existsSync(path.join(f.dir, "build/site/architecture.html")));
-  const noModel = f.atlas("build", "--no-model");
-  assert.equal(noModel.code, 0, noModel.out);
-  for (const page of ["architecture.html", "reflexion.html"]) assert.ok(!fs.existsSync(path.join(f.dir, "build/site", page)), `${page} left from the model build`);
 
   const edited = starter.replace(/^    description '.*'$/m, "    description 'Accepts and stores orders'");
   assert.notEqual(edited, starter);

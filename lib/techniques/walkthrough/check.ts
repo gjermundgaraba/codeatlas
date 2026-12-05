@@ -1,18 +1,15 @@
 import * as Effect from "effect/Effect";
-import { hash16, titleClaim } from "../../claims/claims.ts";
+import { hash16, titleClaim, type Claim } from "../../claims/claims.ts";
 import { pinsLines, walkthroughLanes } from "./schema.ts";
 import { loadWalkthroughs } from "./load.ts";
 import type { CheckContext } from "../technique.ts";
 
 export const checkWalkthroughs = (ctx: CheckContext) => Effect.gen(function* () {
-  const { problem, claims } = ctx;
-  const walkthroughs = yield* loadWalkthroughs(ctx.atlas);
-  const ids = new Set(walkthroughs.map((w) => w.id));
-  for (const e of ctx.embeds("walkthrough")) if (!ids.has(e.arg)) problem(e.file, `${e.at}: walkthrough:${e.arg} has no content/walkthroughs/${e.arg}.json`, true);
-  for (const { id, value: spec, problems: shape } of walkthroughs) {
-    const slug = `walkthrough/${id}`, before = claims.length;
+  const { problem } = ctx;
+  for (const { id, value: spec, problems: shape } of yield* loadWalkthroughs(ctx.atlas)) {
+    const slug = `walkthrough/${id}`, claims: Claim[] = [];
     for (const p of shape) problem(slug, `${slug}: ${p}`);
-    if (!spec) { ctx.file({ at: slug, claims: 0 }); continue; }
+    if (!spec) { ctx.file({ at: slug, claims }); continue; }
     const nodes = spec.steps.flatMap((s) => [s, ...s.branches]);
     if ([spec, ...nodes].some((x) => x.flow !== undefined)) problem(slug, `${slug}: delete the flow fields \`atlas flow\` left once every step is written`);
     const steps = spec.steps.length;
@@ -44,8 +41,8 @@ export const checkWalkthroughs = (ctx: CheckContext) => Effect.gen(function* () 
       })).pipe(Effect.map((e) => e.flat()));
       claims.push({ id: `${slug}#${node.id}`, key: hash16(slug + "\n" + node.id + "\n" + node.text), kind: "walkthrough", page: slug, line: i + 1, claim: node.text, evidence: evs });
     }
-    if (spec.title) titleClaim(claims, "walkthrough", slug, spec.title, before);
+    if (spec.title) titleClaim(claims, "walkthrough", slug, spec.title);
     if (spec.omits) claims.push({ id: `${slug}#omits`, key: hash16(`${slug}\nomits\n${spec.omits}`), kind: "walkthrough", page: slug, claim: spec.omits, evidence: [] });
-    ctx.file({ at: slug, claims: claims.length - before });
+    ctx.file({ at: slug, claims });
   }
 });

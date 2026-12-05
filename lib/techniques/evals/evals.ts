@@ -1,14 +1,11 @@
-import path from "node:path";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { type Atlas, listFiles, readText } from "../../core/io.ts";
+import { type Atlas, loadDir } from "../../core/io.ts";
 import { decodeJSON, none } from "../../core/decode.ts";
 import { esc } from "../../core/text.ts";
 import type { CheckContext, SiteLoad, SitePart } from "../technique.ts";
 
-const loadEvals = (atlas: Atlas) =>
-  Effect.flatMap(listFiles(atlas.content("evals"), ".json"), (files) =>
-    Effect.forEach(files, (f) => Effect.map(readText(f), (raw) => ({ id: path.basename(f, ".json"), ...decodeJSON(EvalFile, raw) }))));
+const loadEvals = (atlas: Atlas) => loadDir(atlas.content("evals"), ".json", (raw) => decodeJSON(EvalFile, raw));
 const EvalFile = Schema.Struct({
   title: Schema.optionalKey(Schema.String),
   columns: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -20,8 +17,6 @@ type EvalFile = typeof EvalFile.Type;
 export const checkEvals = (ctx: CheckContext) => Effect.gen(function* () {
   const files = yield* loadEvals(ctx.atlas);
   for (const e of files) for (const p of e.problems) ctx.problem(`eval/${e.id}`, `eval/${e.id}: ${p}`);
-  const ids = new Set(files.map((e) => e.id));
-  for (const e of ctx.embeds("eval")) if (!ids.has(e.arg)) ctx.problem(e.file, `${e.at}: eval:${e.arg} has no content/evals/${e.arg}.json`, true);
 });
 
 export const evalsSite = ({ atlas }: SiteLoad) => Effect.gen(function* () {

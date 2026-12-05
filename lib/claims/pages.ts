@@ -4,7 +4,6 @@ import { marked, type Token, type Tokens } from "marked";
 import { listFiles, readText, type Atlas } from "../core/io.ts";
 import { CITE_RE, markdownLines } from "./citations.ts";
 
-export const NAV_GROUPS = ["Start", "Changes", "Guide", "Flows", "Architecture", "Wiki", "For agents", "Evaluation", "Notes"];
 const GROUP_OF_KIND = { guide: "Guide", wiki: "Wiki", note: "Notes" };
 
 type PageMeta = Record<string, any>;
@@ -37,9 +36,9 @@ export function parsePage(rel: string, raw: string) {
 }
 
 export const embedPattern = (kinds: readonly string[]) => new RegExp(`!\\[([^\\]]*)\\]\\((${kinds.join("|")}):([^)\\s]+)\\)`, "g");
-export interface Embed { kind: string; arg: string; caption: string; file: string; slug: string; at: string; page: boolean }
-export const proseEmbeds = (re: RegExp, text: string, file: string, slug: string, offset: number, page: boolean): Embed[] =>
-  markdownLines(text).flatMap(({ line, prose }, li) => prose ? [...line.matchAll(re)].map((m) => ({ caption: m[1]!, kind: m[2]!, arg: m[3]!, file, slug, at: `${file}:${li + 1 + offset}`, page })) : []);
+export interface Embed { kind: string; arg: string; caption: string; file: string; slug: string; at: string }
+export const proseEmbeds = (re: RegExp, text: string, file: string, slug: string, offset: number): Embed[] =>
+  markdownLines(text).flatMap(({ line, prose }, li) => prose ? [...line.matchAll(re)].map((m) => ({ caption: m[1]!, kind: m[2]!, arg: m[3]!, file, slug, at: `${file}:${li + 1 + offset}` })) : []);
 
 const FACTS_RE = /\(facts:[^)]*\)/g;
 

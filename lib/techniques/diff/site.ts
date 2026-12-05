@@ -10,7 +10,7 @@ import { listFiles, loadLines, readText, type Atlas } from "../../core/io.ts";
 import type { SiteLoad, SitePart } from "../technique.ts";
 import { fileOf } from "./change-diagram.ts";
 import { lineTotals } from "./diff.ts";
-import { siteScript } from "../../core/bundle.ts";
+import { siteScript, siteStyles } from "../../core/bundle.ts";
 import { chip, code, commitChip, figure, island, withCode } from "../../core/html.ts";
 import { EDGES } from "../../facts/edges.ts";
 
@@ -146,7 +146,7 @@ const assets = (names: string[]) => Effect.map(Effect.forEach(names, (f) => read
 export const standalonePage = (atlas: Atlas, r: Change, { body, ev }: Effect.Success<ReturnType<typeof changePage>>) =>
   Effect.gen(function* () {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(r.title)} · ${esc(atlas.config.name)}</title>
-<style>${yield* assets(["site/assets/kit.css", "site/assets/site.css", "site/assets/diagram.css", "lib/techniques/diff/assets/change.css"])}\nmain.solo { max-width: 1000px; margin: 0 auto; padding: 24px 20px 48px; }</style></head>
+<style>${yield* assets(["site/assets/kit.css"])}\n${inline(yield* siteStyles)}\nmain.solo { max-width: 1000px; margin: 0 auto; padding: 24px 20px 48px; }</style></head>
 <body><main class="solo">${body}</main>
 ${island(ev, "ev")}<script>${inline(siteScript())}</script></body></html>`;
   });
@@ -159,11 +159,12 @@ export const diffSite = ({ atlas }: SiteLoad) => Effect.gen(function* () {
   const pages = yield* Effect.forEach(changes, (c) => Effect.map(changePage(atlas, c), (page) => ({ ...c, page })));
   const card = (href: string, t: string, s: string) => `<a class="card" href="${href}"><span class="t">${withCode(t)}</span><span class="s">${withCode(s)}</span></a>`;
   return {
+    groups: { Changes: 1 },
     nav: changes.map((c) => ({ group: "Changes", href: `changes/${c.id}.html`, title: c.title.slice(0, 60), order: 50 })),
     pictures: changes.length ? [{ order: 30, render: () => `<h2>Recent changes</h2><div class="cards">${changes.slice(-6).reverse().map((c) => card(`changes/${c.id}.html`, c.title, c.headline)).join("")}</div>` }] : [],
     render: (r) => pages.map((c) => {
       const rel = `changes/${c.id}.html`;
-      return [rel, r.shell(rel, c.title, `<link rel="stylesheet" href="../assets/change.css">${c.page.body}`, c.page.ev)] as [string, string];
+      return [rel, r.shell(rel, c.title, c.page.body, c.page.ev)] as [string, string];
     }),
   } satisfies SitePart;
 });

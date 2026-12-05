@@ -1,4 +1,4 @@
-import type { Technique } from "./technique.ts";
+import type { EmbedKind, Technique } from "./technique.ts";
 import { query } from "./query/index.ts";
 import { walkthrough } from "./walkthrough/index.ts";
 import { views } from "./views/index.ts";
@@ -12,5 +12,5 @@ import { evals } from "./evals/index.ts";
 import { timeline } from "./timeline/index.ts";
 
 export const TECHNIQUES: readonly (Technique<any> | Technique<any, string>)[] = [query, walkthrough, views, diff, model, rules, reflexion, charts, agentFiles, evals, timeline];
-export const embedKinds = TECHNIQUES.flatMap((t) => Object.keys(t.embeds ?? {}));
+export const embedKinds: Record<string, EmbedKind> = Object.assign({}, ...TECHNIQUES.map((t) => t.embeds ?? {}));
 export const proseFiles = TECHNIQUES.flatMap((t) => t.prose ?? []);

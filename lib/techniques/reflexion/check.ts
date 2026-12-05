@@ -2,11 +2,11 @@ import * as Effect from "effect/Effect";
 import { callsElsewhere, usesOf } from "../../facts/calls.ts";
 import { within } from "../model/views.ts";
 import type { ModelChecked } from "../model/check.ts";
-import { describeReflexion, writeReflexion, type Reflexion } from "./reflexion.ts";
+import { describeReflexion, writeReflexion } from "./reflexion.ts";
 import type { CheckContext } from "../technique.ts";
 
-export const checkReflexion = (ctx: CheckContext, m: ModelChecked) => Effect.gen(function* () {
-  if (!m || m.skipped !== null) return null;
+export const checkReflexion = (ctx: CheckContext, m: ModelChecked | null) => Effect.gen(function* () {
+  if (!m) return null;
   const facts = yield* ctx.facts;
   const r = yield* writeReflexion(ctx.atlas, m.model, facts);
   const crossesNoCode = new Set(r.unchecked.filter((u) => u.why.includes("runtime")).map((u) => u.id));

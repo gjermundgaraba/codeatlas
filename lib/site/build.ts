@@ -5,11 +5,11 @@ import { ROOT } from "../core/config.ts";
 import { esc } from "../core/text.ts";
 import { type CitedMap, linker, plainText } from "../core/labels.ts";
 import { VERDICTS, auditTally, describeAudits, type Audit, type Claim } from "../claims/claims.ts";
-import { copyFile, exists, makeDirectory, readDirectory, remove, loadLines, writeText, type Atlas } from "../core/io.ts";
+import { copyFile, makeDirectory, remove, loadLines, writeText, type Atlas } from "../core/io.ts";
 import { loadFacts } from "../facts/load.ts";
-import { NAV_GROUPS, embedPattern, loadPages, proseEmbeds } from "../claims/pages.ts";
+import { embedPattern, loadPages, proseEmbeds } from "../claims/pages.ts";
 import { loadRefresh } from "../claims/refresh.ts";
-import { siteScript } from "../core/bundle.ts";
+import { siteScript, siteStyles } from "../core/bundle.ts";
 import { drawFigure } from "../core/figure.ts";
 import { chip, commitChip, island, marked, withCode, type CiteChip } from "../core/html.ts";
 import { TECHNIQUES, embedKinds } from "../techniques/index.ts";
@@ -17,22 +17,21 @@ import type { Renderer, SiteLoad, SitePart, SiteRender } from "../techniques/tec
 import type { CheckResult } from "../check.ts";
 
 const MAX_LINES = 160;
-const EMBED_RE = embedPattern(embedKinds);
+const EMBED_RE = embedPattern(Object.keys(embedKinds));
+const GROUPS = { Start: 0, Guide: 2, Wiki: 5, Evaluation: 7, Notes: 8 };
 
 export const buildSite = (atlas: Atlas, checked: CheckResult) =>
   Effect.gen(function* () {
     const out = atlas.build("site");
     yield* remove(out);
     yield* makeDirectory(path.join(out, "assets"));
-    for (const dir of [path.join(ROOT, "site/assets"), ...TECHNIQUES.map((t) => path.join(ROOT, "lib/techniques", t.name, "assets"))]) {
-      if (!(yield* exists(dir))) continue;
-      for (const f of yield* readDirectory(dir)) yield* copyFile(path.join(dir, f), path.join(out, "assets", f));
-    }
+    for (const f of ["kit.css", "kit.js"]) yield* copyFile(path.join(ROOT, "site/assets", f), path.join(out, "assets", f));
+    yield* writeText(path.join(out, "assets", "site.css"), yield* siteStyles);
     yield* writeText(path.join(out, "assets", "site.js"), siteScript());
 
     const facts = yield* loadFacts(atlas);
     const pages = yield* loadPages(atlas);
-    const embeds = pages.flatMap((p) => proseEmbeds(EMBED_RE, p.body, p.slug, p.slug, p.bodyOffset, true));
+    const embeds = pages.flatMap((p) => proseEmbeds(EMBED_RE, p.body, p.slug, p.slug, p.bodyOffset));
     const load: SiteLoad = { atlas, out, facts, embeds: (kind) => embeds.filter((e) => e.kind === kind) };
     const parts: SitePart[] = [];
     for (const t of TECHNIQUES) if (t.site) parts.push(yield* t.site(load, checked.results.get(t) ?? null));
@@ -64,7 +63,8 @@ function renderSite(atlas: Atlas, { head, pages, parts, claims, audits, refresh 
     { group: "Evaluation", href: "claims.html", title: "All claims and verdicts", order: 90 },
   ];
   const linked = new Set(nav.map((n) => n.href));
-  const rankOf = (g: string) => { const i = NAV_GROUPS.indexOf(g.split(":")[0].trim()); return (i < 0 ? NAV_GROUPS.length : i) + (g.includes(":") ? 0.5 : 0); };
+  const ranks: Record<string, number> = Object.assign({}, GROUPS, ...parts.map((p) => p.groups ?? {}));
+  const rankOf = (g: string) => (ranks[g.split(":")[0].trim()] ?? 9) + (g.includes(":") ? 0.5 : 0);
   const groups = [...new Set(nav.map((n) => n.group))].sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
 
   const upOf = (rel: string) => "../".repeat(rel.split("/").length - 1);
@@ -72,7 +72,7 @@ function renderSite(atlas: Atlas, { head, pages, parts, claims, audits, refresh 
     const up = upOf(rel);
     const navHtml = groups.map((g) => `<div class="group">${esc(g)}</div>` + nav.filter((n) => n.group === g).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title)).map((n) => `<a href="${up}${n.href}"${n.href === rel ? ' aria-current="page"' : ""}>${withCode(n.title)}</a>`).join("")).join("");
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(plainText(title))} · ${esc(atlas.config.name)} atlas</title><link rel="stylesheet" href="${up}assets/kit.css"><link rel="stylesheet" href="${up}assets/site.css"><link rel="stylesheet" href="${up}assets/diagram.css"></head>
+<title>${esc(plainText(title))} · ${esc(atlas.config.name)} atlas</title><link rel="stylesheet" href="${up}assets/kit.css"><link rel="stylesheet" href="${up}assets/site.css"></head>
 <body><div data-mount="menu"></div><div class="shell"><nav class="side" aria-label="Atlas"><div class="brand">${esc(atlas.config.name)} atlas</div><div class="meta">${short}${atlas.config.repoUrl ? ` · <a href="${esc(link.commit(head))}">commit</a>` : ""}</div>${navHtml}
 <div class="theme" data-mount="theme"></div></nav>
 <main>${body}</main></div>

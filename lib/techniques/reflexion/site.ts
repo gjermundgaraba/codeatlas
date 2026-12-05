@@ -39,7 +39,7 @@ function reflexionPage(r: Reflexion, cite: CiteChip) {
 <div class="rx-view" data-level="${level}"></div>
 <table class="rx-table" id="rx-table-${level}"><thead><tr><th>Class</th><th>Arrow</th><th>Declared</th><th>Evidence</th></tr></thead><tbody>${rows.map(rowHtml).join("")}</tbody></table>`;
   });
-  const body = `<link rel="stylesheet" href="assets/reflexion.css"><article class="prose" style="max-width:none"><h1>Reflexion: declared vs actual dependencies</h1>
+  const body = `<article class="prose" style="max-width:none"><h1>Reflexion: declared vs actual dependencies</h1>
 <p style="max-width:76ch">The declared architecture is the hand-owned relations in <code>content/model/*.c4</code>; the generated relations are what the code has, so they are not declarations. Files map to containers and components by the <code>model</code> rules in <code>atlas.json</code>. Each arrow is a <b class="rx-c convergence">convergence</b> (declared and in the code) or an <b class="rx-c absence">absence</b> (declared, not in the code), or is in the code and not declared (a divergence). Each absence and divergence is judged: <b class="rx-c drift">drift</b> when the code breaks a design the repository's guidance states, by having a dependency it forbids or lacking one it states (drawn dashed), <b class="rx-c undocumented">undocumented</b> for a divergence no guidance states or forbids, and <b class="rx-c absence">unjudged absence</b> or <b class="rx-c divergence">unjudged divergence</b> until someone judges it. Evidence is file imports, declaration references and, for Effect code, services: code that needs a service depends on the layer that provides it. A relation declared between parents allows the arrows below it. Open any row for the lines behind it; <code>atlas reflexion</code> prints the same.</p>
 <div class="stats"><div class="stat"><div class="v">${r.declared}</div><div class="l">declared relations checked</div></div><div class="stat"><div class="v">${r.allowing}</div><div class="l">declared, allowing the pairs below</div></div><div class="stat"><div class="v">${r.unchecked.length}</div><div class="l">declared, not checkable</div></div>${REFLEXION_CLASSES.map((k) => `<div class="stat"><div class="v rx-c ${k}">${r.counts.component[k]}</div><div class="l">component ${REFLEXION_CLASS_LABELS[k]}</div></div>`).join("")}<div class="stat"><div class="v">${r.counts.component.weakDivergence}</div><div class="l">component weak divergences</div></div></div>
 ${drift}
@@ -53,6 +53,7 @@ ${island(data, "rx-data")}`;
 }
 
 export const reflexionSite = (r: Reflexion | null) => Effect.succeed<SitePart>(!r ? {} : {
+  groups: { Architecture: 4 },
   nav: [{ group: "Architecture", href: "reflexion.html", title: "Declared vs actual", order: 15 }],
   cards: [{ order: 60, href: "reflexion.html", title: "Declared vs actual", sub: "The architecture model checked against the dependencies in the code" }],
   render: (s) => { const { body, ev } = reflexionPage(r, s.cite); return [["reflexion.html", s.shell("reflexion.html", "Reflexion", body, ev)]]; },

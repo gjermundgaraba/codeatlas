@@ -14,7 +14,7 @@ before(() => {
   f.git("commit", "-qm", "Count orders");
   assert.equal(f.atlas("analyze").code, 0);
   f.write("content/pages/orders.md", "# Orders\n\nsaveOrder pushes the order. ⟦packages/store/src/orders.ts#L3-L4⟧\n\nIt returns the id. ⟦packages/store/src/orders.ts#L5⟧\n\nhealth says ok. ⟦packages/api/src/health.ts#L1-L3⟧\n");
-  const c = f.atlas("check", "--no-model");
+  const c = f.atlas("check");
   assert.equal(c.code, 0, c.out);
   f.writeRepo("packages/store/src/audit/log.ts", "export function record(event: string) {\n  console.log(event);\n}\n");
   f.writeRepo("packages/billing/package.json", JSON.stringify({ name: "@shop/billing" }));
@@ -93,7 +93,7 @@ test("writes one self-contained page whose review groups light their files on th
   const lit = [...page.matchAll(/<section class="chapter" data-lit="([^"]*)"/g)].map((m) => JSON.parse(m[1].replaceAll("&quot;", '"')));
   assert.ok(lit.some((ids) => ids.includes("packages/store/src/audit/log.ts")), "without a narration each review group lights the drawn boxes of its files");
   assert.equal(f.atlas("analyze").code, 0);
-  const b = f.atlas("build", "--no-model");
+  const b = f.atlas("build", "--force");
   assert.equal(b.code, 0, b.out);
   assert.match(f.read("build/site/changes/audit.html"), /Audit every saved order/);
   assert.match(f.read("build/site/index.html"), /href="changes\/audit\.html"/);
@@ -104,7 +104,7 @@ test("a narration's citations resolve at the change's head, a chapter naming a f
     intent: "Saved orders are audited.",
     chapters: [{ title: "Audit", files: ["packages/store/src/audit/log.ts", "nope.ts"], nodes: ["store.audit"], text: "record prints the event. ⟦packages/store/src/audit/log.ts#L40⟧" }, { title: "Gone", nodes: ["nope.ts#gone"], text: "word ".repeat(300) }],
   }));
-  const bad = f.atlas("check", "--no-model");
+  const bad = f.atlas("check");
   assert.match(bad.out, /change\/audit chapter 1 at \w+: packages\/store\/src\/audit\/log\.ts#L40-L40 range outside/);
   assert.match(bad.out, /change\/audit: chapter file nope\.ts is not in the change/);
   assert.match(bad.out, /change\/audit: chapter 2 names nope\.ts#gone, which the diagram does not draw/);

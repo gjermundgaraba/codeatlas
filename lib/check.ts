@@ -9,7 +9,7 @@ import { TECHNIQUES, embedKinds, proseFiles } from "./techniques/index.ts";
 import type { CheckContext, Prose, Technique } from "./techniques/technique.ts";
 
 export type CheckResult = Effect.Success<ReturnType<typeof check>>;
-export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(function* () {
+export const check = (atlas: Atlas) => Effect.gen(function* () {
   const head = (yield* readText(atlas.facts("head.txt"))).trim();
   const lines = atlas.at(head);
   const facts = yield* Effect.cached(loadFacts(atlas));
@@ -21,8 +21,11 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const problems: Problem[] = [];
   const problem = (file: string, text: string, pending?: true) => void problems.push({ file, text, ...(pending && { pending }) });
   const claims: Claim[] = [];
-  const carried: Claim[] = [];
   const files: { at: string; claims?: number; size?: string }[] = [];
+  const file = ({ at, claims: own, size }: { at: string; claims?: readonly Claim[]; size?: string }) => {
+    if (own) claims.push(...own);
+    files.push({ at, ...(own && { claims: own.length }), ...(size && { size }) });
+  };
   let unverified = 0;
   const todos: string[] = [];
   const notes: string[] = [];
@@ -47,7 +50,7 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
   const pages = yield* loadPages(atlas);
   const slugs = new Set(pages.map((p) => p.slug));
   const prose = (p: Prose, text: string, offset: number) => Effect.gen(function* () {
-    let n = 0;
+    const own: Claim[] = [];
     for (const [li, { line, prose }] of markdownLines(text).entries()) {
       if (!prose) continue;
       const at = `${p.file}:${li + 1 + offset}`;
@@ -56,41 +59,42 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
       for (const m of line.matchAll(/\[\[([a-z0-9][a-z0-9/-]*)\]\]/g)) if (!slugs.has(m[1])) problem(p.file, `${at}: [[${m[1]}]] has no content/pages/${m[1]}.md`, true);
       for (const sentence of Map.groupBy(citationGroups(line), (g) => g.sentence).values()) {
         const evidence = yield* citations(p.file, sentence.flatMap((g) => g.items), at);
-        for (const g of sentence) claims.push({ id: `${p.slug}#${++n}`, key: hash16(p.slug + "\n" + g.claim), kind: p.kind, page: p.slug, line: li + 1 + offset, claim: g.claim, evidence });
+        for (const g of sentence) own.push({ id: `${p.slug}#${own.length + 1}`, key: hash16(p.slug + "\n" + g.claim), kind: p.kind, page: p.slug, line: li + 1 + offset, claim: g.claim, evidence });
       }
     }
-    files.push({ at: p.file, claims: n });
+    file({ at: p.file, claims: own });
   });
 
-  const EMBED_RE = embedPattern(embedKinds);
-  const embeds: Embed[] = pages.flatMap((p) => proseEmbeds(EMBED_RE, p.body, p.slug, p.slug, p.bodyOffset, true));
-  for (const f of proseFiles) if (yield* exists(atlas.content(f.file))) embeds.push(...proseEmbeds(EMBED_RE, yield* readText(atlas.content(f.file)), f.file, f.slug, 0, false));
+  const EMBED_RE = embedPattern(Object.keys(embedKinds));
+  const texts = [...pages.map((p) => ({ prose: { file: p.slug, kind: "page", slug: p.slug }, text: p.body, offset: p.bodyOffset })),
+    ...(yield* Effect.filter(proseFiles, (f) => exists(atlas.content(f.file)))).map((f) => ({ prose: f, text: "", offset: 0 }))];
+  for (const t of texts) if (t.prose.kind !== "page") t.text = yield* readText(atlas.content(t.prose.file));
+  const embeds: Embed[] = texts.flatMap((t) => proseEmbeds(EMBED_RE, t.text, t.prose.file, t.prose.slug, t.offset));
 
-  for (const page of pages) {
-    yield* prose({ file: page.slug, kind: "page", slug: page.slug }, page.body, page.bodyOffset);
-    if (page.kind !== "note") for (const u of uncitedEndings(EMBED_RE, page.body)) problem(page.slug, `${page.slug}:${u.line + page.bodyOffset}: ends without a citation: ${JSON.stringify(u.text.length > 80 ? u.text.slice(0, 79) + "…" : u.text)}; cite it, mark it UNVERIFIED:, or make the page kind: note`);
+  for (const t of texts) yield* prose(t.prose, t.text, t.offset);
+  for (const page of pages) if (page.kind !== "note") for (const u of uncitedEndings(EMBED_RE, page.body)) problem(page.slug, `${page.slug}:${u.line + page.bodyOffset}: ends without a citation: ${JSON.stringify(u.text.length > 80 ? u.text.slice(0, 79) + "…" : u.text)}; cite it, mark it UNVERIFIED:, or make the page kind: note`);
+  for (const e of embeds) {
+    const wanted = embedKinds[e.kind]!.files?.map((f) => f.replaceAll("{}", e.arg));
+    if (wanted && !(yield* Effect.filter(wanted, (f) => exists(atlas.content(f)))).length) problem(e.file, `${e.at}: ${e.kind}:${e.arg} has no ${wanted.map((f) => `content/${f}`).join(" or ")}`, true);
   }
-  const diagramKinds = TECHNIQUES.flatMap((t) => Object.entries<{ diagram: boolean }>(t.embeds ?? {}).flatMap(([k, e]) => (e.diagram ? [k] : [])));
+  const diagramKinds = Object.entries(embedKinds).flatMap(([k, e]) => (e.diagram ? [k] : []));
   const guide = embeds.filter((e) => e.file === "guide");
   if (pages.some((p) => p.slug === "guide")) {
     const pictures = guide.filter((e) => diagramKinds.includes(e.kind)).length;
     if (pictures < 3) problem("guide", `guide: ${pictures} diagrams; embed at least 3 (${diagramKinds.map((k) => `${k}:`).join(", ").replace(/, ([^,]+)$/, " or $1")})`);
   }
 
-  const results = new Map<(typeof TECHNIQUES)[number], unknown>();
+  const runs = new Map<object, Io<unknown>>();
   const ctx: CheckContext = {
-    atlas, head, lines, facts, model, claims, problem, evidenceFor, citations, prose,
+    atlas, lines, facts, problem, file, evidenceFor, citations,
     todo: (at) => void todos.push(at),
-    file: (entry) => void files.push(entry),
-    embeds: (kind) => embeds.filter((e) => e.kind === kind),
-    result: <C,>(t: Technique<C>) => {
-      if (!results.has(t)) throw new Error(`${t.name} has not run yet; list it before the techniques that use its result in lib/techniques/index.ts`);
-      return results.get(t) as C | null;
-    },
-    carry: (cs) => void carried.push(...cs),
     note: (line) => void notes.push(line),
+    embeds: (kind) => embeds.filter((e) => e.kind === kind),
+    result: <C,>(t: Technique<C, any>) => runs.get(t) as Io<C | null>,
   };
-  for (const t of TECHNIQUES) results.set(t, t.check ? yield* t.check(ctx) : null);
+  for (const t of TECHNIQUES) runs.set(t, t.check ? yield* Effect.cached(t.check(ctx)) : Effect.succeed(null));
+  const results = new Map<object, unknown>();
+  for (const [t, run] of runs) results.set(t, yield* run);
 
   const byKey = new Map(claims.map((c) => [c.key, c]));
   const audits: Audit[] = [];
@@ -104,9 +108,8 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     if (row.verdict === "wrong") problem(c.page, `${c.id}: audited wrong: ${row.note}; rewrite or delete the claim, which retires this row, or, if its text stays, have the verifier re-audit it`);
   }
 
-  yield* writeJSONL(atlas.build("claims.jsonl"), [...claims.map((c) => ({ head, ...c })), ...carried]);
-  const modelSkipped = model ? null : embeds.filter((e) => e.kind === "model" && e.page).map((e) => `${e.at} model:${e.arg}`);
-  return { head, claims, files, unverified, todos, notes, modelSkipped, problems, audits, results };
+  yield* writeJSONL(atlas.build("claims.jsonl"), claims.map((c) => ({ head, ...c })));
+  return { head, claims, files, unverified, todos, notes, problems, audits, results };
 });
 
 export function checkText(r: CheckResult) {
@@ -117,7 +120,6 @@ export function checkText(r: CheckResult) {
     const f = r.files.find((x) => x.at === at), mine = problems.filter((p) => p.file === at).length, waiting = pending.filter((p) => p.file === at).length;
     L.push(`  ${at}: ${[f?.claims !== undefined && plural(f.claims, "claim"), f?.size, mine ? plural(mine, "problem") : "no problems", waiting && `${waiting} pending`].filter(Boolean).join("; ")}`);
   }
-  if (r.modelSkipped) L.push(`model: not checked (--no-model): model evidence, reflexion and ${r.modelSkipped.length} model: embeds${r.modelSkipped.length ? ` (${r.modelSkipped.join(", ")})` : ""}, and build/claims.jsonl keeps the model claims of the last full check`);
   if (r.audits.length) L.push(`audits: ${describeAudits(r.audits)}`);
   if (r.unverified) L.push(`UNVERIFIED markers: ${r.unverified}`);
   if (r.todos.length) L.push(`TODO markers: ${r.todos.length} (${r.todos.join(", ")})`);

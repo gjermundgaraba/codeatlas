@@ -23,7 +23,6 @@ const queryCmd = Command.make("query", {
 }))).pipe(described(`${QUESTIONS.map((x) => x.q).join(" | ")} | matrix (--json for agents); the site's explore.html, matrix.html and ![cap](query:…) embeds ask the same questions`));
 
 export const query: Technique<unknown, "query"> = {
-  name: "query",
   embeds: { query: { diagram: false } },
   commands: [queryCmd],
   check: (ctx) => lazy(() => import("./query.ts"), (m) => m.checkQueryEmbeds(ctx)),

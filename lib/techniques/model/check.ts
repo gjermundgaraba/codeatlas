@@ -1,25 +1,19 @@
 import * as Effect from "effect/Effect";
 import { CITE_RE } from "../../claims/citations.ts";
 import { describeSize, overBudget } from "../../core/budget.ts";
-import { hash16, loadClaims, type Evidence, type EvidenceRange } from "../../claims/claims.ts";
+import { hash16, type Claim, type Evidence, type EvidenceRange } from "../../claims/claims.ts";
 import { sample } from "../../core/text.ts";
 import { loadModel, modelStyles, READABLE_ZOOM, viewerZoom } from "./views.ts";
 import type { CheckContext } from "../technique.ts";
 
 interface ModelRelation { id: string; where: string; target: string; ranges: EvidenceRange[] }
-export type ModelChecked =
-  | { skipped: true }
-  | { skipped: null; model: any; code: Map<string, EvidenceRange[]>; relations: ModelRelation[] }
-  | null;
+export interface ModelChecked { model: any; code: Map<string, EvidenceRange[]>; relations: ModelRelation[] }
 
 export const checkModel = (ctx: CheckContext) => Effect.gen(function* () {
-  if (!ctx.model) {
-    ctx.carry((yield* loadClaims(ctx.atlas).pipe(Effect.orElseSucceed(() => []))).filter((c) => c.kind === "model" && c.head === ctx.head));
-    return { skipped: true } satisfies ModelChecked;
-  }
+  const embeds = ctx.embeds("model");
   return yield* loadModel(ctx.atlas).pipe(
     Effect.flatMap((loaded) => Effect.gen(function* () {
-      for (const e of ctx.embeds("model").filter((e) => e.page)) if (!loaded?.model.views[e.arg]) ctx.problem(e.file, `${e.at}: model:${e.arg} is not a view in content/model`, true);
+      for (const e of embeds) if (!loaded?.model.views[e.arg]) ctx.problem(e.file, `${e.at}: model:${e.arg} is not a view in content/model`, true);
       if (!loaded) return null;
       return yield* checkLoaded(ctx, loaded.model, loaded.at, loaded.parsedViews);
     })),
@@ -28,8 +22,8 @@ export const checkModel = (ctx: CheckContext) => Effect.gen(function* () {
 });
 
 const checkLoaded = (ctx: CheckContext, model: any, at: Record<string, string>, parsedViews: any[]) => Effect.gen(function* () {
-  const { claims, problem } = ctx;
-  const before = claims.length;
+  const { problem } = ctx;
+  const claims: Claim[] = [];
   const allRelations: Record<string, any> = { ...model.relations, ...model.deployments.relations };
   const end = (x: any): string => x.model ?? x.deployment;
   const items: [string, string, any][] = [
@@ -93,7 +87,7 @@ const checkLoaded = (ctx: CheckContext, model: any, at: Record<string, string>, 
     const name = id.slice(id.lastIndexOf(".") + 1);
     if (id !== name && model.elements[name]) problem("model", `${at[`view ${v.id}`]}: model view ${v.id}: ${id} shares its name with the top-level ${name}, and a view of ${v.viewOf} resolves a bare \`${name}\` to ${id}; drop \`of ${v.viewOf}\` and name nested elements by their full id`);
   }
-  ctx.file({ at: "model", claims: claims.length - before });
+  ctx.file({ at: "model", claims });
   for (const v of views) ctx.file(v);
-  return { skipped: null, model, code, relations };
+  return { model, code, relations } satisfies ModelChecked;
 });

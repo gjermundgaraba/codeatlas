@@ -2,8 +2,7 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bool, described, json, opt, withAtlas } from "../../core/cli.ts";
-import { listFiles } from "../../core/io.ts";
-import { lazy, statusRow, type Technique } from "../technique.ts";
+import { lazy, type Technique } from "../technique.ts";
 
 const flowCmd = Command.make("flow", {
   entry: Argument.String("entry"),
@@ -26,11 +25,9 @@ const flowCmd = Command.make("flow", {
 }))).pipe(described("walkthrough skeleton from the call graph -> work/flows/<id>.json"));
 
 export const walkthrough: Technique<unknown, "walkthrough"> = {
-  name: "walkthrough",
-  content: ["walkthroughs"],
-  embeds: { walkthrough: { diagram: true } },
+  content: [{ dir: "walkthroughs", ext: ".json" }],
+  embeds: { walkthrough: { diagram: true, files: ["walkthroughs/{}.json"] } },
   commands: [flowCmd],
-  status: (atlas) => Effect.map(listFiles(atlas.content("walkthroughs"), ".json"), (fs) => [statusRow("walkthroughs", fs.length)]),
   check: (ctx) => lazy(() => import("./check.ts"), (m) => m.checkWalkthroughs(ctx)),
   site: (ctx) => lazy(() => import("./site.ts"), (m) => m.walkthroughSite(ctx)),
 };

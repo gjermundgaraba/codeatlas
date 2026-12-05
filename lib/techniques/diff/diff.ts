@@ -2,7 +2,7 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import type * as Types from "effect/Types";
 import { plural } from "../../core/text.ts";
-import { exec, exists, gitIn, makeDirectory, makeTempDirectory, readJSON, readText, writeJSON, type Atlas } from "../../core/io.ts";
+import { exec, exists, gitIn, makeDirectory, makeTempDirectory, readText, writeJSON, type Atlas } from "../../core/io.ts";
 import { loadFacts } from "../../facts/load.ts";
 import { loadClaims } from "../../claims/claims.ts";
 import { analyzeGraph } from "../../facts/analyze/graph.ts";
@@ -11,6 +11,8 @@ import { writeOwners } from "../../facts/owners.ts";
 import { cycles, layerOrder, lift } from "../../core/digraph.ts";
 import { componentImports, EDGES, importGraph } from "../../facts/edges.ts";
 import { parseRules, ruleFacts, runRules, violationLabel } from "../rules/rules.ts";
+import { RULES_FILE } from "../rules/schema.ts";
+import { readBuiltModel } from "../model/views.ts";
 import { OUTSIDE, type Change } from "./schema.ts";
 import type { Decl, FileEdge } from "../../facts/schema.ts";
 import { reflexion, type ReflexionRow } from "../reflexion/reflexion.ts";
@@ -108,7 +110,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title
   const allCycles = compCycles(H).filter((c) => !baseCycles.has(c.join(",")));
 
   let allRules: NonNullable<Change["risks"]["rulesBroken"]> | null = null;
-  const rulesFile = atlas.content("rules.md");
+  const rulesFile = atlas.content(RULES_FILE);
   if (yield* exists(rulesFile)) {
     const text = yield* readText(rulesFile);
     const keys = (S: Snapshot) => new Map(runRules(S.rules, S.rev, parseRules(text)).rules.flatMap((r) => r.violations.map((v) => [`${r.id}\t${violationLabel(v)}`, { rule: r.id, statement: r.statement, ...v }])));
@@ -117,7 +119,7 @@ const compare = (atlas: Atlas, B: Snapshot, H: Snapshot, { base, head, id, title
   }
 
   let allDivergences: { from: string; to: string; items: ReflexionRow["items"] }[] | null = null;
-  const model = yield* readJSON(atlas.build("likec4-model.json"), null);
+  const model = yield* readBuiltModel(atlas);
   if (model) {
     const rows = (S: Snapshot) => { const r = reflexion(atlas.config, model, { ...S, head: S.rev }); return new Map(Object.values(r.levels).flat().filter((x) => !x.declared.length && !x.via.length && !x.weak).map((x) => [`${x.level}\t${x.from}\t${x.to}`, x])); };
     const rb = rows(B), ownerOf = (id: string) => H.fileOwner[id.split("#")[0]] ?? id;

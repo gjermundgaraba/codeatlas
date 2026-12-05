@@ -4,16 +4,11 @@ import { diffLines } from "diff";
 import { listFiles, readText, type Atlas } from "../../core/io.ts";
 import { esc } from "../../core/text.ts";
 import { code } from "../../core/html.ts";
-import type { CheckContext, SiteLoad, SitePart, SiteRender } from "../technique.ts";
+import type { SiteLoad, SitePart, SiteRender } from "../technique.ts";
 
 const dir = (atlas: Atlas) => atlas.content("agent-files");
 const loadDrafts = (atlas: Atlas) =>
   Effect.flatMap(listFiles(dir(atlas)), (files) => Effect.forEach(files, (f) => Effect.map(readText(f), (text) => [path.relative(dir(atlas), f).replace(/\\/g, "/"), text] as const)));
-
-export const checkAgentFiles = (ctx: CheckContext) => Effect.gen(function* () {
-  const drafts = new Set((yield* listFiles(dir(ctx.atlas))).map((f) => path.relative(dir(ctx.atlas), f)));
-  for (const e of ctx.embeds("agentfile")) if (!drafts.has(e.arg)) ctx.problem(e.file, `${e.at}: agentfile:${e.arg} has no content/agent-files/${e.arg}`, true);
-});
 
 export const agentFilesSite = ({ atlas }: SiteLoad) => Effect.gen(function* () {
   const drafts = new Map(yield* loadDrafts(atlas));
@@ -36,6 +31,7 @@ export const agentFilesSite = ({ atlas }: SiteLoad) => Effect.gen(function* () {
   };
   return {
     read: files,
+    groups: { "For agents": 6 },
     nav: files.length ? [{ group: "For agents", href: "agent-files.html", title: "Agent context files", order: 50 }] : [],
     cards: files.length ? [{ order: 90, href: "agent-files.html", title: "Agent context files", sub: `${files.length} drafted files, diffed against the repo` }] : [],
     embeds: { agentfile: (r, { arg }) => agentDiff(r, arg) },

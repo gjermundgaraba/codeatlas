@@ -48,4 +48,4 @@ To show a structural answer instead of describing it, put an embed on its own li
 
 ## Done when
 
-`node <codeatlas>/bin/atlas.ts check --no-model` from {{ATLAS}} lists no problem for your pages. A pending one may stay only when it links a page the plan gives another writer; fix any other. Your final message lists the pages you wrote with their word counts, and anything surprising or unverifiable, as a short list.
+`node <codeatlas>/bin/atlas.ts check` from {{ATLAS}} lists no problem for your pages. A pending one may stay only when it links a page the plan gives another writer; fix any other. Your final message lists the pages you wrote with their word counts, and anything surprising or unverifiable, as a short list.

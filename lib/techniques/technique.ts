@@ -9,36 +9,32 @@ import type { Embed, Page } from "../claims/pages.ts";
 import type { Audit, Claim, Evidence, LineEvidence } from "../claims/claims.ts";
 
 export interface Technique<Checked = unknown, Kind extends string = never> {
-  name: string;
-  content?: string[];
+  content?: { dir: string; ext?: string }[];
   prose?: Prose[];
-  embeds?: Record<Kind, { diagram: boolean }>;
+  embeds?: Record<Kind, EmbedKind>;
   commands?: AtlasCommand[];
   analyze?: (atlas: Atlas, inScope: readonly string[]) => Io<string[]>;
-  status?: (atlas: Atlas) => Io<string[]>;
+  status?: (atlas: Atlas) => Io<Status>;
   check?: (ctx: CheckContext) => Io<Checked>;
   site?: (ctx: SiteLoad, checked: Checked | null) => Io<SitePart<Kind>>;
 }
 
-export interface Prose { file: string; kind: Claim["kind"]; slug: string }
+export interface Prose { file: string; kind: string; slug: string }
+export interface EmbedKind { diagram: boolean; files?: string[] }
+export interface Status { rows?: [string, string | number][]; text?: string }
 
 export interface CheckContext {
   atlas: Atlas;
-  head: string;
   lines: Lines;
   facts: Io<Facts>;
-  model: boolean;
-  claims: Claim[];
   problem: (file: string, text: string, pending?: true) => void;
   todo: (at: string) => void;
-  file: (entry: { at: string; claims?: number; size?: string }) => void;
+  note: (line: string) => void;
+  file: (entry: { at: string; claims?: readonly Claim[]; size?: string }) => void;
   evidenceFor: (file: string, path: string, start: number, end: number, where: string, read?: Lines) => Io<LineEvidence>;
   citations: (file: string, items: RegExpExecArray[], where: string, read?: Lines) => Io<Evidence[]>;
-  prose: (prose: Prose, text: string, offset: number) => Io<void>;
   embeds: (kind: string) => Embed[];
-  result: <C>(technique: Technique<C>) => C | null;
-  carry: (claims: readonly Claim[]) => void;
-  note: (line: string) => void;
+  result: <C>(technique: Technique<C, any>) => Io<C | null>;
 }
 
 export interface SiteLoad {
@@ -53,6 +49,7 @@ export type SitePart<Kind extends string = never> = [Kind] extends [never] ? Par
 export type Renderer = (r: SiteRender, e: EmbedArgs) => string;
 interface Part {
   embeds?: Record<string, Renderer>;
+  groups?: Record<string, number>;
   nav?: { group: string; href: string; title: string; order: number }[];
   cards?: { order: number; href: string; title: string; sub: string }[];
   pictures?: { order: number; render: (r: SiteRender, ev: CitedMap) => string }[];
@@ -77,4 +74,3 @@ export interface SiteRender {
 }
 
 export const lazy = <M, A>(module: () => Promise<M>, f: (m: M) => Io<A>): Io<A> => Effect.flatMap(Effect.promise(module), f);
-export const statusRow = (name: string, value: string | number) => `${name.padEnd(24)} ${value}`;

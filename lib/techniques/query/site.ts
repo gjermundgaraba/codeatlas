@@ -10,7 +10,6 @@ import { citeSpan, type Cite, AnswerView } from "./answer-view.ts";
 export const querySite = ({ atlas, facts }: SiteLoad) => Effect.sync(() => {
   const head = facts.head;
   const ix = buildIndex(facts);
-  const css = (up: string) => `<link rel="stylesheet" href="${up}assets/explore.css">`;
 
   function embed(r: SiteRender, { arg, caption, up, ev }: EmbedArgs) {
     const e = parseQueryEmbed(arg);
@@ -33,7 +32,7 @@ export const querySite = ({ atlas, facts }: SiteLoad) => Effect.sync(() => {
         h.p.class("qa-cli").children(CodeView(h, cliLine(e))),
       ),
     });
-    return css(up) + Effect.runSync(HtmlServer.renderToHtml(Embed, {}, { budget: 0 })).html;
+    return Effect.runSync(HtmlServer.renderToHtml(Embed, {}, { budget: 0 })).html;
   }
 
   const render = (r: SiteRender): [string, string][] => {
@@ -43,9 +42,9 @@ export const querySite = ({ atlas, facts }: SiteLoad) => Effect.sync(() => {
     return [
       ["data/explore.json", JSON.stringify(data)],
       ...sources,
-      ["explore.html", r.shell("explore.html", "Explore", `${css("")}<article class="prose qx" style="max-width:none"><h1>Explore</h1>${intro}<div data-mount="explore"><p class="ui-muted">Loading the facts…</p></div>
+      ["explore.html", r.shell("explore.html", "Explore", `<article class="prose qx" style="max-width:none"><h1>Explore</h1>${intro}<div data-mount="explore"><p class="ui-muted">Loading the facts…</p></div>
 </article>`)],
-      ["matrix.html", r.shell("matrix.html", "Dependency matrix", `${css("")}<article class="prose dsm-page" style="max-width:none"><h1>Dependency matrix</h1>
+      ["matrix.html", r.shell("matrix.html", "Dependency matrix", `<article class="prose dsm-page" style="max-width:none"><h1>Dependency matrix</h1>
 <p class="ui-muted qx-lede">Row uses column. Rows are ordered by layer, lowest first, so in a layered codebase every mark sits below the diagonal. Marks above it point upward and break the layering; a cycle is a square block on the diagonal. Click a cell for the edges behind it.</p>
 <div data-mount="matrix"><p class="ui-muted">Loading the facts…</p></div>
 </article>`)],
@@ -54,6 +53,7 @@ export const querySite = ({ atlas, facts }: SiteLoad) => Effect.sync(() => {
 
   return {
     read: Object.keys(facts.files),
+    groups: { Architecture: 4 },
     nav: [{ group: "Architecture", href: "explore.html", title: "Explore", order: 21 }, { group: "Architecture", href: "matrix.html", title: "Dependency matrix", order: 22 }],
     cards: [
       { order: 70, href: "explore.html", title: "Explore", sub: "Who uses this, who provides it, what breaks if it changes, how does it reach that" },

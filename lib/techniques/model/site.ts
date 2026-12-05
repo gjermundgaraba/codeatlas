@@ -3,7 +3,7 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import { flattenMarkdownOrString, type LayoutedView } from "likec4/core/types";
 import { CITE_RE, citation, citedRange } from "../../claims/citations.ts";
-import { likec4, listFiles, readJSON, readText, remove, writeText } from "../../core/io.ts";
+import { likec4, listFiles, readText, remove, writeText } from "../../core/io.ts";
 import { esc, q } from "../../core/text.ts";
 import { linker } from "../../core/labels.ts";
 import { drawFigure, layoutGraph } from "../../core/figure.ts";
@@ -12,9 +12,9 @@ import { modelGraph, modelStyles, viewerLayout } from "./views.ts";
 import type { ModelChecked } from "./check.ts";
 import type { SiteLoad, SitePart, SiteRender } from "../technique.ts";
 
-export const modelSite = ({ atlas, out, facts }: SiteLoad, checked: ModelChecked) => Effect.gen(function* () {
-  const loaded = checked !== null && checked.skipped === null;
-  const likec4Model = loaded ? yield* readJSON(atlas.build("likec4-model.json")) : null;
+export const modelSite = ({ atlas, out, facts }: SiteLoad, checked: ModelChecked | null) => Effect.gen(function* () {
+  const loaded = checked !== null;
+  const likec4Model = checked?.model ?? null;
   const mdir = atlas.content("model"), src = atlas.build("model-src");
   const styles = likec4Model && modelStyles(likec4Model);
   const views = styles ? Object.values<LayoutedView>(likec4Model.views) : [];
@@ -32,7 +32,7 @@ export const modelSite = ({ atlas, out, facts }: SiteLoad, checked: ModelChecked
   }));
   if (viewerOk) {
     const viewer = path.join(out, "model", "index.html");
-    yield* writeText(viewer, (yield* readText(viewer)).replace("</head>", `<link rel="stylesheet" href="../assets/viewer.css"></head>`));
+    yield* writeText(viewer, (yield* readText(viewer)).replace("</head>", `<style>${yield* readText(path.join(import.meta.dirname, "viewer.css"))}</style></head>`));
   }
   const viewerHref = (id: string) => (viewerOk ? `model/index.html#/view/${encodeURIComponent(id)}/` : "#");
   const modelFigure = (id: string, caption: string, up: string) => {
@@ -49,6 +49,7 @@ ${r.has("reflexion.html") ? `<p><a href="reflexion.html">Declared vs actual</a> 
 ${viewerOk ? "" : `<p class="marker">The interactive viewer did not build; see the build log.</p>`}</article>`;
   return {
     summary: `viewer ${viewerOk ? "ok" : "absent"}`,
+    groups: { Architecture: 4 },
     nav: shown ? [{ group: "Architecture", href: "architecture.html", title: "Architecture model", order: 10 }] : [],
     cards: modelViews.length ? [{ order: 30, href: "architecture.html", title: "Architecture model", sub: `${modelViews.length} views, every item with evidence` }] : [],
     pictures: shape ? [{ order: 10, render: () => `<h2>The system</h2>${modelFigure(shape.id, shape.title, "")}` }] : [],

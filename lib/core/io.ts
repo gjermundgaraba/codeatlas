@@ -57,6 +57,9 @@ export const listFiles = (dir: string, ext?: string): Io<string[]> =>
     return out.sort();
   });
 
+export const loadDir = <A>(dir: string, ext: string, parse: (raw: string) => A) =>
+  Effect.flatMap(listFiles(dir, ext), (files) => Effect.forEach(files, (f) => Effect.map(readText(f), (raw) => ({ id: path.basename(f, ext), ...parse(raw) }))));
+
 interface Ran { code: number; stdout: string; stderr: string }
 export const run = (cmd: string, args: readonly string[], options: { cwd?: string; env?: Record<string, string | undefined> } = {}): Io<Ran> =>
   Effect.scoped(Effect.gen(function* () {

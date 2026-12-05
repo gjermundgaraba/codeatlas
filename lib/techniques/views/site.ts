@@ -12,7 +12,7 @@ export const viewsSite = ({ atlas, embeds }: SiteLoad) => Effect.gen(function* (
   const html = yield* Effect.forEach(yield* listFiles(dir, ".html"), (f) => Effect.map(readText(f), (text) => ({ name: path.basename(f), text })));
   const diagrams = new Map(yield* Effect.forEach((yield* loadDiagrams(atlas)).flatMap((d) => (d.value && !d.problems.length ? [{ id: d.id, d: d.value }] : [])), ({ id, d }) =>
     Effect.map(layoutGraph(diagramGraph(d)), (laid) => [id, { d, laid }] as const)));
-  const embedded = embeds("view").filter((e) => e.page);
+  const embedded = embeds("view");
   return {
     summary: `${html.length + diagrams.size} views`,
     embeds: {

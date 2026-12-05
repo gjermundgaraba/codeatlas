@@ -1,13 +1,9 @@
-import path from "node:path";
-import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { type Atlas, listFiles, readText } from "../../core/io.ts";
+import { type Atlas, loadDir } from "../../core/io.ts";
 import type { EvidenceRange } from "../../claims/claims.ts";
 import { decodeJSON } from "../../core/decode.ts";
 import { overBudget } from "../../core/budget.ts";
-export const loadDiagrams = (atlas: Atlas) =>
-  Effect.flatMap(listFiles(atlas.content("views"), ".json"), (files) =>
-    Effect.forEach(files, (f) => Effect.map(readText(f), (raw) => ({ id: path.basename(f, ".json"), ...parseDiagram(raw) }))));
+export const loadDiagrams = (atlas: Atlas) => loadDir(atlas.content("views"), ".json", parseDiagram);
 
 const EVIDENCE_RE = /^(.+?)#L(\d+)(?:-L(\d+))?$/;
 const DiagramEvidence = Schema.String.check(Schema.isPattern(EVIDENCE_RE, { message: "evidence must be path#La-Lb" }));

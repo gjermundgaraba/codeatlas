@@ -18,6 +18,7 @@ export const walkthroughSite = ({ atlas }: SiteLoad) => Effect.gen(function* () 
   const flows = [...walkthroughs].sort((a, b) => (a.spec.order ?? 100) - (b.spec.order ?? 100) || (a.spec.label ?? a.id).localeCompare(b.spec.label ?? b.id));
   return {
     summary: `${walkthroughs.length} walkthroughs`,
+    groups: { Flows: 3 },
     nav: walkthroughs.map((w) => ({ group: "Flows", href: `walkthroughs/${w.id}.html`, title: w.spec.navTitle ?? w.spec.label ?? w.id, order: w.spec.order ?? 100 })),
     cards: walkthroughs.map((w) => ({ order: 20, href: `walkthroughs/${w.id}.html`, title: w.spec.label ?? w.id, sub: w.spec.title })),
     pictures: flows.length ? [{ order: 20, render: (r, ev) => `<h2>How work moves through it</h2>${flows.map((w) => figure(r, w.id, "", "", ev)).join("")}` }] : [],
@@ -40,7 +41,7 @@ export const walkthroughSite = ({ atlas }: SiteLoad) => Effect.gen(function* () 
       const audited = r.pageAudits(`walkthrough/${id}`);
       const footer = `<p class="ui-caption" style="margin-top: 16px">Snippets are read from ${esc(atlas.config.name)} at <code>${r.head.slice(0, 8)}</code>, and each of the ${count} boxes is checked against its lines by <code>atlas check</code>.${audited.length ? ` Verifier audits: ${describeAudits(audited)}.` : ""}</p>`;
       const rel = `walkthroughs/${id}.html`;
-      return [rel, r.shell(rel, s.label ?? s.title, `<link rel="stylesheet" href="../assets/walkthrough.css"><h1>${withCode(s.label ?? s.title)}</h1><div class="wt"><div data-mount="walkthrough"></div>${footer}</div>${island(data, "wt-data")}`)] as [string, string];
+      return [rel, r.shell(rel, s.label ?? s.title, `<h1>${withCode(s.label ?? s.title)}</h1><div class="wt"><div data-mount="walkthrough"></div>${footer}</div>${island(data, "wt-data")}`)] as [string, string];
     }),
   } satisfies SitePart<"walkthrough">;
 });

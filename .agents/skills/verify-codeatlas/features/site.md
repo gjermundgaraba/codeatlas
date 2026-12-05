@@ -16,7 +16,7 @@
 
 ## How to get to it (user POV)
 
-- `atlas build [--force] [--no-model]`, then serve `build/site` as `../SKILL.md` Launch says.
+- `atlas build [--force]`, then serve `build/site` as `../SKILL.md` Launch says.
 - In the browser: `index.html`, a page per `content/pages/<slug>.md` at `<slug>.html`, and `architecture.html`, `facts.html` and `claims.html`, all linked from the side navigation (`nav[aria-label="Atlas"]`).
 
 ## Driving it with the atlas CLI and agent-browser
@@ -39,7 +39,7 @@ Preconditions:
 ## Gotchas
 
 - Open the site over HTTP, not `file://`: Explore and the matrix fetch `data/explore.json` and show `Could not load the facts` otherwise. `query:` answers are rendered at build time and need no server.
-- `--no-model`, or no `.c4` file, renders `model:` embeds as card links and leaves out the Architecture model and Declared vs actual pages, even after an earlier build with the model.
+- No `.c4` file renders `model:` embeds as card links and leaves out the Architecture model and Declared vs actual pages, even after an earlier build with the model.
 - `atlas build --force` leaves out a walkthrough, diagram, change or eval file that fails to decode; the summary's counts drop by it.
 - `atlas build` deletes `build/site` first, so evidence saved inside it is lost.
 - A page named `index.md` or `overview.md` becomes Home's intro and replaces the `shop atlas` heading.

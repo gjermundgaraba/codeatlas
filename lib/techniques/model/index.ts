@@ -2,9 +2,8 @@ import * as Effect from "effect/Effect";
 import { Argument, Command } from "effect/cli";
 import { described, withAtlas } from "../../core/cli.ts";
 import { AtlasError } from "../../core/config.ts";
-import { listFiles } from "../../core/io.ts";
 import { plural, sample } from "../../core/text.ts";
-import { lazy, statusRow, type Technique } from "../technique.ts";
+import { lazy, type Technique } from "../technique.ts";
 import type { ModelChecked } from "./check.ts";
 
 const modelCmd = Command.make("model", { views: Argument.variadic(Argument.String("view")).pipe(Argument.withDescription("the view ids to list (default every view)")) }, (c) => withAtlas((atlas) => Effect.gen(function* () {
@@ -20,9 +19,8 @@ const modelCmd = Command.make("model", { views: Argument.variadic(Argument.Strin
     console.log(drawn.join("\n\n"));
 }))).pipe(described("what each model view draws: its nodes and edges, the nodes it draws with no edge, and the edges its rules name that LikeC4 left out"));
 
-export const model: Technique<ModelChecked, "model"> = {
-  name: "model",
-  content: ["model"],
+export const model: Technique<ModelChecked | null, "model"> = {
+  content: [{ dir: "model", ext: ".c4" }],
   embeds: { model: { diagram: true } },
   commands: [modelCmd],
   analyze: (atlas, inScope) => lazy(() => import("./generate.ts"), ({ generateModel }) => Effect.map(generateModel(atlas, inScope), (m) => {
@@ -41,7 +39,7 @@ export const model: Technique<ModelChecked, "model"> = {
         return `${ids.length}${ids.length ? `: ${ids.join(", ")}` : ""}`;
       }),
       Effect.catchTag("ModelInvalid", (e) => Effect.succeed(`model invalid (${plural(e.errors.length, "error")}; \`atlas check\` lists them)`)));
-    return [statusRow("model (.c4 files)", (yield* listFiles(atlas.content("model"), ".c4")).length), statusRow("  model views", views)];
+    return { rows: [["model views", views]] };
   }),
   check: (ctx) => lazy(() => import("./check.ts"), (m) => m.checkModel(ctx)),
   site: (ctx, checked) => lazy(() => import("./site.ts"), (m) => m.modelSite(ctx, checked)),

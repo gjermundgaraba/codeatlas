@@ -10,7 +10,7 @@ import { AtlasError, ROOT, type AtlasConfig } from "../lib/core/config.ts";
 import { AtlasDir, bool, described, opt, withAtlas } from "../lib/core/cli.ts";
 import { exists, listFiles, makeDirectory, readJSON, readText, realPath, run, writeJSON, writeText } from "../lib/core/io.ts";
 import { TECHNIQUES, proseFiles } from "../lib/techniques/index.ts";
-import { statusRow } from "../lib/techniques/technique.ts";
+import type { Status } from "../lib/techniques/technique.ts";
 
 const BRIEFS = path.join(ROOT, "skills", "codebase-atlas", "briefs");
 
@@ -30,7 +30,7 @@ const init = Command.make("init", {
       const m = u.match(/github\.com[:/](.+?)(\.git)?$/);
       repoUrl = m ? `https://github.com/${m[1]}` : "";
     }
-    for (const d of ["facts", "content/pages", "content/audits", ...TECHNIQUES.flatMap((t) => (t.content ?? []).map((x) => `content/${x}`)), "work"]) yield* makeDirectory(path.join(out, d));
+    for (const d of ["facts", "content/pages", "content/audits", ...TECHNIQUES.flatMap((t) => (t.content ?? []).map((x) => `content/${x.dir}`)), "work"]) yield* makeDirectory(path.join(out, d));
     yield* writeJSON(path.join(out, "atlas.json"), { name: c.name ?? path.basename(target), target: path.relative(yield* realPath(out), target) || ".", repoUrl, scope: { exclude: [] }, gitMonths: 12, reader: "a new engineer who must make a change within a week" } satisfies AtlasConfig);
     yield* writeText(path.join(out, ".gitignore"), "build/\n");
     yield* writeText(path.join(out, "work", "README.md"), "Scratch space for stage notes. Not rendered.\n");
@@ -53,10 +53,9 @@ const analyze = Command.make("analyze", {}, () => withAtlas((atlas) => Effect.ge
     console.log(`done in ${((Date.now() - t0) / 1000).toFixed(1)}s. Read facts/SUMMARY.md and facts/repo-map.md next.`);
 }))).pipe(described("facts/: inventory, import graph, repo map, git signals, clusters, SUMMARY.md, and content/model/components.generated.c4 (atlas.json model.componentsFrom: folders | units)"));
 
-const model = Flag.Boolean("model").pipe(Flag.withDefault(true), Flag.withDescription("--no-model skips the LikeC4 model"));
-const checkCmd = Command.make("check", { model }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+const checkCmd = Command.make("check", {}, () => withAtlas((atlas) => Effect.gen(function* () {
     const { check, checkText } = yield* Effect.promise(() => import("../lib/check.ts"));
-    const r = yield* check(atlas, { model: c.model });
+    const r = yield* check(atlas);
     console.log(checkText(r));
     if (r.problems.length) process.exitCode = 1;
 }))).pipe(described("mechanical gate over content/ -> build/claims.jsonl (exit 1 on problems), including the architecture rules in content/rules.md"));
@@ -69,27 +68,32 @@ const refreshCmd = Command.make("refresh", { rev: Argument.String("rev").pipe(Ar
     if (r.stale.length > 40) console.log(`  … ${r.stale.length - 40} more in build/refresh.json`);
 }))).pipe(described("which claims went stale at <rev> (default HEAD of the target)"));
 
-const build = Command.make("build", { model, force: bool("force", "build even when check finds problems") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+const build = Command.make("build", { force: bool("force", "build even when check finds problems") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const { check, checkText } = yield* Effect.promise(() => import("../lib/check.ts"));
     const { buildSite } = yield* Effect.promise(() => import("../lib/site/build.ts"));
-    const r = yield* check(atlas, { model: c.model });
+    const r = yield* check(atlas);
     console.log(checkText(r));
     if (r.problems.length && !c.force) return yield* new AtlasError({ message: `${r.problems.length} problems; fix them or pass --force to build anyway` });
     console.log(yield* buildSite(atlas, r));
 }))).pipe(described("build/site (static); runs check first"));
 
 const status = Command.make("status", {}, () => withAtlas((atlas) => Effect.gen(function* () {
-    const has = (p: string) => Effect.map(exists(p), (x) => (x ? "yes" : "no"));
     const n = (d: string, e?: string) => Effect.map(listFiles(d, e), (fs) => fs.length);
-    const lines = [
-      statusRow("facts (atlas analyze)", (yield* exists(atlas.facts("SUMMARY.md"))) ? "yes" : "MISSING"),
-      statusRow("pages", yield* n(atlas.content("pages"), ".md")),
-      statusRow("  wiki pages", yield* n(atlas.content("pages", "wiki"), ".md")),
-      statusRow("audits", yield* n(atlas.content("audits"), ".jsonl")),
-      statusRow("built site", yield* has(atlas.build("site", "index.html"))),
+    const rows: [string, string | number][] = [
+      ["facts (atlas analyze)", (yield* exists(atlas.facts("SUMMARY.md"))) ? "yes" : "MISSING"],
+      ["pages", yield* n(atlas.content("pages"), ".md")],
+      ["wiki pages", yield* n(atlas.content("pages", "wiki"), ".md")],
+      ["audits", yield* n(atlas.content("audits"), ".jsonl")],
+      ["built site", (yield* exists(atlas.build("site", "index.html"))) ? "yes" : "no"],
     ];
-    for (const t of TECHNIQUES) if (t.status) lines.push(...(yield* t.status(atlas)));
-    console.log(lines.join("\n"));
+    const texts: string[] = [];
+    for (const t of TECHNIQUES) {
+      for (const c of t.content ?? []) rows.push([`${c.dir}${c.ext ? ` (${c.ext})` : ""}`, yield* n(atlas.content(c.dir), c.ext)]);
+      const s: Status = t.status ? yield* t.status(atlas) : {};
+      rows.push(...(s.rows ?? []));
+      if (s.text) texts.push(s.text);
+    }
+    console.log([rows.map(([k, v]) => `${k.padEnd(24)} ${v}`).join("\n"), ...texts].join("\n\n"));
     console.log("\nPipeline: skills/codebase-atlas/SKILL.md lists the stages and what each one writes.");
 }))).pipe(described("what exists, what is missing, what to do next, and where the last run's time went"));
 

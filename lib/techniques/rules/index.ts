@@ -4,13 +4,12 @@ import { described, json, opt, withAtlas } from "../../core/cli.ts";
 import { AtlasError } from "../../core/config.ts";
 import { exists, readText } from "../../core/io.ts";
 import { plural } from "../../core/text.ts";
-import { lazy, statusRow, type Prose, type Technique } from "../technique.ts";
+import { lazy, type Technique } from "../technique.ts";
 import type { RulesResult, Violation } from "./rules.ts";
-
-export const RULES_PROSE: Prose = { file: "rules.md", kind: "rules", slug: "invariants" };
+import { RULES_FILE } from "./schema.ts";
 
 const rulesCmd = Command.make("rules", { try: opt(Flag.String("try").pipe(Flag.withDescription("evaluate this one rule instead of content/rules.md, such as \"forbid: path:src/a/** -> package:pg; tests: include\""))), json }, (c) => withAtlas((atlas) => Effect.gen(function* () {
-    const file = atlas.content(RULES_PROSE.file);
+    const file = atlas.content(RULES_FILE);
     if (!c.try && !(yield* exists(file))) return yield* new AtlasError({ message: `no ${file}; write one (see \`atlas brief rules\`) or pass --try "<rule>"` });
     const { loadFacts } = yield* Effect.promise(() => import("../../facts/load.ts"));
     const { describeRules, draftRule, parseRules, ruleFacts, runRules, violationLabel } = yield* Effect.promise(() => import("./rules.ts"));
@@ -38,10 +37,9 @@ const rulesCmd = Command.make("rules", { try: opt(Flag.String("try").pipe(Flag.w
 }))).pipe(described("evaluates content/rules.md (or one draft rule with --try \"<rule>\") and lists every violation"));
 
 export const rules: Technique<RulesResult | null> = {
-  name: "rules",
-  prose: [RULES_PROSE],
+  prose: [{ file: RULES_FILE, kind: "rules", slug: "invariants" }],
   commands: [rulesCmd],
-  status: (atlas) => Effect.map(exists(atlas.content(RULES_PROSE.file)), (x) => [statusRow("rules (rules.md)", x ? "yes" : "no")]),
+  status: (atlas) => Effect.map(exists(atlas.content(RULES_FILE)), (x) => ({ rows: [["rules (rules.md)", x ? "yes" : "no"]] })),
   check: (ctx) => lazy(() => import("./check.ts"), (m) => m.checkRules(ctx)),
   site: (_, r) => lazy(() => import("./site.ts"), (m) => m.rulesSite(r)),
 };

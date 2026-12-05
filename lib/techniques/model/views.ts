@@ -6,15 +6,33 @@ import { LikeC4 } from "likec4";
 import { ElementNodeMetrics, elementNodePaddings, LikeC4Styles } from "likec4/core/styles";
 import { flattenMarkdownOrString, type LayoutedView } from "likec4/core/types";
 import { layoutGraph, type Arrow, type Box, type Graph, type Metrics } from "../../core/figure.ts";
-import { listFiles, writeJSON, type Atlas } from "../../core/io.ts";
-import { AtlasError } from "../../core/config.ts";
+import { listFiles, readJSON, readText, writeJSON, type Atlas, type Io } from "../../core/io.ts";
+import { AtlasError, ROOT } from "../../core/config.ts";
+import { hash16 } from "../../claims/claims.ts";
 import { plural } from "../../core/text.ts";
+
+type Parsed = { model: any; at: Record<string, string>; parsedViews: any[] };
+type Cached = { key: string } & (Parsed | { errors: string[] });
 
 export const loadModel = (atlas: Atlas) => Effect.gen(function* () {
   const mdir = atlas.content("model");
-  if (!(yield* listFiles(mdir, ".c4")).length) return null;
+  const files = yield* listFiles(mdir);
+  if (!files.some((f) => f.endsWith(".c4"))) return null;
+  const { version } = yield* readJSON(path.join(ROOT, "node_modules/likec4/package.json"));
+  const key = hash16(JSON.stringify([version, ...(yield* Effect.forEach(files, (f) => Effect.map(readText(f), (t) => [path.relative(mdir, f), t])))]));
+  const cache = atlas.build("likec4-model.json");
+  let c: Cached | null = yield* readJSON(cache, null);
+  if (c?.key !== key) {
+    c = { key, ...(yield* parseModel(mdir).pipe(Effect.catchTag("ModelInvalid", (e) => Effect.succeed({ errors: [...e.errors] })))) };
+    yield* writeJSON(cache, c);
+  }
+  if ("errors" in c) return yield* new ModelInvalid({ errors: c.errors });
+  return { model: c.model, at: c.at, parsedViews: c.parsedViews };
+});
+
+const parseModel = (mdir: string) => {
   const lc4 = <A>(what: string, f: () => Promise<A>) => Effect.tryPromise({ try: f, catch: (e) => new AtlasError({ message: `likec4 ${what}: ${e instanceof Error ? e.message : e}` }) });
-  return yield* Effect.acquireUseRelease(
+  return Effect.acquireUseRelease(
     lc4("load", () => LikeC4.fromWorkspace(mdir, { printErrors: false, logger: false })),
     (lc) => Effect.gen(function* () {
       const where = (fsPath: string, line: number) => `${path.relative(mdir, fsPath)}:${line + 1}`;
@@ -32,12 +50,13 @@ export const loadModel = (atlas: Atlas) => Effect.gen(function* () {
         ...Object.values(model.views).map(({ id }) => [`view ${id}`, ls.locate({ view: id })] as const),
       ];
       for (const [key, loc] of located) if (loc) at[key] = where(fileURLToPath(loc.uri), loc.range.start.line);
-      yield* writeJSON(atlas.build("likec4-model.json"), model);
-      return { model: model as any, at, parsedViews: Object.values<any>(parsed.views) };
+      return { model: model as any, at, parsedViews: Object.values<any>(parsed.views) } satisfies Parsed;
     }),
     (lc) => Effect.promise(() => lc.dispose()),
   );
-});
+};
+
+export const readBuiltModel = (atlas: Atlas): Io<any> => Effect.map(readJSON(atlas.build("likec4-model.json"), null), (c) => c?.model ?? null);
 
 export class ModelInvalid extends Schema.TaggedError<ModelInvalid>()("ModelInvalid", { errors: Schema.Array(Schema.String) }) {}
 

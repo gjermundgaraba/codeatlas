@@ -27,8 +27,7 @@ const reflexionCmd = Command.make("reflexion", {
 }))).pipe(described("declared model vs actual dependencies: drift, unjudged divergences, absences, undocumented and convergences (--level container|component|unit, --class drift). Each regex in atlas.json reflexion.bind[].imports is tested against an import's full path, so ^@scope/pkg/sub matches a subpath import"));
 
 export const reflexion: Technique<Reflexion | null> = {
-  name: "reflexion",
   commands: [reflexionCmd],
-  check: (ctx) => lazy(() => import("./check.ts"), (m) => m.checkReflexion(ctx, ctx.result(model))),
+  check: (ctx) => lazy(() => import("./check.ts"), (m) => Effect.flatMap(ctx.result(model), (checked) => m.checkReflexion(ctx, checked))),
   site: (_, r) => lazy(() => import("./site.ts"), (m) => m.reflexionSite(r)),
 };
