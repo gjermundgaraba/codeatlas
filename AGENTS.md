@@ -35,6 +35,8 @@ Run `npm ci` once.
 
 Run `npm test` before handing off changes. Check a change by hand with the `verify-codeatlas` skill. codeatlas has no deployed service, so there is no live-check skill and nothing to check after a merge. The `create-verification-skill` skill writes a verification skill when the project has none, and `maintain-verification-skill` keeps `verify-codeatlas` true to the CLI and the site.
 
+A PR's screenshots and recordings upload with the classic token in `$GH_ATTACH_TOKEN`, as `landing-a-change` says.
+
 ## Questions for the owner
 
 Adding, removing or changing what the product does for the people who use it, including its limits and safeguards, beyond what the requester asked for, is Gjermund's call, even when you have a clear recommendation, and whether the idea came from you, your spec or a review finding. Leave it out and ask. What a simpler design does in an unlikely corner case is not such a call (principle 3 in `.agents/principles.md`).
