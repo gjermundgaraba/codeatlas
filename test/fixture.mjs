@@ -45,5 +45,11 @@ export function makeFixture() {
     fs.writeFileSync(path.join(repo, rel), text);
   };
   const read = (rel) => fs.readFileSync(path.join(dir, rel), "utf8");
-  return { root, repo, dir, git, atlas, write, writeRepo, read, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
+  const setConfig = (fn) => {
+    const c = JSON.parse(read("atlas.json"));
+    c.model ??= {};
+    fn(c);
+    write("atlas.json", JSON.stringify(c, null, 1));
+  };
+  return { root, repo, dir, git, atlas, write, writeRepo, read, setConfig, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
