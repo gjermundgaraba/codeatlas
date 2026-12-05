@@ -2,13 +2,13 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import { exists, listFiles, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
 import { loadFacts, readChange, type Facts } from "./load-facts.ts";
-import { CITE_RE, citedRange, describeSize, hash16, overBudget, sample } from "./util.ts";
+import { CITE_RE, citedRange, describeSize, hash16, overBudget, plural, sample } from "./util.ts";
 import { loadModel, modelStyles, READABLE_ZOOM, viewerZoom, within } from "./model-views.ts";
-import { CHARTS, EMBED_RE, citationGroups, pinsLines, walkthroughLanes, uncitedEndings, loadAudits, loadClaims, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, pageEmbeds, type Audit, type Claim, type Problem, type Evidence, type EvidenceRange, type LineEvidence, type ParsedDiagram } from "./content.ts";
+import { CHARTS, EMBED_RE, citationGroups, pinsLines, walkthroughLanes, uncitedEndings, loadAudits, loadClaims, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, describeAudits, pageEmbeds, type Audit, type Claim, type Problem, type Evidence, type EvidenceRange, type LineEvidence, type ParsedDiagram } from "./content.ts";
 import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
-import { parseRules, ruleFacts, runRules } from "./rules.ts";
+import { describeRules, parseRules, ruleFacts, runRules } from "./rules.ts";
 import { checkQueryEmbeds } from "./query.ts";
-import { writeReflexion } from "./reflexion.ts";
+import { describeReflexion, writeReflexion } from "./reflexion.ts";
 
 const CHANGE_WORDS = 300;
 
@@ -308,4 +308,28 @@ function callsElsewhere(calls: Calls, uses: Use[], ranges: EvidenceRange[], targ
   const overlapped = Object.values(calls.scopes).filter((s) => ranges.some((r) => s.file === r.path && s.start <= r.end && s.end >= r.start)).map((s) => s.id);
   if (!target.size || !inRange.length || !uses.some((u) => reaches(u.to)) || [...inRange, ...overlapped].some(reaches)) return null;
   return [...new Set(inRange.map((t) => t.split("#")[1]))].join(", ");
+}
+
+export function checkText(r: CheckResult) {
+  const L: string[] = [];
+  L.push(`check @ ${r.head.slice(0, 8)}: ${plural(r.claims.length, "claim")}`);
+  const problems = r.problems.filter((p) => !p.pending), pending = r.problems.filter((p) => p.pending);
+  for (const at of new Set([...r.files.map((f) => f.at), ...r.problems.map((p) => p.file)])) {
+    const f = r.files.find((x) => x.at === at), mine = problems.filter((p) => p.file === at).length, waiting = pending.filter((p) => p.file === at).length;
+    L.push(`  ${at}: ${[f?.claims !== undefined && plural(f.claims, "claim"), f?.size, mine ? plural(mine, "problem") : "no problems", waiting && `${waiting} pending`].filter(Boolean).join("; ")}`);
+  }
+  if (r.modelSkipped) L.push(`model: not checked (--no-model): model evidence, reflexion and ${r.modelSkipped.length} model: embeds${r.modelSkipped.length ? ` (${r.modelSkipped.join(", ")})` : ""}, and build/claims.jsonl keeps the model claims of the last full check`);
+  if (r.audits.length) L.push(`audits: ${describeAudits(r.audits)}`);
+  if (r.unverified) L.push(`UNVERIFIED markers: ${r.unverified}`);
+  if (r.todos.length) L.push(`TODO markers: ${r.todos.length} (${r.todos.join(", ")})`);
+  if (r.rules) L.push(`rules: ${r.rules.summary.rules} (${describeRules(r.rules.summary)}); details in build/rules.json and \`atlas rules\``);
+  const rx = r.model?.reflexion;
+  const found = rx && describeReflexion(rx);
+  if (found) L.push(`reflexion: ${found}; \`atlas reflexion --class <class>\` lists them`);
+  L.push(problems.length ? `${problems.length} problems:` : "no problems");
+  for (const p of problems.slice(0, 60)) L.push("  " + p.text);
+  if (problems.length > 60) L.push(`  … ${problems.length - 60} more`);
+  if (pending.length) L.push(`${pending.length} pending, waiting on content not written yet or divergences and absences not judged yet; check exits 1 until then:`);
+  for (const p of pending) L.push("  " + p.text);
+  return L.join("\n");
 }

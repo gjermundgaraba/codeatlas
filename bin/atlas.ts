@@ -9,24 +9,9 @@ import * as Option from "effect/Option";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 import { AtlasError, ROOT, plural, sample, type AtlasConfig } from "../lib/util.ts";
 import { exists, listFiles, loadAtlas, makeDirectory, readJSON, readText, realPath, remove, run, writeJSON, writeText, type Atlas } from "../lib/io.ts";
-import { loadFacts } from "../lib/load-facts.ts";
-import { analyzeGraph } from "../lib/analyze/graph.ts";
-import { analyzeGit } from "../lib/analyze/git-signals.ts";
 import { REFLEXION_CLASSES, REFLEXION_LEVELS } from "../lib/facts.ts";
-import { writeSummary } from "../lib/analyze/summary.ts";
-import { generateModel } from "../lib/analyze/model.ts";
-import { check, type CheckResult } from "../lib/check.ts";
-import { refresh } from "../lib/refresh.ts";
-import { buildSite } from "../lib/site.ts";
-import { query } from "../lib/query.ts";
 import { LEVEL_NAMES, QUESTIONS } from "../lib/query-core.ts";
-import { describeRules, draftRule, parseRules, ruleFacts, runRules, violationLabel, type Violation } from "../lib/rules.ts";
-import { describeAudits } from "../lib/content.ts";
-import { describeReflexion, packagesText, reflexionPackages, reflexionText, writeReflexion } from "../lib/reflexion.ts";
-import { drawnView, drawnViewText, loadModel, loadValidModel, modelStyles, viewerLayout } from "../lib/model-views.ts";
-import { flow, writeFlow } from "../lib/flow.ts";
-import { diff, diffText } from "../lib/diff.ts";
-import { changePage, diagramImage, standalonePage } from "../lib/diff-site.ts";
+import type { Violation } from "../lib/rules.ts";
 
 const BRIEFS = path.join(ROOT, "skills", "codebase-atlas", "briefs");
 const opt = <A>(f: Flag.Flag<A>) => f.pipe(Flag.optional, Flag.map(Option.getOrUndefined));
@@ -60,6 +45,10 @@ const init = Command.make("init", {
 })).pipe(described("creates an atlas directory for a target git checkout (default ./atlas-<name>)"));
 
 const analyze = Command.make("analyze", {}, () => withAtlas((atlas) => Effect.gen(function* () {
+    const { analyzeGraph } = yield* Effect.promise(() => import("../lib/analyze/graph.ts"));
+    const { analyzeGit } = yield* Effect.promise(() => import("../lib/analyze/git-signals.ts"));
+    const { writeSummary } = yield* Effect.promise(() => import("../lib/analyze/summary.ts"));
+    const { generateModel } = yield* Effect.promise(() => import("../lib/analyze/model.ts"));
     const t0 = Date.now();
     const g = yield* analyzeGraph(atlas);
     console.log(`graph: ${Object.keys(g.files).length} files, ${g.edges.length} import edges, ${g.modules} modules; adapters ${JSON.stringify(g.adapters)}`);
@@ -78,12 +67,14 @@ const analyze = Command.make("analyze", {}, () => withAtlas((atlas) => Effect.ge
 
 const model = Flag.Boolean("model").pipe(Flag.withDefault(true), Flag.withDescription("--no-model skips the LikeC4 model"));
 const checkCmd = Command.make("check", { model }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+    const { check, checkText } = yield* Effect.promise(() => import("../lib/check.ts"));
     const r = yield* check(atlas, { model: c.model });
-    report(r);
+    console.log(checkText(r));
     if (r.problems.length) process.exitCode = 1;
 }))).pipe(described("mechanical gate over content/ -> build/claims.jsonl (exit 1 on problems), including the architecture rules in content/rules.md"));
 
 const refreshCmd = Command.make("refresh", { rev: Argument.String("rev").pipe(Argument.withDefault("HEAD"), Argument.withDescription("the target commit to compare the atlas with (default HEAD)")), relink: bool("relink", "move citations whose lines only moved to their new lines") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+    const { refresh } = yield* Effect.promise(() => import("../lib/refresh.ts"));
     const r = yield* refresh(atlas, c.rev, { relink: c.relink });
     console.log(`refresh ${r.from.slice(0, 8)} -> ${r.to.slice(0, 8)}: ${r.changedFiles} files changed; ${r.ok} claims unchanged, ${r.moved.length} only moved${r.relinked != null ? ` (${r.relinked} citations relinked)` : ""}, ${r.stale.length} stale, ${r.gone.length} cite deleted files`);
     for (const s of r.stale.slice(0, 40)) console.log(`  stale ${s.id}: ${s.claim.slice(0, 100)}  [${s.evidence.join(", ")}]`);
@@ -91,8 +82,10 @@ const refreshCmd = Command.make("refresh", { rev: Argument.String("rev").pipe(Ar
 }))).pipe(described("which claims went stale at <rev> (default HEAD of the target)"));
 
 const build = Command.make("build", { model, force: bool("force", "build even when check finds problems") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+    const { check, checkText } = yield* Effect.promise(() => import("../lib/check.ts"));
+    const { buildSite } = yield* Effect.promise(() => import("../lib/site.ts"));
     const r = yield* check(atlas, { model: c.model });
-    report(r);
+    console.log(checkText(r));
     if (r.problems.length && !c.force) return yield* new AtlasError({ message: `${r.problems.length} problems; fix them or pass --force to build anyway` });
     const s = yield* buildSite(atlas, { model: r.model !== null, claims: r.claims, audits: r.audits, rules: r.rules, reflexion: r.model?.reflexion ?? null });
     console.log(`site: ${s.out} (${s.pages} pages, ${s.walkthroughs} walkthroughs, ${s.views} views, viewer ${s.viewer ? "ok" : "absent"}, ${s.claims} claims)`);
@@ -101,6 +94,7 @@ const build = Command.make("build", { model, force: bool("force", "build even wh
 const status = Command.make("status", {}, () => withAtlas((atlas) => Effect.gen(function* () {
     const has = (p: string, yes: string, no: string) => Effect.map(exists(p), (x) => (x ? yes : no));
     const n = (d: string, e?: string) => Effect.map(listFiles(d, e), (fs) => fs.length);
+    const { loadModel } = yield* Effect.promise(() => import("../lib/model-views.ts"));
     const views = yield* loadModel(atlas).pipe(
       Effect.map((m) => {
         const ids: string[] = Object.values<any>(m?.model.views ?? {}).filter((v) => v.sourcePath).map((v) => v.id);
@@ -144,6 +138,7 @@ const queryCmd = Command.make("query", {
   level: opt(Flag.Literals("level", LEVEL_NAMES).pipe(Flag.withDescription("matrix: which groups to compare"))),
   json,
 }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+    const { query } = yield* Effect.promise(() => import("../lib/query.ts"));
     const r = yield* query(atlas, c.question, [...c.args], c);
     process.stdout.write((c.json && r.json !== undefined ? JSON.stringify(r.json, null, 2) : r.text) + "\n");
 }))).pipe(described(`${QUESTIONS.map((x) => x.q).join(" | ")} | matrix (--json for agents); the site's explore.html, matrix.html and ![cap](query:…) embeds ask the same questions`));
@@ -151,6 +146,8 @@ const queryCmd = Command.make("query", {
 const rules = Command.make("rules", { try: opt(Flag.String("try").pipe(Flag.withDescription("evaluate this one rule instead of content/rules.md, such as \"forbid: path:src/a/** -> package:pg; tests: include\""))), json }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const file = atlas.content("rules.md");
     if (!c.try && !(yield* exists(file))) return yield* new AtlasError({ message: `no ${file}; write one (see \`atlas brief rules\`) or pass --try "<rule>"` });
+    const { loadFacts } = yield* Effect.promise(() => import("../lib/load-facts.ts"));
+    const { describeRules, draftRule, parseRules, ruleFacts, runRules, violationLabel } = yield* Effect.promise(() => import("../lib/rules.ts"));
     const facts = yield* loadFacts(atlas);
     const r = runRules(ruleFacts(facts), facts.head, c.try ? draftRule(c.try) : parseRules(yield* readText(file)));
     if (c.json) { process.stdout.write(JSON.stringify(r.rules, null, 2) + "\n"); return; }
@@ -181,6 +178,9 @@ const reflexion = Command.make("reflexion", {
   packages: bool("packages", "instead of the rows, list each external package the code imports with the components that import it (with --json too)"),
   json,
 }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+    const { loadFacts } = yield* Effect.promise(() => import("../lib/load-facts.ts"));
+    const { packagesText, reflexionPackages, reflexionText, writeReflexion } = yield* Effect.promise(() => import("../lib/reflexion.ts"));
+    const { loadValidModel } = yield* Effect.promise(() => import("../lib/model-views.ts"));
     if (c.packages) {
       const packages = reflexionPackages(atlas.config, yield* loadFacts(atlas));
       process.stdout.write((c.json ? JSON.stringify(packages, null, 2) : packagesText(packages)) + "\n");
@@ -192,6 +192,7 @@ const reflexion = Command.make("reflexion", {
 }))).pipe(described("declared model vs actual dependencies: drift, unjudged divergences, absences, undocumented and convergences (--level container|component|unit, --class drift). Each regex in atlas.json reflexion.bind[].imports is tested against an import's full path, so ^@scope/pkg/sub matches a subpath import"));
 
 const modelCmd = Command.make("model", { views: Argument.variadic(Argument.String("view")).pipe(Argument.withDescription("the view ids to list (default every view)")) }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+    const { drawnView, drawnViewText, loadValidModel, modelStyles, viewerLayout } = yield* Effect.promise(() => import("../lib/model-views.ts"));
     const m = yield* loadValidModel(atlas);
     if (!m) return yield* new AtlasError({ message: "no .c4 files in content/model" });
     const views = Object.values<any>(m.model.views).filter((v) => v.sourcePath);
@@ -215,6 +216,7 @@ const flowCmd = Command.make("flow", {
   tree: bool("tree", "print every traced hop, and write no skeleton"), json,
   out: opt(Flag.String("out").pipe(Flag.withDescription("where to write the skeleton (default work/flows/<id>.json)"))),
 }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+    const { flow, writeFlow } = yield* Effect.promise(() => import("../lib/flow.ts"));
     const r = yield* flow(atlas, c.entry, c);
     if (c.json) { process.stdout.write(JSON.stringify(r.walkthrough, null, 1) + "\n"); return; }
     console.log(r.text);
@@ -223,6 +225,8 @@ const flowCmd = Command.make("flow", {
 }))).pipe(described("walkthrough skeleton from the call graph -> work/flows/<id>.json"));
 
 const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argument.withDefault("HEAD~1..HEAD"), Argument.withDescription("<base>..<head> in the target (default HEAD~1..HEAD)")), id: opt(Flag.String("id").pipe(Flag.withDescription("the change page id (default from the range)"))), title: opt(Flag.String("title").pipe(Flag.withDescription("the page title, such as the pull request's (default the head commit's subject)"))), json }, (c) => withAtlas((atlas) => Effect.gen(function* () {
+    const { diff, diffText } = yield* Effect.promise(() => import("../lib/diff.ts"));
+    const { changePage, diagramImage, standalonePage } = yield* Effect.promise(() => import("../lib/diff-site.ts"));
     const r = yield* diff(atlas, c.range, { id: c.id, title: c.title });
     const page = atlas.build("changes", `${r.id}.html`), image = atlas.build("changes", `${r.id}.svg`);
     const drawn = yield* changePage(atlas, r);
@@ -232,28 +236,6 @@ const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argu
     console.log(diffText(r));
     console.log(`page: ${path.relative(process.cwd(), page)} (one file; \`atlas build\` also adds it to the site)`);
 }))).pipe(described("what a change (<base>..<head>) does, with no agent: the declarations and files it adds, edits and removes and their callers, new and removed dependencies, blast radius, new cycles, rules and divergences, missing co-change partners -> facts/changes/<id>.json and build/changes/<id>.html and .svg (the diagram alone)"));
-
-function report(r: CheckResult) {
-  console.log(`check @ ${r.head.slice(0, 8)}: ${plural(r.claims.length, "claim")}`);
-  const problems = r.problems.filter((p) => !p.pending), pending = r.problems.filter((p) => p.pending);
-  for (const at of new Set([...r.files.map((f) => f.at), ...r.problems.map((p) => p.file)])) {
-    const f = r.files.find((x) => x.at === at), mine = problems.filter((p) => p.file === at).length, waiting = pending.filter((p) => p.file === at).length;
-    console.log(`  ${at}: ${[f?.claims !== undefined && plural(f.claims, "claim"), f?.size, mine ? plural(mine, "problem") : "no problems", waiting && `${waiting} pending`].filter(Boolean).join("; ")}`);
-  }
-  if (r.modelSkipped) console.log(`model: not checked (--no-model): model evidence, reflexion and ${r.modelSkipped.length} model: embeds${r.modelSkipped.length ? ` (${r.modelSkipped.join(", ")})` : ""}, and build/claims.jsonl keeps the model claims of the last full check`);
-  if (r.audits.length) console.log(`audits: ${describeAudits(r.audits)}`);
-  if (r.unverified) console.log(`UNVERIFIED markers: ${r.unverified}`);
-  if (r.todos.length) console.log(`TODO markers: ${r.todos.length} (${r.todos.join(", ")})`);
-  if (r.rules) console.log(`rules: ${r.rules.summary.rules} (${describeRules(r.rules.summary)}); details in build/rules.json and \`atlas rules\``);
-  const rx = r.model?.reflexion;
-  const found = rx && describeReflexion(rx);
-  if (found) console.log(`reflexion: ${found}; \`atlas reflexion --class <class>\` lists them`);
-  console.log(problems.length ? `${problems.length} problems:` : "no problems");
-  for (const p of problems.slice(0, 60)) console.log("  " + p.text);
-  if (problems.length > 60) console.log(`  … ${problems.length - 60} more`);
-  if (pending.length) console.log(`${pending.length} pending, waiting on content not written yet or divergences and absences not judged yet; check exits 1 until then:`);
-  for (const p of pending) console.log("  " + p.text);
-}
 
 const atlas = Command.make("atlas").pipe(
   Command.withSubcommands([init, analyze, checkCmd, rules, refreshCmd, build, status, brief, queryCmd, reflexion, modelCmd, diffCmd, flowCmd]),
