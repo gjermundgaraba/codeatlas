@@ -6,6 +6,8 @@ Running agents costs money and time. Write the plan first, and run it only if th
 
 {{SOURCES}}
 
+{{TIMELINE}}
+
 ## Plan
 
 - **Change requests (5)**: real merged pull requests or commits from `{{ATLAS}}/facts/commits.json` that touch 2–8 source files. Rewrite each as a request in product terms, with no file or symbol names. Record the true changed files (source and tests separately) in `{{ATLAS}}/work/eval-localization/truth.json`, which no evaluated agent may read.

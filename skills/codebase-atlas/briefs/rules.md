@@ -4,6 +4,8 @@ You are writing the architecture rules for the repository at {{TARGET}}: 8–15 
 
 {{SOURCES}}
 
+{{TIMELINE}}
+
 You propose; the graph decides. Keep only rules that hold today, or whose violations you record as known exceptions with a reason. A rule you cannot state with a reason from the repository is not an invariant; leave it out.
 
 ## Where rules come from

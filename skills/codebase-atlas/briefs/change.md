@@ -6,6 +6,8 @@ Work read-only on the target. Write only `{{ATLAS}}/content/changes/<id>.json`, 
 
 {{SOURCES}}
 
+{{TIMELINE}}
+
 ## Inputs
 
 `{{ATLAS}}/facts/changes/<id>.json` (written by `node <codeatlas>/bin/atlas.ts diff <base>..<head> --id <id>` from {{ATLAS}}; run it if the file is missing): `base`, `head`, `title`, `headline`, `files` with their hunks, `decls` added, edited and removed, `components`, `diagram` (the nodes and edges the page draws), `edgesAdded`, `edgesRemoved`, `blast` and `risks`. Read the hunks with `git -C {{TARGET}} diff <base> <head> -- <file>`, and open the code around them at `head` with `git -C {{TARGET}} show <head>:<file> | nl -ba | sed -n '<a>,<b>p'`.

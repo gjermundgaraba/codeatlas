@@ -4,6 +4,8 @@ You are drafting the agent context files for the repository at {{TARGET}}: a roo
 
 {{SOURCES}}
 
+{{TIMELINE}}
+
 Research and our own eval agree that generated context files that restate the code cost tokens and do not help; what helps is a short file of facts an agent cannot discover by reading the code. So the test for every line is: would an agent get this wrong, or spend many tool calls finding it, without the line?
 
 ## What goes in

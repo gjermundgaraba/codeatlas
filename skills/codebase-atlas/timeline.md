@@ -1,0 +1,1 @@
+Run `node <codeatlas>/bin/atlas.ts --atlas {{ATLAS}} stamp start {{STAGE}}` as your first command and `node <codeatlas>/bin/atlas.ts --atlas {{ATLAS}} stamp end {{STAGE}}` as your last, each time you are given work, a message that sends you problems to fix included. `atlas status` adds up from these stamps where a run's time went.

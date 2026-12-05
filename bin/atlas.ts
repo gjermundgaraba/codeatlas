@@ -12,6 +12,7 @@ import { exists, listFiles, loadAtlas, makeDirectory, readJSON, readText, realPa
 import { REFLEXION_CLASSES, REFLEXION_LEVELS } from "../lib/facts.ts";
 import { LEVEL_NAMES, QUESTIONS } from "../lib/query-core.ts";
 import type { Violation } from "../lib/rules.ts";
+import { STAMPS, readTimeline, stamp } from "../lib/timeline.ts";
 
 const BRIEFS = path.join(ROOT, "skills", "codebase-atlas", "briefs");
 const opt = <A>(f: Flag.Flag<A>) => f.pipe(Flag.optional, Flag.map(Option.getOrUndefined));
@@ -116,13 +117,16 @@ const status = Command.make("status", {}, () => withAtlas((atlas) => Effect.gen(
       ["built site", yield* has(atlas.build("site", "index.html"), "yes", "no")],
     ];
     for (const [k, v] of rows) console.log(`${k.padEnd(24)} ${v}`);
+    console.log(`\n${yield* readTimeline(atlas)}`);
     console.log("\nPipeline: skills/codebase-atlas/SKILL.md lists the stages and what each one writes.");
-}))).pipe(described("what exists, what is missing, what to do next"));
+}))).pipe(described("what exists, what is missing, what to do next, and where the last run's time went"));
+
+const stampCmd = Command.make("stamp", { event: Argument.Literals("event", STAMPS), name: Argument.String("name").pipe(Argument.withDescription("the stage or subagent, such as writers or model")) }, (c) => withAtlas((atlas) => stamp(atlas, c.event, c.name))).pipe(described("appends a start or end stamp to work/timeline.tsv; atlas status prints the durations"));
 
 const brief = Command.make("brief", { stage: Argument.Literals("stage", fs.readdirSync(BRIEFS).map((x) => x.replace(/\.md$/, ""))).pipe(Argument.withDescription("the stage whose brief to print")) }, (c) => withAtlas((a) => Effect.gen(function* () {
     const parts = (yield* readText(path.join(BRIEFS, `${c.stage}.md`))).split(/^\{\{([A-Z]+)\}\}$/m);
     const text = (yield* Effect.forEach(parts, (s, i) => (i % 2 ? Effect.map(readText(path.join(BRIEFS, "..", `${s.toLowerCase()}.md`)), (t) => t.trimEnd()) : Effect.succeed(s)))).join("");
-    process.stdout.write(text.split("<codeatlas>").join(ROOT).split("{{ATLAS}}").join(a.dir).split("{{TARGET}}").join(a.target).split("{{READER}}").join(a.config.reader ?? "a new engineer"));
+    process.stdout.write(text.split("<codeatlas>").join(ROOT).split("{{ATLAS}}").join(a.dir).split("{{TARGET}}").join(a.target).split("{{STAGE}}").join(c.stage).split("{{READER}}").join(a.config.reader ?? "a new engineer"));
 }))).pipe(described("prints the subagent brief for a stage (see skills/)"));
 
 const queryCmd = Command.make("query", {
@@ -238,7 +242,7 @@ const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argu
 }))).pipe(described("what a change (<base>..<head>) does, with no agent: the declarations and files it adds, edits and removes and their callers, new and removed dependencies, blast radius, new cycles, rules and divergences, missing co-change partners -> facts/changes/<id>.json and build/changes/<id>.html and .svg (the diagram alone)"));
 
 const atlas = Command.make("atlas").pipe(
-  Command.withSubcommands([init, analyze, checkCmd, rules, refreshCmd, build, status, brief, queryCmd, reflexion, modelCmd, diffCmd, flowCmd]),
+  Command.withSubcommands([init, analyze, checkCmd, rules, refreshCmd, build, status, stampCmd, brief, queryCmd, reflexion, modelCmd, diffCmd, flowCmd]),
   Command.withGlobalFlags([AtlasDir]),
 );
 process.stdout.on("error", (e: NodeJS.ErrnoException) => { if (e.code !== "EPIPE") throw e; });

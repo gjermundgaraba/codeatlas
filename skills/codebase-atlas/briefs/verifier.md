@@ -6,6 +6,8 @@ Work read-only on the target and on `content/`. Write only your audit file.
 
 {{SOURCES}}
 
+{{TIMELINE}}
+
 ## Sample
 
 Your claims are given at the end of this brief, or take them from `{{ATLAS}}/build/claims.jsonl` (run `node <codeatlas>/bin/atlas.ts check` first if it is missing): about 40 claims, first each model relation between containers and each walkthrough's `title` and `omits` sentence, then a sample spread across every page, view and walkthrough, guide claims, view edges and walkthrough steps alike, to make up the rest. Each row has `id`, `key`, `page`, `claim` and `evidence` (paths and line ranges).
