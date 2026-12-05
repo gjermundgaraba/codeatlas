@@ -25,7 +25,7 @@ const flowCmd = Command.make("flow", {
     console.log(`\nskeleton: ${path.relative(process.cwd(), yield* writeFlow(atlas, r, c))} (${r.walkthrough.steps.length} steps, ${r.walkthrough.steps.flatMap((s) => s.branches ?? []).length} branches, ${r.boundaries.length} boundaries on steps and branches); write its text, then copy it to content/walkthroughs/${r.id}.json`);
 }))).pipe(described("walkthrough skeleton from the call graph -> work/flows/<id>.json"));
 
-export const walkthrough: Technique = {
+export const walkthrough: Technique<unknown, "walkthrough"> = {
   name: "walkthrough",
   content: ["walkthroughs"],
   embeds: { walkthrough: { diagram: true } },

@@ -22,7 +22,7 @@ const queryCmd = Command.make("query", {
     process.stdout.write((c.json && r.json !== undefined ? JSON.stringify(r.json, null, 2) : r.text) + "\n");
 }))).pipe(described(`${QUESTIONS.map((x) => x.q).join(" | ")} | matrix (--json for agents); the site's explore.html, matrix.html and ![cap](query:…) embeds ask the same questions`));
 
-export const query: Technique = {
+export const query: Technique<unknown, "query"> = {
   name: "query",
   embeds: { query: { diagram: false } },
   commands: [queryCmd],

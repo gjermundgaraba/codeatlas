@@ -1,8 +1,9 @@
 import * as Effect from "effect/Effect";
 import { lazy, type Technique } from "../technique.ts";
-import { CHARTS } from "./charts.ts";
+export const CHARTS = ["hotspots", "coupling", "clusters", "modules"] as const;
+export type Chart = (typeof CHARTS)[number];
 
-export const charts: Technique = {
+export const charts: Technique<unknown, "chart"> = {
   name: "charts",
   embeds: { chart: { diagram: false } },
   check: (ctx) => Effect.sync(() => {

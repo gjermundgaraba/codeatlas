@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import { exists, readText, remove, writeJSON } from "../../core/io.ts";
 import { describeRules, parseRules, ruleFacts, runRules, type RulesResult } from "./rules.ts";
-import { RULES_PROSE } from "./prose.ts";
+import { RULES_PROSE } from "./index.ts";
 import type { CheckContext } from "../technique.ts";
 
 export const checkRules = (ctx: CheckContext) => Effect.gen(function* () {

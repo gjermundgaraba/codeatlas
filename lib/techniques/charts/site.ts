@@ -4,7 +4,7 @@ import { esc } from "../../core/text.ts";
 import { bars, marked } from "../../core/html.ts";
 import { readFact, readOptionalFact } from "../../facts/load.ts";
 import { clustered } from "../../facts/schema.ts";
-import { CHARTS, type Chart } from "./charts.ts";
+import { CHARTS, type Chart } from "./index.ts";
 import type { SiteLoad, SitePart } from "../technique.ts";
 
 const loadChartFacts = (atlas: Atlas) => Effect.all({ hot: readFact(atlas, "hotspots"), coup: readFact(atlas, "coupling"), clusters: readOptionalFact(atlas, "clusters"), modules: readFact(atlas, "modules"), gs: readFact(atlas, "git-summary") });
@@ -24,7 +24,7 @@ export const chartsSite = ({ atlas }: SiteLoad) => Effect.gen(function* () {
 ${CHARTS.map((k) => `<h2>${CHART_VIEWS[k].title}</h2>${chart(k, facts)}`).join("")}${ask}<h2>Summary</h2>${sum}</article>`;
       return [["facts.html", r.shell("facts.html", "Structure and history", body)]];
     },
-  } satisfies SitePart;
+  } satisfies SitePart<"chart">;
 });
 
 type ChartView = { title: string; render: (f: ChartFacts, cap: (t: string) => string) => string };

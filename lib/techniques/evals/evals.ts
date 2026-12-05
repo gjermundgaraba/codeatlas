@@ -31,7 +31,7 @@ export const evalsSite = ({ atlas }: SiteLoad) => Effect.gen(function* () {
     nav: any ? [{ group: "Evaluation", href: "evals.html", title: "Evaluations", order: 50 }] : [],
     embeds: { eval: (_, { arg }) => evalTable(evals[arg], arg) },
     render: (r) => !any ? [] : [["evals.html", r.shell("evals.html", "Evaluations", `<article class="prose"><h1>Evaluations</h1>${Object.entries(evals).map(([k, e]) => `<h2>${esc(e.title ?? k)}</h2>${evalTable(e, k)}`).join("")}</article>`)]],
-  } satisfies SitePart;
+  } satisfies SitePart<"eval">;
 });
 
 function evalTable(e: EvalFile | undefined, name: string) {

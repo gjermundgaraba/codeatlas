@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import { listFiles } from "../../core/io.ts";
 import { lazy, statusRow, type Technique } from "../technique.ts";
 
-export const agentFiles: Technique = {
+export const agentFiles: Technique<unknown, "agentfile"> = {
   name: "agent-files",
   content: ["agent-files"],
   embeds: { agentfile: { diagram: false } },

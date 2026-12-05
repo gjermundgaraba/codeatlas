@@ -42,7 +42,7 @@ export const walkthroughSite = ({ atlas }: SiteLoad) => Effect.gen(function* () 
       const rel = `walkthroughs/${id}.html`;
       return [rel, r.shell(rel, s.label ?? s.title, `<link rel="stylesheet" href="../assets/walkthrough.css"><h1>${withCode(s.label ?? s.title)}</h1><div class="wt"><div data-mount="walkthrough"></div>${footer}</div>${island(data, "wt-data")}`)] as [string, string];
     }),
-  } satisfies SitePart;
+  } satisfies SitePart<"walkthrough">;
 });
 
 const walkthroughGraph = (w: typeof WalkthroughFile.Type): Graph<CodeRef> => {

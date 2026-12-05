@@ -55,7 +55,7 @@ ${viewerOk ? "" : `<p class="marker">The interactive viewer did not build; see t
     embeds: { model: (_, { arg, caption, up }) => modelFigure(arg, caption, up) },
     claimHref: { model: () => "architecture.html" },
     render: (r) => shown ? [["architecture.html", r.shell("architecture.html", "Architecture model", architecture(r))]] : [],
-  } satisfies SitePart;
+  } satisfies SitePart<"model">;
 });
 
 function modelLinks(model: any, link: ReturnType<typeof linker>) {

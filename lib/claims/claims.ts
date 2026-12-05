@@ -13,7 +13,7 @@ export type LineEvidence = typeof LineEvidence.Type;
 const Evidence = Schema.Union([LineEvidence, Schema.Struct({ commit: Schema.String, ok: Schema.Boolean })]);
 export type Evidence = typeof Evidence.Type;
 const Claim = Schema.Struct({
-  id: Schema.String, key: Schema.String, kind: Schema.Literals(["page", "rules", "walkthrough", "view", "model"]), page: Schema.String,
+  id: Schema.String, key: Schema.String, kind: Schema.String, page: Schema.String,
   line: Schema.optionalKey(Schema.Number), claim: Schema.String, evidence: Schema.Array(Evidence),
 });
 export type Claim = typeof Claim.Type;

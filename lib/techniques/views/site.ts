@@ -27,7 +27,7 @@ export const viewsSite = ({ atlas, embeds }: SiteLoad) => Effect.gen(function* (
       const full = /<html[\s>]/i.test(text) ? text : `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="../assets/kit.css"><style>body{padding:2px 2px 8px;background:transparent}</style></head><body>${text}<script src="../assets/kit.js"></script></body></html>`;
       return [`views/${name}`, full];
     }),
-  } satisfies SitePart;
+  } satisfies SitePart<"view">;
 });
 
 const diagramGraph = (d: ParsedDiagram): Graph<CodeRef> => ({

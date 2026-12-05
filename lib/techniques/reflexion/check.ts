@@ -5,7 +5,7 @@ import type { ModelChecked } from "../model/check.ts";
 import { describeReflexion, writeReflexion, type Reflexion } from "./reflexion.ts";
 import type { CheckContext } from "../technique.ts";
 
-export const checkReflexion = (ctx: CheckContext, m: ModelChecked): Effect.Effect<Reflexion | null, any, any> => Effect.gen(function* () {
+export const checkReflexion = (ctx: CheckContext, m: ModelChecked) => Effect.gen(function* () {
   if (!m || m.skipped !== null) return null;
   const facts = yield* ctx.facts;
   const r = yield* writeReflexion(ctx.atlas, m.model, facts);

@@ -8,19 +8,18 @@ import type { CheckContext } from "../technique.ts";
 
 interface ModelRelation { id: string; where: string; target: string; ranges: EvidenceRange[] }
 export type ModelChecked =
-  | { skipped: string[] }
+  | { skipped: true }
   | { skipped: null; model: any; code: Map<string, EvidenceRange[]>; relations: ModelRelation[] }
   | null;
 
-export const checkModel = (ctx: CheckContext): Effect.Effect<ModelChecked, any, any> => Effect.gen(function* () {
-  const embeds = ctx.embeds("model").filter((e) => e.page);
+export const checkModel = (ctx: CheckContext) => Effect.gen(function* () {
   if (!ctx.model) {
     ctx.carry((yield* loadClaims(ctx.atlas).pipe(Effect.orElseSucceed(() => []))).filter((c) => c.kind === "model" && c.head === ctx.head));
-    return { skipped: embeds.map((e) => `${e.at} model:${e.arg}`) };
+    return { skipped: true } satisfies ModelChecked;
   }
   return yield* loadModel(ctx.atlas).pipe(
     Effect.flatMap((loaded) => Effect.gen(function* () {
-      for (const e of embeds) if (!loaded?.model.views[e.arg]) ctx.problem(e.file, `${e.at}: model:${e.arg} is not a view in content/model`, true);
+      for (const e of ctx.embeds("model").filter((e) => e.page)) if (!loaded?.model.views[e.arg]) ctx.problem(e.file, `${e.at}: model:${e.arg} is not a view in content/model`, true);
       if (!loaded) return null;
       return yield* checkLoaded(ctx, loaded.model, loaded.at, loaded.parsedViews);
     })),
@@ -96,5 +95,5 @@ const checkLoaded = (ctx: CheckContext, model: any, at: Record<string, string>, 
   }
   ctx.file({ at: "model", claims: claims.length - before });
   for (const v of views) ctx.file(v);
-  return { skipped: null, model, code, relations } as const;
+  return { skipped: null, model, code, relations };
 });

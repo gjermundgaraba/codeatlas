@@ -8,16 +8,16 @@ import type { Facts } from "../facts/load.ts";
 import type { Embed, Page } from "../claims/pages.ts";
 import type { Audit, Claim, Evidence, LineEvidence } from "../claims/claims.ts";
 
-export interface Technique<Checked = unknown> {
+export interface Technique<Checked = unknown, Kind extends string = never> {
   name: string;
   content?: string[];
   prose?: Prose[];
-  embeds?: Record<string, { diagram: boolean }>;
+  embeds?: Record<Kind, { diagram: boolean }>;
   commands?: AtlasCommand[];
   analyze?: (atlas: Atlas, inScope: readonly string[]) => Io<string[]>;
   status?: (atlas: Atlas) => Io<string[]>;
   check?: (ctx: CheckContext) => Io<Checked>;
-  site?: (ctx: SiteLoad, checked: Checked | null) => Io<SitePart>;
+  site?: (ctx: SiteLoad, checked: Checked | null) => Io<SitePart<Kind>>;
 }
 
 export interface Prose { file: string; kind: Claim["kind"]; slug: string }
@@ -27,7 +27,6 @@ export interface CheckContext {
   head: string;
   lines: Lines;
   facts: Io<Facts>;
-  pages: Page[];
   model: boolean;
   claims: Claim[];
   problem: (file: string, text: string, pending?: true) => void;
@@ -46,28 +45,27 @@ export interface SiteLoad {
   atlas: Atlas;
   out: string;
   facts: Facts;
-  pages: Page[];
   embeds: (kind: string) => Embed[];
 }
 
 export interface EmbedArgs { arg: string; caption: string; up: string; ev: CitedMap }
-export interface SitePart {
+export type SitePart<Kind extends string = never> = [Kind] extends [never] ? Part : Part & { embeds: Record<Kind, Renderer> };
+export type Renderer = (r: SiteRender, e: EmbedArgs) => string;
+interface Part {
+  embeds?: Record<string, Renderer>;
   nav?: { group: string; href: string; title: string; order: number }[];
   cards?: { order: number; href: string; title: string; sub: string }[];
   pictures?: { order: number; render: (r: SiteRender, ev: CitedMap) => string }[];
-  embeds?: Record<string, (r: SiteRender, e: EmbedArgs) => string>;
-  claimHref?: Partial<Record<Claim["kind"], (c: Claim) => string | null>>;
+  claimHref?: Record<string, (c: Claim) => string | null>;
   read?: Iterable<string>;
   summary?: string;
   render?: (r: SiteRender) => [rel: string, text: string][];
 }
 
 export interface SiteRender {
-  atlas: Atlas;
   head: string;
   link: ReturnType<typeof linker>;
   pages: Page[];
-  claims: readonly Claim[];
   pageAudits: (page: string) => Audit[];
   lines: (path: string) => string[] | null;
   has: (rel: string) => boolean;

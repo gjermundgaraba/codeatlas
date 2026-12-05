@@ -13,7 +13,7 @@ import { siteScript } from "../core/bundle.ts";
 import { drawFigure } from "../core/figure.ts";
 import { chip, commitChip, island, marked, withCode, type CiteChip } from "../core/html.ts";
 import { TECHNIQUES, embedKinds } from "../techniques/index.ts";
-import type { SiteLoad, SitePart, SiteRender } from "../techniques/technique.ts";
+import type { Renderer, SiteLoad, SitePart, SiteRender } from "../techniques/technique.ts";
 import type { CheckResult } from "../check.ts";
 
 const MAX_LINES = 160;
@@ -33,7 +33,7 @@ export const buildSite = (atlas: Atlas, checked: CheckResult) =>
     const facts = yield* loadFacts(atlas);
     const pages = yield* loadPages(atlas);
     const embeds = pages.flatMap((p) => proseEmbeds(EMBED_RE, p.body, p.slug, p.slug, p.bodyOffset, true));
-    const load: SiteLoad = { atlas, out, facts, pages, embeds: (kind) => embeds.filter((e) => e.kind === kind) };
+    const load: SiteLoad = { atlas, out, facts, embeds: (kind) => embeds.filter((e) => e.kind === kind) };
     const parts: SitePart[] = [];
     for (const t of TECHNIQUES) if (t.site) parts.push(yield* t.site(load, checked.results.get(t) ?? null));
     const cited = checked.claims.flatMap((c) => c.evidence.flatMap((e) => ("path" in e ? [e.path] : [])));
@@ -54,8 +54,8 @@ function renderSite(atlas: Atlas, { head, pages, parts, claims, audits, refresh 
   const auditOf = new Map(audits.map((a) => [a.claim, a]));
   const pageAudits = (page: string) => audits.filter((a) => a.page === page);
   const allAudits = auditTally(audits);
-  const embedders = Object.assign({}, ...parts.map((p) => p.embeds ?? {})) as NonNullable<SitePart["embeds"]>;
-  const hrefOf = Object.assign({ page: (c: Claim) => `${c.page}.html` }, ...parts.map((p) => p.claimHref ?? {})) as NonNullable<SitePart["claimHref"]>;
+  const embedders: Record<string, Renderer> = Object.assign({}, ...parts.map((p) => p.embeds ?? {}));
+  const hrefOf: Record<string, (c: Claim) => string | null> = Object.assign({ page: (c: Claim) => `${c.page}.html` }, ...parts.map((p) => p.claimHref ?? {}));
 
   const nav = [
     { group: "Start", href: "index.html", title: "Home", order: 0 },
@@ -131,7 +131,7 @@ ${island(ev, "ev")}<script src="${up}assets/site.js"></script></body></html>`;
   };
 
   const r: SiteRender = {
-    atlas, head, link, pages, claims, pageAudits, lines, shell, renderMarkdown, cite, evidence,
+    head, link, pages, pageAudits, lines, shell, renderMarkdown, cite, evidence,
     has: (rel) => linked.has(rel),
     drawn: (id, title, laid, ev) => drawFigure(id, title, laid, (x) => evidence(ev, x.path, x.start, x.end, x.text)),
   };

@@ -2,7 +2,6 @@ import type { Cited } from "../../lib/core/labels.ts";
 
 export const evidence: Record<string, Cited> = {};
 
-
 const sources = new Map<string, Promise<string | null>>();
 const source = (f: string) => {
   if (!sources.has(f)) sources.set(f, fetch(`data/src/${f.split("/").map(encodeURIComponent).join("/")}.txt`).then((r) => (r.ok ? r.text() : null), () => null));

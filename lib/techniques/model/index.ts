@@ -20,7 +20,7 @@ const modelCmd = Command.make("model", { views: Argument.variadic(Argument.Strin
     console.log(drawn.join("\n\n"));
 }))).pipe(described("what each model view draws: its nodes and edges, the nodes it draws with no edge, and the edges its rules name that LikeC4 left out"));
 
-export const model: Technique<ModelChecked> = {
+export const model: Technique<ModelChecked, "model"> = {
   name: "model",
   content: ["model"],
   embeds: { model: { diagram: true } },

@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import { listFiles } from "../../core/io.ts";
 import { lazy, statusRow, type Technique } from "../technique.ts";
 
-export const evals: Technique = {
+export const evals: Technique<unknown, "eval"> = {
   name: "evals",
   content: ["evals"],
   embeds: { eval: { diagram: false } },

@@ -46,5 +46,5 @@ export const agentFilesSite = ({ atlas }: SiteLoad) => Effect.gen(function* () {
 ${files.map((f) => `<h2>${code(f)}</h2>${agentDiff(r, f)}`).join("")}</article>`;
       return [["agent-files.html", r.shell("agent-files.html", "Agent context files", body)]];
     },
-  } satisfies SitePart;
+  } satisfies SitePart<"agentfile">;
 });

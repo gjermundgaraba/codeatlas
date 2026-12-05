@@ -61,5 +61,5 @@ export const querySite = ({ atlas, facts }: SiteLoad) => Effect.sync(() => {
     ],
     embeds: { query: embed },
     render,
-  } satisfies SitePart;
+  } satisfies SitePart<"query">;
 });

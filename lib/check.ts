@@ -70,24 +70,27 @@ export const check = (atlas: Atlas, { model = true } = {}) => Effect.gen(functio
     yield* prose({ file: page.slug, kind: "page", slug: page.slug }, page.body, page.bodyOffset);
     if (page.kind !== "note") for (const u of uncitedEndings(EMBED_RE, page.body)) problem(page.slug, `${page.slug}:${u.line + page.bodyOffset}: ends without a citation: ${JSON.stringify(u.text.length > 80 ? u.text.slice(0, 79) + "…" : u.text)}; cite it, mark it UNVERIFIED:, or make the page kind: note`);
   }
-  const diagramKinds = TECHNIQUES.flatMap((t) => Object.entries(t.embeds ?? {}).flatMap(([k, e]) => (e.diagram ? [k] : [])));
+  const diagramKinds = TECHNIQUES.flatMap((t) => Object.entries<{ diagram: boolean }>(t.embeds ?? {}).flatMap(([k, e]) => (e.diagram ? [k] : [])));
   const guide = embeds.filter((e) => e.file === "guide");
   if (pages.some((p) => p.slug === "guide")) {
     const pictures = guide.filter((e) => diagramKinds.includes(e.kind)).length;
     if (pictures < 3) problem("guide", `guide: ${pictures} diagrams; embed at least 3 (${diagramKinds.map((k) => `${k}:`).join(", ").replace(/, ([^,]+)$/, " or $1")})`);
   }
 
-  const results = new Map<Technique<any>, unknown>();
+  const results = new Map<(typeof TECHNIQUES)[number], unknown>();
   const ctx: CheckContext = {
-    atlas, head, lines, facts, pages, model, claims, problem, evidenceFor, citations, prose,
+    atlas, head, lines, facts, model, claims, problem, evidenceFor, citations, prose,
     todo: (at) => void todos.push(at),
     file: (entry) => void files.push(entry),
     embeds: (kind) => embeds.filter((e) => e.kind === kind),
-    result: <C,>(t: Technique<C>) => (results.get(t) ?? null) as C | null,
+    result: <C,>(t: Technique<C>) => {
+      if (!results.has(t)) throw new Error(`${t.name} has not run yet; list it before the techniques that use its result in lib/techniques/index.ts`);
+      return results.get(t) as C | null;
+    },
     carry: (cs) => void carried.push(...cs),
     note: (line) => void notes.push(line),
   };
-  for (const t of TECHNIQUES) if (t.check) results.set(t, yield* t.check(ctx));
+  for (const t of TECHNIQUES) results.set(t, t.check ? yield* t.check(ctx) : null);
 
   const byKey = new Map(claims.map((c) => [c.key, c]));
   const audits: Audit[] = [];

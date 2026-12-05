@@ -4,9 +4,10 @@ import { described, json, opt, withAtlas } from "../../core/cli.ts";
 import { AtlasError } from "../../core/config.ts";
 import { exists, readText } from "../../core/io.ts";
 import { plural } from "../../core/text.ts";
-import { lazy, statusRow, type Technique } from "../technique.ts";
+import { lazy, statusRow, type Prose, type Technique } from "../technique.ts";
 import type { RulesResult, Violation } from "./rules.ts";
-import { RULES_PROSE } from "./prose.ts";
+
+export const RULES_PROSE: Prose = { file: "rules.md", kind: "rules", slug: "invariants" };
 
 const rulesCmd = Command.make("rules", { try: opt(Flag.String("try").pipe(Flag.withDescription("evaluate this one rule instead of content/rules.md, such as \"forbid: path:src/a/** -> package:pg; tests: include\""))), json }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const file = atlas.content(RULES_PROSE.file);
