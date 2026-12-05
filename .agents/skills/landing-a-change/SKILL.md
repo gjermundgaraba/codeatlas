@@ -17,9 +17,22 @@ Load the `review-findings` skill with this one.
    > Use the deslop and architecture skills to review SCOPE/DIFF for correctness and worthwhile simplifications in code and architecture. The change exists to reach this outcome: OUTCOME. Judge the branch against that outcome, not against its own mechanism, and question every part of it: could less reach the outcome, by dropping pieces, or with no code at all, such as a setting in config, the tracker or a platform? Identify concrete opportunities to improve maintainability, reduce hand-rolled solutions, cut special handling for unlikely corner cases, and remove product or code constraints that are unnecessarily restrictive (including agent behavior better left to prompts or skills). Do not assume all requirements and special cases need to be maintained, especially if removing them opens up opportunities. Do not edit files.
 
 5. Handle its findings with the `review-findings` skill, and push again.
-6. Open the PR, and set the issue In Review as `issue-tracking` says. Wait for the PR's checks and comments, with whatever your host offers to wake you on them.
+6. Open the PR as "The pull request" says, and set the issue In Review as `issue-tracking` says. Wait for the PR's checks and comments, with whatever your host offers to wake you on them.
 
 When a PR was opened without steps 3 to 5, run them now. New comments on a PR don't restart them: handle those as "Ready to merge" says.
+
+## The pull request
+
+The title says in plain words what changes for the people who use the project. The description is for a reviewer who hasn't seen the ticket, in this order:
+
+- **Why:** the problem or request the change answers, with a link to the issue or spec.
+- **How:** the approach in a few lines, in the design's own terms, not a list of files.
+- **Watch for:** each thing a reviewer must know before merging, such as a breaking change, a behaviour that changes, a migration, a choice you made by yourself, or a check you could not run. Leave it out when there is none.
+- **Proof:** each check from step 1 with the result that settles it, such as the command and its decisive output, or what the end-to-end run did and showed. When users can see the change, show it: a before and an after screenshot of each state it changes, and a recording of it whenever you can capture one.
+
+Embed images so the PR shows them: commit them in a commit that no branch holds, on top of the ref `refs/evidence/<branch>` when it exists, push that commit to the ref, and embed each as `![<state>](https://github.com/<owner>/<repo>/blob/<commit>/<file>?raw=true)`. Images and GIFs show inline; link a video. Inspect each file before you push it: no key, token, cookie, connection string or personal data may show in it, nor in the text. Crop it, or leave it out and say why.
+
+When a later push changes what the description says, update it.
 
 ## Ready to merge
 
