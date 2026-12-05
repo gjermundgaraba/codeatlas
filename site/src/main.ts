@@ -2,16 +2,18 @@ import { BrowserHost } from "@effect/ui/html";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { BadgeToggle, MenuToggle, savedTheme, TableFilter, ThemeSwitch } from "./Chrome.ts";
-import { Chapters } from "./Chapters.ts";
+import { Chapters } from "../../lib/techniques/diff/browser/Chapters.ts";
 import { CitePopover } from "./CitePopover.ts";
 import { DiagramPan } from "./DiagramPan.ts";
-import type { Cited, ReflexionLevel, WalkthroughSpec } from "../../lib/facts.ts";
-import { ReflexionFilter, ReflexionView } from "./Reflexion.ts";
-import { Walkthrough } from "./Walkthrough.ts";
+import type { Cited } from "../../lib/core/labels.ts";
+import type { ReflexionLevel } from "../../lib/techniques/reflexion/schema.ts";
+import type { WalkthroughSpec } from "../../lib/techniques/walkthrough/schema.ts";
+import { ReflexionFilter, ReflexionView } from "../../lib/techniques/reflexion/browser/Reflexion.ts";
+import { Walkthrough } from "../../lib/techniques/walkthrough/browser/Walkthrough.ts";
 import { evidence, readIsland } from "./evidence.ts";
-import { Explore } from "./Explore.ts";
-import { loadExploreFacts, type ExploreFacts } from "./ExploreFacts.ts";
-import { Matrix } from "./Matrix.ts";
+import { Explore } from "../../lib/techniques/query/browser/Explore.ts";
+import { loadExploreFacts, type ExploreFacts } from "../../lib/techniques/query/browser/ExploreFacts.ts";
+import { Matrix } from "../../lib/techniques/query/browser/Matrix.ts";
 
 Object.assign(evidence, readIsland<Record<string, Cited>>(document.getElementById("ev")));
 

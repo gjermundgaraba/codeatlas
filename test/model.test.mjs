@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { ask, buildIndex, unpackFacts } from "../lib/query-core.ts";
+import { ask, buildIndex, unpackFacts } from "../lib/techniques/query/core.ts";
 import { makeFixture } from "./fixture.mjs";
 
 let f;

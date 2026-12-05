@@ -7,12 +7,13 @@ import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
-import { AtlasError, ROOT, plural, sample, type AtlasConfig } from "../lib/util.ts";
-import { exists, listFiles, loadAtlas, makeDirectory, readJSON, readText, realPath, remove, run, writeJSON, writeText, type Atlas } from "../lib/io.ts";
-import { REFLEXION_CLASSES, REFLEXION_LEVELS } from "../lib/facts.ts";
-import { LEVEL_NAMES, QUESTIONS } from "../lib/query-core.ts";
-import type { Violation } from "../lib/rules.ts";
-import { STAMPS, readTimeline, stamp } from "../lib/timeline.ts";
+import { AtlasError, ROOT, type AtlasConfig } from "../lib/core/config.ts";
+import { plural, sample } from "../lib/core/text.ts";
+import { exists, listFiles, loadAtlas, makeDirectory, readJSON, readText, realPath, remove, run, writeJSON, writeText, type Atlas } from "../lib/core/io.ts";
+import { REFLEXION_CLASSES, REFLEXION_LEVELS } from "../lib/techniques/reflexion/schema.ts";
+import { LEVEL_NAMES, QUESTIONS } from "../lib/techniques/query/core.ts";
+import type { Violation } from "../lib/techniques/rules/rules.ts";
+import { STAMPS, readTimeline, stamp } from "../lib/techniques/timeline/timeline.ts";
 
 const BRIEFS = path.join(ROOT, "skills", "codebase-atlas", "briefs");
 const opt = <A>(f: Flag.Flag<A>) => f.pipe(Flag.optional, Flag.map(Option.getOrUndefined));
@@ -46,15 +47,15 @@ const init = Command.make("init", {
 })).pipe(described("creates an atlas directory for a target git checkout (default ./atlas-<name>)"));
 
 const analyze = Command.make("analyze", {}, () => withAtlas((atlas) => Effect.gen(function* () {
-    const { analyzeGraph } = yield* Effect.promise(() => import("../lib/analyze/graph.ts"));
-    const { analyzeGit } = yield* Effect.promise(() => import("../lib/analyze/git-signals.ts"));
-    const { writeSummary } = yield* Effect.promise(() => import("../lib/analyze/summary.ts"));
-    const { generateModel } = yield* Effect.promise(() => import("../lib/analyze/model.ts"));
+    const { analyzeGraph } = yield* Effect.promise(() => import("../lib/facts/analyze/graph.ts"));
+    const { analyzeGit } = yield* Effect.promise(() => import("../lib/facts/analyze/git-signals.ts"));
+    const { writeSummary } = yield* Effect.promise(() => import("../lib/facts/analyze/summary.ts"));
+    const { generateModel } = yield* Effect.promise(() => import("../lib/techniques/model/generate.ts"));
     const t0 = Date.now();
     const g = yield* analyzeGraph(atlas);
     console.log(`graph: ${Object.keys(g.files).length} files, ${g.edges.length} import edges, ${g.modules} modules; adapters ${JSON.stringify(g.adapters)}`);
     console.log(`git: ${JSON.stringify(yield* analyzeGit(atlas, g.files, g.edges))}`);
-    const c = yield* Effect.option(run("uv", ["run", "-q", "--with", "igraph", "--with", "leidenalg", "--with", "scikit-learn", "python", "-I", path.join(ROOT, "lib/analyze/cluster.py"), atlas.facts()]));
+    const c = yield* Effect.option(run("uv", ["run", "-q", "--with", "igraph", "--with", "leidenalg", "--with", "scikit-learn", "python", "-I", path.join(ROOT, "lib/facts/analyze/cluster.py"), atlas.facts()]));
     if (Option.isNone(c)) console.log("clusters: skipped (uv not found)");
     else console.log(c.value.code === 0 ? `clusters: ${c.value.stdout.trim()}` : `clusters: FAILED ${c.value.stderr.slice(-400)}`);
     yield* writeSummary(atlas);
@@ -75,7 +76,7 @@ const checkCmd = Command.make("check", { model }, (c) => withAtlas((atlas) => Ef
 }))).pipe(described("mechanical gate over content/ -> build/claims.jsonl (exit 1 on problems), including the architecture rules in content/rules.md"));
 
 const refreshCmd = Command.make("refresh", { rev: Argument.String("rev").pipe(Argument.withDefault("HEAD"), Argument.withDescription("the target commit to compare the atlas with (default HEAD)")), relink: bool("relink", "move citations whose lines only moved to their new lines") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
-    const { refresh } = yield* Effect.promise(() => import("../lib/refresh.ts"));
+    const { refresh } = yield* Effect.promise(() => import("../lib/claims/refresh.ts"));
     const r = yield* refresh(atlas, c.rev, { relink: c.relink });
     console.log(`refresh ${r.from.slice(0, 8)} -> ${r.to.slice(0, 8)}: ${r.changedFiles} files changed; ${r.ok} claims unchanged, ${r.moved.length} only moved${r.relinked != null ? ` (${r.relinked} citations relinked)` : ""}, ${r.stale.length} stale, ${r.gone.length} cite deleted files`);
     for (const s of r.stale.slice(0, 40)) console.log(`  stale ${s.id}: ${s.claim.slice(0, 100)}  [${s.evidence.join(", ")}]`);
@@ -84,7 +85,7 @@ const refreshCmd = Command.make("refresh", { rev: Argument.String("rev").pipe(Ar
 
 const build = Command.make("build", { model, force: bool("force", "build even when check finds problems") }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const { check, checkText } = yield* Effect.promise(() => import("../lib/check.ts"));
-    const { buildSite } = yield* Effect.promise(() => import("../lib/site.ts"));
+    const { buildSite } = yield* Effect.promise(() => import("../lib/site/build.ts"));
     const r = yield* check(atlas, { model: c.model });
     console.log(checkText(r));
     if (r.problems.length && !c.force) return yield* new AtlasError({ message: `${r.problems.length} problems; fix them or pass --force to build anyway` });
@@ -95,7 +96,7 @@ const build = Command.make("build", { model, force: bool("force", "build even wh
 const status = Command.make("status", {}, () => withAtlas((atlas) => Effect.gen(function* () {
     const has = (p: string, yes: string, no: string) => Effect.map(exists(p), (x) => (x ? yes : no));
     const n = (d: string, e?: string) => Effect.map(listFiles(d, e), (fs) => fs.length);
-    const { loadModel } = yield* Effect.promise(() => import("../lib/model-views.ts"));
+    const { loadModel } = yield* Effect.promise(() => import("../lib/techniques/model/views.ts"));
     const views = yield* loadModel(atlas).pipe(
       Effect.map((m) => {
         const ids: string[] = Object.values<any>(m?.model.views ?? {}).filter((v) => v.sourcePath).map((v) => v.id);
@@ -142,7 +143,7 @@ const queryCmd = Command.make("query", {
   level: opt(Flag.Literals("level", LEVEL_NAMES).pipe(Flag.withDescription("matrix: which groups to compare"))),
   json,
 }, (c) => withAtlas((atlas) => Effect.gen(function* () {
-    const { query } = yield* Effect.promise(() => import("../lib/query.ts"));
+    const { query } = yield* Effect.promise(() => import("../lib/techniques/query/query.ts"));
     const r = yield* query(atlas, c.question, [...c.args], c);
     process.stdout.write((c.json && r.json !== undefined ? JSON.stringify(r.json, null, 2) : r.text) + "\n");
 }))).pipe(described(`${QUESTIONS.map((x) => x.q).join(" | ")} | matrix (--json for agents); the site's explore.html, matrix.html and ![cap](query:…) embeds ask the same questions`));
@@ -150,8 +151,8 @@ const queryCmd = Command.make("query", {
 const rules = Command.make("rules", { try: opt(Flag.String("try").pipe(Flag.withDescription("evaluate this one rule instead of content/rules.md, such as \"forbid: path:src/a/** -> package:pg; tests: include\""))), json }, (c) => withAtlas((atlas) => Effect.gen(function* () {
     const file = atlas.content("rules.md");
     if (!c.try && !(yield* exists(file))) return yield* new AtlasError({ message: `no ${file}; write one (see \`atlas brief rules\`) or pass --try "<rule>"` });
-    const { loadFacts } = yield* Effect.promise(() => import("../lib/load-facts.ts"));
-    const { describeRules, draftRule, parseRules, ruleFacts, runRules, violationLabel } = yield* Effect.promise(() => import("../lib/rules.ts"));
+    const { loadFacts } = yield* Effect.promise(() => import("../lib/facts/load.ts"));
+    const { describeRules, draftRule, parseRules, ruleFacts, runRules, violationLabel } = yield* Effect.promise(() => import("../lib/techniques/rules/rules.ts"));
     const facts = yield* loadFacts(atlas);
     const r = runRules(ruleFacts(facts), facts.head, c.try ? draftRule(c.try) : parseRules(yield* readText(file)));
     if (c.json) { process.stdout.write(JSON.stringify(r.rules, null, 2) + "\n"); return; }
@@ -182,9 +183,9 @@ const reflexion = Command.make("reflexion", {
   packages: bool("packages", "instead of the rows, list each external package the code imports with the components that import it (with --json too)"),
   json,
 }, (c) => withAtlas((atlas) => Effect.gen(function* () {
-    const { loadFacts } = yield* Effect.promise(() => import("../lib/load-facts.ts"));
-    const { packagesText, reflexionPackages, reflexionText, writeReflexion } = yield* Effect.promise(() => import("../lib/reflexion.ts"));
-    const { loadValidModel } = yield* Effect.promise(() => import("../lib/model-views.ts"));
+    const { loadFacts } = yield* Effect.promise(() => import("../lib/facts/load.ts"));
+    const { packagesText, reflexionPackages, reflexionText, writeReflexion } = yield* Effect.promise(() => import("../lib/techniques/reflexion/reflexion.ts"));
+    const { loadValidModel } = yield* Effect.promise(() => import("../lib/techniques/model/views.ts"));
     if (c.packages) {
       const packages = reflexionPackages(atlas.config, yield* loadFacts(atlas));
       process.stdout.write((c.json ? JSON.stringify(packages, null, 2) : packagesText(packages)) + "\n");
@@ -196,7 +197,7 @@ const reflexion = Command.make("reflexion", {
 }))).pipe(described("declared model vs actual dependencies: drift, unjudged divergences, absences, undocumented and convergences (--level container|component|unit, --class drift). Each regex in atlas.json reflexion.bind[].imports is tested against an import's full path, so ^@scope/pkg/sub matches a subpath import"));
 
 const modelCmd = Command.make("model", { views: Argument.variadic(Argument.String("view")).pipe(Argument.withDescription("the view ids to list (default every view)")) }, (c) => withAtlas((atlas) => Effect.gen(function* () {
-    const { drawnView, drawnViewText, loadValidModel, modelStyles, viewerLayout } = yield* Effect.promise(() => import("../lib/model-views.ts"));
+    const { drawnView, drawnViewText, loadValidModel, modelStyles, viewerLayout } = yield* Effect.promise(() => import("../lib/techniques/model/views.ts"));
     const m = yield* loadValidModel(atlas);
     if (!m) return yield* new AtlasError({ message: "no .c4 files in content/model" });
     const views = Object.values<any>(m.model.views).filter((v) => v.sourcePath);
@@ -220,7 +221,7 @@ const flowCmd = Command.make("flow", {
   tree: bool("tree", "print every traced hop, and write no skeleton"), json,
   out: opt(Flag.String("out").pipe(Flag.withDescription("where to write the skeleton (default work/flows/<id>.json)"))),
 }, (c) => withAtlas((atlas) => Effect.gen(function* () {
-    const { flow, writeFlow } = yield* Effect.promise(() => import("../lib/flow.ts"));
+    const { flow, writeFlow } = yield* Effect.promise(() => import("../lib/techniques/walkthrough/flow.ts"));
     const r = yield* flow(atlas, c.entry, c);
     if (c.json) { process.stdout.write(JSON.stringify(r.walkthrough, null, 1) + "\n"); return; }
     console.log(r.text);
@@ -229,8 +230,8 @@ const flowCmd = Command.make("flow", {
 }))).pipe(described("walkthrough skeleton from the call graph -> work/flows/<id>.json"));
 
 const diffCmd = Command.make("diff", { range: Argument.String("range").pipe(Argument.withDefault("HEAD~1..HEAD"), Argument.withDescription("<base>..<head> in the target (default HEAD~1..HEAD)")), id: opt(Flag.String("id").pipe(Flag.withDescription("the change page id (default from the range)"))), title: opt(Flag.String("title").pipe(Flag.withDescription("the page title, such as the pull request's (default the head commit's subject)"))), json }, (c) => withAtlas((atlas) => Effect.gen(function* () {
-    const { diff, diffText } = yield* Effect.promise(() => import("../lib/diff.ts"));
-    const { changePage, diagramImage, standalonePage } = yield* Effect.promise(() => import("../lib/diff-site.ts"));
+    const { diff, diffText } = yield* Effect.promise(() => import("../lib/techniques/diff/diff.ts"));
+    const { changePage, diagramImage, standalonePage } = yield* Effect.promise(() => import("../lib/techniques/diff/site.ts"));
     const r = yield* diff(atlas, c.range, { id: c.id, title: c.title });
     const page = atlas.build("changes", `${r.id}.html`), image = atlas.build("changes", `${r.id}.svg`);
     const drawn = yield* changePage(atlas, r);

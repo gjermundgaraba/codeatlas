@@ -1,4 +1,4 @@
-import type { Cited } from "../../lib/facts.ts";
+import type { Cited } from "../../lib/core/labels.ts";
 
 export const evidence: Record<string, Cited> = {};
 

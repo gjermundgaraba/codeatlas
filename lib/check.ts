@@ -1,14 +1,24 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import { exists, listFiles, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Io, type Lines } from "./io.ts";
-import { loadFacts, readChange, type Facts } from "./load-facts.ts";
-import { CITE_RE, citedRange, describeSize, hash16, overBudget, plural, sample } from "./util.ts";
-import { loadModel, modelStyles, READABLE_ZOOM, viewerZoom, within } from "./model-views.ts";
-import { CHARTS, EMBED_RE, citationGroups, pinsLines, walkthroughLanes, uncitedEndings, loadAudits, loadClaims, loadChangeNarration, loadDiagrams, loadEvals, loadPages, loadWalkthroughs, markdownLines, describeAudits, pageEmbeds, type Audit, type Claim, type Problem, type Evidence, type EvidenceRange, type LineEvidence, type ParsedDiagram } from "./content.ts";
-import { callTargets, findScopes, scopeChain, type Calls } from "./facts.ts";
-import { describeRules, parseRules, ruleFacts, runRules } from "./rules.ts";
-import { checkQueryEmbeds } from "./query.ts";
-import { describeReflexion, writeReflexion } from "./reflexion.ts";
+import { exists, listFiles, readText, remove, trackedFiles, writeJSON, writeJSONL, type Atlas, type Io, type Lines } from "./core/io.ts";
+import { loadFacts, type Facts } from "./facts/load.ts";
+import { readChange, loadChangeNarration } from "./techniques/diff/schema.ts";
+import { CITE_RE, citedRange, citationGroups, markdownLines } from "./claims/citations.ts";
+import { describeSize, overBudget } from "./core/budget.ts";
+import { hash16, loadAudits, loadClaims, describeAudits, type Audit, type Claim, type Problem, type Evidence, type EvidenceRange, type LineEvidence } from "./claims/claims.ts";
+import { plural, sample } from "./core/text.ts";
+import { loadModel, modelStyles, READABLE_ZOOM, viewerZoom, within } from "./techniques/model/views.ts";
+import { CHARTS } from "./techniques/charts/charts.ts";
+import { EMBED_RE, uncitedEndings, loadPages, pageEmbeds } from "./claims/pages.ts";
+import { pinsLines, walkthroughLanes } from "./techniques/walkthrough/schema.ts";
+import { loadWalkthroughs } from "./techniques/walkthrough/load.ts";
+import { loadDiagrams, type ParsedDiagram } from "./techniques/views/diagram.ts";
+import { loadEvals } from "./techniques/evals/evals.ts";
+import { findScopes, scopeChain, callTargets } from "./facts/calls.ts";
+import type { Calls } from "./facts/schema.ts";
+import { describeRules, parseRules, ruleFacts, runRules } from "./techniques/rules/rules.ts";
+import { describeReflexion, writeReflexion } from "./techniques/reflexion/reflexion.ts";
+import { checkQueryEmbeds } from "./techniques/query/query.ts";
 
 const CHANGE_WORDS = 300;
 

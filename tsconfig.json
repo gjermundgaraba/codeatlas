@@ -8,7 +8,15 @@
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
-    "types": ["node"]
+    "types": [
+      "node"
+    ]
   },
-  "include": ["bin", "lib"]
+  "include": [
+    "bin",
+    "lib"
+  ],
+  "exclude": [
+    "lib/techniques/*/browser"
+  ]
 }
