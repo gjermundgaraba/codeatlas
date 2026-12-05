@@ -1540,6 +1540,19 @@ test("SUMMARY.md names the module cycles atlas query cycles finds, a type-only i
   assert.match(f.read("facts/SUMMARY.md"), /Module cycles \(runtime imports\): `packages\/loop\/src\/a` ⇄ `packages\/loop\/src\/b`\./);
 });
 
+test("subagents stamp themselves under their brief's name, and status pairs each end with the latest open start", () => {
+  assert.match(f.atlas("brief", "model").out, /stamp start model`/);
+  const t0 = Math.floor(Date.now() / 1000) - 7200;
+  f.write("work/timeline.tsv", [[0, "start", "writers"], [5, "start", "model"], [10, "start", "guide"], [65, "end", "model"], [200, "start", "model"], [300, "start", "guide"], [310, "end", "guide"], [400, "end", "writers"]].map(([t, e, n]) => `${t0 + t}\t${e}\t${n}\n`).join(""));
+  assert.equal(f.atlas("stamp", "start", "verifier").code, 0);
+  const out = f.atlas("status").out;
+  assert.match(out, /^timeline \(work\/timeline\.tsv\): 2h( \d+s)? /m, out);
+  assert.match(out, /^  writers\s+6m 40s$/m, out);
+  assert.match(out, /^  model\s+1m \(running\)$/m, out);
+  assert.match(out, /^  guide\s+10s \(running\)$/m, out);
+  assert.match(out, /^  verifier\s+\(running\)$/m, out);
+});
+
 test("an atlas created through a symlinked folder finds its target from the real folder and through the link", () => {
   fs.mkdirSync(path.join(f.root, "real/deeper"), { recursive: true });
   fs.symlinkSync(path.join(f.root, "real/deeper"), path.join(f.root, "link"));

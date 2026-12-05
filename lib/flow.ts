@@ -848,7 +848,7 @@ function render(segments: TraceNode<Root>[], start: Start, boundaries: { step: s
 }
 
 export const writeFlow = (atlas: Atlas, r: Flow, opts: { out?: string }) => Effect.gen(function* () {
-  const out = path.resolve(opts.out ?? atlas.content("..", "work", "flows", `${r.id}.json`));
+  const out = path.resolve(opts.out ?? atlas.work("flows", `${r.id}.json`));
   yield* writeJSON(out, r.walkthrough);
   return out;
 });

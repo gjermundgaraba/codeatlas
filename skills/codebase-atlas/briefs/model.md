@@ -8,6 +8,8 @@ Work read-only on the target. Read `{{ATLAS}}/work/plan.md`, `{{ATLAS}}/facts/SU
 
 {{SOURCES}}
 
+{{TIMELINE}}
+
 ## Evidence on every item
 
 Every element, relation and deployment node cites the lines that back it (code, config or docs, such as the README lines that name its users), with citations as Citations below says:

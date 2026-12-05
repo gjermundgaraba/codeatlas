@@ -4,6 +4,8 @@ You are comparing the architecture model of the repository at {{TARGET}} with it
 
 {{SOURCES}}
 
+{{TIMELINE}}
+
 ## What the comparison is
 
 `atlas reflexion` compares the declared architecture with the dependencies the code has (a reflexion model, Murphy and Notkin):

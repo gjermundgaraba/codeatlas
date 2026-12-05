@@ -22,6 +22,7 @@ export const writeText = (p: string, text: string) => {
   const tmp = `${p}.${process.pid}.tmp`;
   return fsDo((fs) => Effect.andThen(fs.makeDirectory(path.dirname(p), { recursive: true }), Effect.andThen(fs.writeFileString(tmp, text), fs.rename(tmp, p))));
 };
+export const appendText = (p: string, text: string) => fsDo((fs) => fs.writeFileString(p, text, { flag: "a" }));
 export const remove = (p: string) => fsDo((fs) => fs.remove(p, { recursive: true, force: true }));
 export const makeDirectory = (p: string) => fsDo((fs) => fs.makeDirectory(p, { recursive: true }));
 export const copyFile = (from: string, to: string) => fsDo((fs) => fs.copyFile(from, to));
@@ -115,6 +116,7 @@ export const loadAtlas = (dir = ".") =>
       facts: (...a: string[]) => p("facts", ...a),
       content: (...a: string[]) => p("content", ...a),
       build: (...a: string[]) => p("build", ...a),
+      work: (...a: string[]) => p("work", ...a),
       git,
       at: revReader(git),
     };

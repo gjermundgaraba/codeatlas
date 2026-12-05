@@ -6,6 +6,8 @@ Work read-only on the target. Write only `guide.md` and the diagrams you embed, 
 
 {{SOURCES}}
 
+{{TIMELINE}}
+
 ## Inputs
 
 `{{ATLAS}}/work/plan.md` (reader questions, flows, views), `{{ATLAS}}/facts/SUMMARY.md`, and the wiki pages in `{{ATLAS}}/content/pages/wiki/` when they exist. The model writer works alongside you and always writes the view `containers`; embed it by that id. Use `atlas query` and the wiki, if there is one, to find where things are, then open the code yourself: every claim you write is checked again.

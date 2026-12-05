@@ -6,6 +6,8 @@ Work read-only on the target. Write only `{{ATLAS}}/content/pages/overview.md` a
 
 {{SOURCES}}
 
+{{TIMELINE}}
+
 ## Do
 
 1. Read `{{ATLAS}}/facts/SUMMARY.md` and `{{ATLAS}}/facts/repo-map.md` (run `node <codeatlas>/bin/atlas.ts analyze` from {{ATLAS}} first if they are missing), the README, any contributor or agent guide (AGENTS.md, CLAUDE.md, CONTRIBUTING), the entry points, and the release or deploy files.
