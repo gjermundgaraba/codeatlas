@@ -1,37 +1,33 @@
 import * as Clock from "effect/Clock";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import { appendText, exists, readText, type Atlas } from "./io.ts";
+import { appendText, readText, type Atlas } from "./io.ts";
 
 export const STAMPS = ["start", "end"] as const;
-type Stamp = (typeof STAMPS)[number];
 
 const file = (atlas: Atlas) => atlas.work("timeline.tsv");
+const LINE = new RegExp(`^(\\d+)\\t(${STAMPS.join("|")})\\t(.+)$`, "gm");
 
-export const stamp = (atlas: Atlas, event: Stamp, name: string) =>
+export const stamp = (atlas: Atlas, event: (typeof STAMPS)[number], name: string) =>
   Effect.flatMap(Clock.currentTimeMillis, (ms) => appendText(file(atlas), `${Math.floor(ms / 1000)}\t${event}\t${name}\n`));
 
-const duration = (s: number) =>
-  s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${Math.floor(s / 3600)}h ${String(Math.floor(s / 60) % 60).padStart(2, "0")}m`;
-
 const timelineText = (tsv: string) => {
-  const spans = new Map<string, Record<Stamp, number[]>>();
+  const spans = new Map<string, { open: number[]; took: number; runs: number }>();
   const times: number[] = [];
-  for (const m of tsv.matchAll(/^(\d+)\t(start|end)\t(.+)$/gm)) {
-    const t = Number(m[1]), span = spans.get(m[3]!) ?? { start: [], end: [] };
-    span[m[2] as Stamp].push(t);
-    spans.set(m[3]!, span);
+  for (const [, at, event, name] of tsv.matchAll(LINE)) {
+    const t = Number(at), span = spans.get(name!) ?? { open: [], took: 0, runs: 0 };
+    spans.set(name!, span);
     times.push(t);
+    if (event === "start") span.open.push(t);
+    else if (span.open.length) { span.took += t - span.open.pop()!; span.runs++; }
   }
-  if (!times.length) return "timeline: no stamps yet";
-  const first = Math.min(...times);
-  const rows = [...spans].filter(([, s]) => s.start.length).map(([name, s]) => {
-    const done = Math.min(s.start.length, s.end.length);
-    const took = s.end.slice(0, done).reduce((a, t, i) => a + t - s.start[i]!, 0);
-    const notes = [done > 1 ? `the sum of ${done} runs` : "", s.start.length > done ? "running" : ""].filter(Boolean).join(", ");
-    return `  +${duration(s.start[0]! - first).padEnd(8)} ${(done ? duration(took) : "").padStart(8)}  ${name}${notes ? ` (${notes})` : ""}`;
+  if (!times.length) return "timeline: no stamps yet; stages and subagents write them with `atlas stamp`";
+  const width = Math.max(...[...spans.keys()].map((n) => n.length));
+  const rows = [...spans].map(([name, s]) => {
+    const notes = [s.runs > 1 ? `${s.runs} runs` : "", s.open.length ? "running" : ""].filter(Boolean).join(", ");
+    return `  ${name.padEnd(width)}  ${s.runs ? Duration.format(Duration.seconds(s.took)) : ""}${notes ? ` (${notes})` : ""}`.trimEnd();
   });
-  return [`timeline (work/timeline.tsv): ${duration(Math.max(...times) - first)} from the first stamp to the last`, "  started   took", ...rows].join("\n");
+  return [`timeline (work/timeline.tsv): ${Duration.format(Duration.seconds(Math.max(...times) - Math.min(...times)))} from the first stamp to the last`, ...rows].join("\n");
 };
 
-export const readTimeline = (atlas: Atlas) =>
-  Effect.flatMap(exists(file(atlas)), (has) => (has ? Effect.map(readText(file(atlas)), timelineText) : Effect.succeed("timeline: none; stages and subagents write it with `atlas stamp`")));
+export const readTimeline = (atlas: Atlas) => readText(file(atlas)).pipe(Effect.orElseSucceed(() => ""), Effect.map(timelineText));

@@ -6,6 +6,8 @@ Work read-only on the target. Write only `{{ATLAS}}/work/plan.md`, the `model` s
 
 {{SOURCES}}
 
+{{TIMELINE}}
+
 ## Read first
 
 - `{{ATLAS}}/facts/SUMMARY.md`: modules, their sizes, entry points, hotspots, hidden coupling, clusters that cut across folders.
