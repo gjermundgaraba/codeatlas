@@ -13,14 +13,6 @@ before(() => {
 });
 after(() => f?.cleanup());
 
-const setConfig = (fn) => {
-  const p = path.join(f.dir, "atlas.json");
-  const c = JSON.parse(fs.readFileSync(p, "utf8"));
-  c.model ??= {};
-  fn(c);
-  fs.writeFileSync(p, JSON.stringify(c, null, 1));
-};
-
 test("a fresh atlas with its one dependency declared builds before any other agent stage, and analyze preserves hand edits", () => {
   const b = f.atlas("build");
   assert.equal(b.code, 0, b.out);
@@ -66,7 +58,7 @@ test("analyze writes the facts and the generated model, then fails with the mode
 
 test("container titles reach the model from atlas.json, the first matching component rule wins, and a rule's paths are globs", () => {
   const original = f.read("atlas.json");
-  setConfig((c) => {
+  f.setConfig((c) => {
     c.model.containers = [{ id: "store", title: "Backend", paths: ["packages/store/"] }, { id: "api", title: "packages/api", paths: ["packages/api/"] }];
     c.model.components = [
       { container: "store", id: "orders", title: "Orders", paths: ["packages/store/src/orders.ts"] },
@@ -110,7 +102,7 @@ test("code that imports a folder holding only test code analyzes to a model Like
 
 test("a misplaced key in atlas.json fails with its path", () => {
   const original = f.read("atlas.json");
-  setConfig((c) => { c.model.units = { externals: {} }; });
+  f.setConfig((c) => { c.model.units = { externals: {} }; });
   const c = f.atlas("check");
   assert.notEqual(c.code, 0);
   assert.match(c.out, /atlas\.json: .*\(model\.units\)/);

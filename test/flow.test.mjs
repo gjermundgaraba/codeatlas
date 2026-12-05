@@ -12,14 +12,6 @@ before(() => {
 });
 after(() => f?.cleanup());
 
-const setConfig = (fn) => {
-  const p = path.join(f.dir, "atlas.json");
-  const c = JSON.parse(fs.readFileSync(p, "utf8"));
-  c.model ??= {};
-  fn(c);
-  fs.writeFileSync(p, JSON.stringify(c, null, 1));
-};
-
 test("a repository without Effect gets its package bins and entryCalls as entries, atlas flow starts from them through a bin that loads its built code lazily, and members named like Object.prototype keys analyze", () => {
   f.writeRepo("packages/cli/package.json", JSON.stringify({ name: "@shop/cli", type: "module", bin: { shop: "./bin/shop.js" } }));
   f.writeRepo("packages/cli/bin/shop.js", `import("../dist/run.js").then(({ run }) => run(process.argv[2]));\n`);
@@ -39,7 +31,7 @@ export function serve() {
 `);
   f.git("add", ".");
   f.git("commit", "-qm", "Add a cli package");
-  setConfig((c) => { c.units = { entryCalls: [{ call: "schedule", kind: "worker" }] }; });
+  f.setConfig((c) => { c.units = { entryCalls: [{ call: "schedule", kind: "worker" }] }; });
   const a = f.atlas("analyze");
   assert.equal(a.code, 0, a.out);
   assert.ok(!fs.existsSync(path.join(f.dir, "facts/units.json")), "the fixture has no Effect");
@@ -52,7 +44,7 @@ export function serve() {
     assert.equal(r.code, 0, r.out);
     assert.ok(JSON.parse(r.out).steps.some((s) => s.flow.scope === "packages/cli/src/run.ts#run"), r.out);
   }
-  setConfig((c) => { delete c.units; });
+  f.setConfig((c) => { delete c.units; });
 });
 
 test("atlas flow traces each --then hop even when an earlier hop reached it, without repeating a step", () => {

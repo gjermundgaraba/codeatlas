@@ -12,14 +12,6 @@ before(() => {
 });
 after(() => f?.cleanup());
 
-const setConfig = (fn) => {
-  const p = path.join(f.dir, "atlas.json");
-  const c = JSON.parse(fs.readFileSync(p, "utf8"));
-  c.model ??= {};
-  fn(c);
-  fs.writeFileSync(p, JSON.stringify(c, null, 1));
-};
-
 test("atlas flow --to tries each queue reader on its own, whichever order the readers come in", () => {
   const file = "packages/api/src/server.ts";
   const scope = (name) => ({ id: `${file}#${name}`, file, name, start: 1, end: 6, fn: true });
@@ -60,7 +52,7 @@ test("the component views analyze writes open readable and stay within the view 
   }
   f.git("add", ".");
   f.git("commit", "-qm", "hub and chain");
-  setConfig((c) => {
+  f.setConfig((c) => {
     c.model.containers = ["store", "api", "hub", "chain"].map((id) => ({ id, title: `packages/${id}`, paths: [`packages/${id}/`] }));
     c.model.components = [
       ...mods.map((i) => ({ container: "hub", id: `m${i}`, title: `m${i}`, paths: [`packages/hub/src/m${i}/`] })),
