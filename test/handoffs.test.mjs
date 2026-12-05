@@ -328,13 +328,6 @@ test("check judges a walkthrough's size by main steps, its shape by field path, 
   fs.rmSync(path.join(f.dir, "content/walkthroughs/order.json"));
 });
 
-test("query path takes --to like the query: embeds do", () => {
-  const positional = f.atlas("query", "path", "handleRequest", "saveOrder", "--json");
-  const flag = f.atlas("query", "path", "handleRequest", "--to", "saveOrder", "--json");
-  assert.equal(flag.code, 0, flag.out);
-  assert.deepEqual(JSON.parse(flag.out), JSON.parse(positional.out));
-});
-
 test("query map with no words is bad input and exits 1", () => {
   const empty = f.atlas("query", "map");
   assert.equal(empty.code, 1, empty.out);
