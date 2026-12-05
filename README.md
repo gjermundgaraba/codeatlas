@@ -36,17 +36,16 @@ Serve the result with any static server, such as `python3 -m http.server -d buil
 
 ## Layout
 
-- `bin/atlas.ts`: the CLI.
-- `lib/analyze/`: fact extraction (`graph.ts`, `ts.ts` for JS/TS, `effect.ts` for Effect units, `calls.ts` for call sites, `python.py` for Python definitions, imports and call sites, `git-signals.ts` for hotspots and co-change, `cluster.py`, `summary.ts`, `model.ts`, `units-model.ts` for components from framework units).
-- `lib/rules.ts`, `lib/rules-site.ts`: architecture rules and the Invariants page.
-- `lib/check.ts`, `lib/refresh.ts`, `lib/content.ts`, `lib/query.ts`, `lib/query-core.ts`, `lib/explore.ts`: the gate, drift tracking, content conventions, structural queries (the core runs in Node and in the browser), and the Explore and matrix pages with `query:` embeds.
-- `lib/reflexion.ts`, `lib/reflexion-site.ts`: the declared-vs-actual comparison and its page.
-- `lib/flow.ts`: flow skeletons for walkthroughs.
-- `lib/site.ts`, `site/assets/`, `site/src/`: the static site, including the walkthrough player and the embedded LikeC4 viewer. `lib/figure.ts` lays out and draws every page diagram at build time: flows and model views with ELK, walkthroughs as lanes. Its interactive parts (citation popovers, the walkthrough player, theme and filters) are Effect UI components in `site/src/`, which `atlas build` bundles with esbuild into `assets/site.js`.
+Each layer imports only the layers above it in this list.
+
+- `lib/core/`: file, git and process access, `atlas.json`'s schema, graph algorithms, text and HTML helpers, and figure layout and drawing (ELK and lanes).
+- `lib/facts/`: what `atlas analyze` computes and every technique reads: the extractors in `analyze/` (TypeScript, calls, Effect units, Python, Go, git signals, clustering, `SUMMARY.md`), component ownership, the fact schemas and the dependency and call-graph queries.
+- `lib/claims/`: citations, claims, audits, pages and `atlas refresh`. Every technique's claims go through these, so `atlas check` stays the one judge.
+- `lib/techniques/<name>/`: one folder per technique the atlas uses (query, walkthrough, views, diff, model, rules, reflexion, charts, agent-files, evals, timeline), holding its logic, commands, check, site pages and embeds, stylesheets in `assets/` and browser components in `browser/`. `technique.ts` is the interface they implement. A technique imports another only through its `index.ts`, and only along these edges: diff uses query, rules and reflexion; reflexion uses model.
+- The surfaces, which run every technique in the list in `lib/techniques/index.ts`: `lib/check.ts`, `lib/site/build.ts`, `bin/atlas.ts` and `site/src/main.ts`, which `atlas build` bundles with esbuild into `assets/site.js`. Adding a technique is a folder, a line in that list and, when it has browser components, a line in `main.ts`.
 - `skills/codebase-atlas/`: the skill (`SKILL.md`) and the stage briefs (`briefs/*.md`). `.agents/skills/codebase-atlas` links to it so agents working in this directory find it.
 - `.agents/skills/` (other than that link): skills for agents changing codeatlas itself, such as specs, reviews and landing a PR. They are not part of the product.
 - `templates/walkthrough.example.json`: the walkthrough schema by example.
-- `lib/diff.ts`, `lib/diff-site.ts`: `atlas diff` and its page.
 - `examples/atlas-ci.yml`: a CI job that publishes the change page for each pull request and keeps an atlas honest as the target changes.
 
 ## Content conventions

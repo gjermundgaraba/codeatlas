@@ -17,6 +17,6 @@
     "lib"
   ],
   "exclude": [
-    "lib/techniques/*/browser"
+    "lib/**/browser"
   ]
 }

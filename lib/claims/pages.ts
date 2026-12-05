@@ -1,6 +1,5 @@
 import path from "node:path";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import { marked, type Token, type Tokens } from "marked";
 import { listFiles, readText, type Atlas } from "../core/io.ts";
 import { CITE_RE, markdownLines } from "./citations.ts";
@@ -37,15 +36,15 @@ export function parsePage(rel: string, raw: string) {
   return { slug, meta, body, bodyOffset, kind, title: meta.title ?? h1 ?? slug, group: meta.group ?? GROUP_OF_KIND[kind], order: meta.order ?? 100 };
 }
 
-export const EMBED_RE = /!\[([^\]]*)\]\((view|walkthrough|model|chart|eval|agentfile|query):([^)\s]+)\)/g;
-export const pageEmbeds = (text: string) => markdownLines(text).flatMap(({ line, prose }, li) => prose ? [...line.matchAll(EMBED_RE)].map((m) => ({ caption: m[1], kind: m[2], arg: m[3], li })) : []);
+export const embedPattern = (kinds: readonly string[]) => new RegExp(`!\\[([^\\]]*)\\]\\((${kinds.join("|")}):([^)\\s]+)\\)`, "g");
+export interface Embed { kind: string; arg: string; caption: string; file: string; slug: string; at: string; page: boolean }
+export const proseEmbeds = (re: RegExp, text: string, file: string, slug: string, offset: number, page: boolean): Embed[] =>
+  markdownLines(text).flatMap(({ line, prose }, li) => prose ? [...line.matchAll(re)].map((m) => ({ caption: m[1]!, kind: m[2]!, arg: m[3]!, file, slug, at: `${file}:${li + 1 + offset}`, page })) : []);
 
 const FACTS_RE = /\(facts:[^)]*\)/g;
 
-const embedOnly = (t: Token | undefined) => (t?.type === "paragraph" || t?.type === "text") && !t.raw.replace(EMBED_RE, "").trim();
-const EMBED_AT_END_RE = new RegExp(`:\\s*${EMBED_RE.source}\\s*$`);
-
-function uncitedEnding(text: string, beforeEmbed: boolean) {
+function uncitedEnding(EMBED_RE: RegExp, text: string, beforeEmbed: boolean) {
+  const EMBED_AT_END_RE = new RegExp(`:\\s*${EMBED_RE.source}\\s*$`);
   if (/\bUNVERIFIED:/.test(text)) return null;
   const citedThrough = Math.max(0, ...[...text.matchAll(CITE_RE), ...text.matchAll(FACTS_RE)].map((m) => m.index + m[0].length));
   const rest = text.slice(citedThrough);
@@ -55,9 +54,10 @@ function uncitedEnding(text: string, beforeEmbed: boolean) {
 }
 
 const lineCount = (raw: string) => raw.replace(/\n+$/, "").split("\n").length;
-export function uncitedEndings(markdown: string) {
+export function uncitedEndings(EMBED_RE: RegExp, markdown: string) {
   const out: { line: number; text: string }[] = [];
-  const judge = (line: number, text: string, beforeEmbed = false) => { const tail = uncitedEnding(text, beforeEmbed); if (tail) out.push({ line, text: tail }); };
+  const embedOnly = (t: Token | undefined) => (t?.type === "paragraph" || t?.type === "text") && !t.raw.replace(EMBED_RE, "").trim();
+  const judge = (line: number, text: string, beforeEmbed = false) => { const tail = uncitedEnding(EMBED_RE, text, beforeEmbed); if (tail) out.push({ line, text: tail }); };
   const walk = (tokens: readonly Token[], line: number, after: Token | undefined) => {
     for (const [i, t] of tokens.entries()) {
       const next = tokens.slice(i + 1).find((x) => x.type !== "space") ?? after;

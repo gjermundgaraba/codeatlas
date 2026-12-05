@@ -1,3 +1,4 @@
+import { Marked } from "marked";
 import { esc } from "./text.ts";
 import { type CitedMap, chipLabel, nameParts } from "./labels.ts";
 
@@ -23,3 +24,8 @@ export function bars(items: Bar[], fmt: (v: number) => string) {
   const max = Math.max(...items.map((i) => i.value), 1);
   return `<div class="chart-bars">${items.map((i) => `<span class="lab">${code(i.label)}</span><span class="bar${i.ctx ? " ctx" : ""}" style="width:${(100 * i.value) / max}%"></span><span class="val">${esc(fmt(i.value))}</span>`).join("")}</div>`;
 }
+
+export const marked = new Marked({ renderer: { codespan: ({ text }) => code(text) } });
+
+export const diagramFigure = (title: string, svg: string, caption: string, more = "") =>
+  figure(svg, `${withCode(caption.replace(/([^.])$/, "$1."))}${caption ? " " : ""}Select an arrow or box for the code behind it.${more}`, title);

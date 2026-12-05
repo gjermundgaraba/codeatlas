@@ -245,3 +245,4 @@ export const drawFigure = <R>(id: string, title: string, laid: Laid<R>, cite: (r
   const defs = colors.map((c) => `<marker id="${marker(c)}" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0L6,3L0,6z" fill="${c}"/></marker>`);
   return `<svg class="dg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${laid.width} ${laid.height}" width="${laid.width}" style="min-width:${Math.ceil(laid.width * READABLE_SCALE)}px" role="group" aria-label="${esc(plainText(title))}"><defs>${defs.join("")}</defs>${groups.join("")}${wires.join("")}${titles.join("")}${boxes.join("")}${labels.join("")}</svg>`;
 };
+export interface CodeRef { path: string; start: number; end: number; text: string }

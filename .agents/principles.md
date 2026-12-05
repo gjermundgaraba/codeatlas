@@ -4,7 +4,7 @@ These are Gjermund Garaba's preferences for codeatlas, said about cosmos-bot and
 
 Each principle quotes what Gjermund actually said, with the example or decision that showed what he meant. A quoted preference settles arguments that a paraphrase reopens.
 
-1. **Simple, simple, simple.** Pick the design with the least to know: the fewest parts, states, settings, copies and special cases. Simple means less to understand, not fewer lines or a smaller diff: a shared module is simpler where it replaces two drifting copies of one rule, as `citationGroups` in `lib/content.ts` serves both `check` and the site.
+1. **Simple, simple, simple.** Pick the design with the least to know: the fewest parts, states, settings, copies and special cases. Simple means less to understand, not fewer lines or a smaller diff: a shared module is simpler where it replaces two drifting copies of one rule, as `citationGroups` in `lib/claims/citations.ts` serves both `check` and the site.
 
    > "just keep things simple, simple, simple"
 

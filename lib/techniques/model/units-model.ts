@@ -1,5 +1,4 @@
 import path from "node:path";
-import type { ast } from "likec4";
 import { citation } from "../../claims/citations.ts";
 import { plural, q, sample } from "../../core/text.ts";
 import type { AtlasConfig } from "../../core/config.ts";

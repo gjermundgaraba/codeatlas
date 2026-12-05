@@ -1,6 +1,6 @@
 import path from "node:path";
 import { buildSync } from "esbuild";
-import { ROOT } from "../core/config.ts";
+import { ROOT } from "./config.ts";
 
 export const siteScript = () =>
   buildSync({

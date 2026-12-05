@@ -2,11 +2,14 @@ import { esc, pluralWord } from "../../core/text.ts";
 import type { CitedMap } from "../../core/labels.ts";
 import { code, withCode, type CiteChip } from "../../core/html.ts";
 import type { EvidenceRow } from "../../facts/schema.ts";
-import { type RuleResult, type RulesResult, type Violation, ruleCounts } from "./rules.ts";
+import * as Effect from "effect/Effect";
+import { plural } from "../../core/text.ts";
+import { type RuleResult, type RulesResult, type Violation, describeRules, ruleCounts } from "./rules.ts";
+import type { SitePart } from "../technique.ts";
 
 const STATUS_BADGE: Record<string, string> = { holds: "confirmed", "holds with exceptions": "exceptions", violated: "wrong", invalid: "invalid" };
 
-export function invariantsPage(result: RulesResult, { render, cite }: { render: (md: string) => { html: string; ev: CitedMap }; cite: CiteChip }) {
+function invariantsPage(result: RulesResult, { render, cite }: { render: (md: string) => { html: string; ev: CitedMap }; cite: CiteChip }) {
   const byId = new Map(result.rules.map((r) => [r.id, r]));
   const badge = (r: RuleResult) => `<span class="badge ${STATUS_BADGE[r.status!]}">${esc(r.status)}</span>`;
   let fence: string | null = null, pending: string | null = null;
@@ -50,3 +53,13 @@ ${r.errors.length ? `<ul>${r.errors.map((e) => `<li class="marker">${esc(e)}</li
   const body = html.replace("<!--rules-summary-->", summary).replace(/<!--rule:([^>]+)-->/g, (_, id: string) => (byId.has(id) ? panel(byId.get(id)!) : ""));
   return { body: `<article class="prose">${body}</article>`, ev };
 }
+
+export const rulesSite = (rules: RulesResult | null) => Effect.succeed<SitePart>(!rules ? {} : {
+  nav: [{ group: "Architecture", href: "invariants.html", title: "Invariants", order: 30 }],
+  cards: [{ order: 50, href: "invariants.html", title: "Invariants", sub: `${plural(rules.summary.rules, "architecture rule")}: ${describeRules(rules.summary)}` }],
+  claimHref: { rules: (c) => `${c.page}.html` },
+  render: (r) => {
+    const { body, ev } = invariantsPage(rules, { render: (md) => r.renderMarkdown(md, "invariants.html", "invariants"), cite: r.cite });
+    return [["invariants.html", r.shell("invariants.html", "Invariants", body, ev)]];
+  },
+});

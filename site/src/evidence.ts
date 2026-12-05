@@ -2,7 +2,6 @@ import type { Cited } from "../../lib/core/labels.ts";
 
 export const evidence: Record<string, Cited> = {};
 
-export const readIsland = <A>(el: Element | null): A | undefined => (el?.textContent ? JSON.parse(el.textContent) : undefined);
 
 const sources = new Map<string, Promise<string | null>>();
 const source = (f: string) => {

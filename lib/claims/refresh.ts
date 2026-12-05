@@ -19,7 +19,7 @@ type RefreshResult = typeof RefreshResult.Type;
 
 export const loadRefresh = (atlas: Atlas) => readDecoded(RefreshResult, atlas.build("refresh.json"), "rerun `atlas refresh`");
 
-export const refresh = (atlas: Atlas, rev = "HEAD", { relink = false } = {}) => Effect.gen(function* () {
+export const refresh = (atlas: Atlas, rev: string, { relink, prose }: { relink: boolean; prose: readonly string[] }) => Effect.gen(function* () {
   const claims = yield* loadClaims(atlas);
   if (!claims.length) return yield* new AtlasError({ message: "no build/claims.jsonl; run `atlas check` first" });
   const head = claims[0]!.head;
@@ -49,16 +49,16 @@ export const refresh = (atlas: Atlas, rev = "HEAD", { relink = false } = {}) => 
     else if (moves.length) moved.push({ id: c.id, page: c.page, moves });
     else ok++;
   }
-  const result: RefreshResult = { from: head, to: target, changedFiles: changed.size, ok, moved, stale, gone, relinked: relink ? yield* relinkCitations(atlas, moved) : undefined };
+  const result: RefreshResult = { from: head, to: target, changedFiles: changed.size, ok, moved, stale, gone, relinked: relink ? yield* relinkCitations(atlas, moved, prose) : undefined };
   yield* writeJSON(atlas.build("refresh.json"), result);
   return result;
 });
 
-const relinkCitations = (atlas: Atlas, moved: Moved[]) => Effect.gen(function* () {
+const relinkCitations = (atlas: Atlas, moved: Moved[], prose: readonly string[]) => Effect.gen(function* () {
   const moves = new Map(moved.flatMap((m) => m.moves).map((e) => [citation(e.path, e.start, e.end), citation(e.path, e.newStart, e.newEnd)]));
   let n = 0;
-  const rules = atlas.content("rules.md");
-  for (const file of [...(yield* listFiles(atlas.content("pages"), ".md")), ...((yield* exists(rules)) ? [rules] : [])]) {
+  const extra = yield* Effect.filter(prose.map((f) => atlas.content(f)), exists);
+  for (const file of [...(yield* listFiles(atlas.content("pages"), ".md")), ...extra]) {
     const text = yield* readText(file);
     const relinked = text.replace(/⟦[^⟧]+⟧/g, (old) => { const neu = moves.get(old); if (neu) n++; return neu ?? old; });
     if (relinked !== text) yield* writeText(file, relinked);

@@ -44,3 +44,5 @@ export const loadAudits = (atlas: Atlas) =>
     Effect.map(Effect.forEach(files, (f) => Effect.map(readText(f), (raw) => decodeJSONL(VerdictRow, raw).map((r) => ({ file: path.basename(f), ...r })))), (rows) => rows.flat()));
 
 export interface EvidenceRange { path: string; start: number; end: number }
+export const titleClaim = (claims: Claim[], kind: Claim["kind"], slug: string, title: string, before: number) =>
+  claims.push({ id: `${slug}#title`, key: hash16(`${slug}\ntitle\n${title}`), kind, page: slug, claim: title, evidence: claims.slice(before).flatMap((c) => c.evidence) });

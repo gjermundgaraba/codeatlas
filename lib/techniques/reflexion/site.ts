@@ -1,3 +1,5 @@
+import * as Effect from "effect/Effect";
+import type { SitePart } from "../technique.ts";
 import { CITE_RE, citedRange } from "../../claims/citations.ts";
 import { esc } from "../../core/text.ts";
 import type { CitedMap } from "../../core/labels.ts";
@@ -10,7 +12,7 @@ import { EDGES } from "../../facts/edges.ts";
 const EVIDENCE_SHOWN = 40;
 const HEADINGS: Record<ReflexionLevelId, string> = { container: "Containers", component: "Components", unit: "Units" };
 
-export function reflexionPage(r: Reflexion, cite: CiteChip) {
+function reflexionPage(r: Reflexion, cite: CiteChip) {
   const ev: CitedMap = {};
   const short = (id: string) => id.replace(/^system\./, "");
   const evidenceItem = (i: ReflexionRow["items"][number]) => `<li>${cite(ev, { path: i.file, start: i.line, end: i.line }, i.detail)} ${esc(i.detail)}${/^(import|ref)/.test(i.kind) || i.targetLine ? ` <span class="ui-muted">→ ${esc(i.to.split("#")[0])}${i.targetLine ? `:${i.targetLine}` : ""}</span>` : ""}</li>`;
@@ -49,3 +51,9 @@ ${r.unchecked.length ? `<h2 id="rx-unchecked">Declared but not checkable</h2><p 
 ${island(data, "rx-data")}`;
   return { body, ev };
 }
+
+export const reflexionSite = (r: Reflexion | null) => Effect.succeed<SitePart>(!r ? {} : {
+  nav: [{ group: "Architecture", href: "reflexion.html", title: "Declared vs actual", order: 15 }],
+  cards: [{ order: 60, href: "reflexion.html", title: "Declared vs actual", sub: "The architecture model checked against the dependencies in the code" }],
+  render: (s) => { const { body, ev } = reflexionPage(r, s.cite); return [["reflexion.html", s.shell("reflexion.html", "Reflexion", body, ev)]]; },
+});

@@ -4,12 +4,13 @@ import { CITE_RE } from "../../claims/citations.ts";
 import { ROOT } from "../../core/config.ts";
 import { esc, plural } from "../../core/text.ts";
 import { type CitedMap, linker } from "../../core/labels.ts";
-import { type Change, type Changed, type EdgeRisk, type Shown, loadChangeNarration, type ChangeNarration } from "./schema.ts";
+import { type Change, type Changed, type EdgeRisk, type Shown, loadChangeNarration, readChange, type ChangeNarration } from "./schema.ts";
 import { drawFigure, layoutGraph, themedBox, themedLine, type Arrow, type Box, type Paint } from "../../core/figure.ts";
-import { loadLines, readText, type Atlas } from "../../core/io.ts";
+import { listFiles, loadLines, readText, type Atlas } from "../../core/io.ts";
+import type { SiteLoad, SitePart } from "../technique.ts";
 import { fileOf } from "./change-diagram.ts";
 import { lineTotals } from "./diff.ts";
-import { siteScript } from "../../site/script.ts";
+import { siteScript } from "../../core/bundle.ts";
 import { chip, code, commitChip, figure, island, withCode } from "../../core/html.ts";
 import { EDGES } from "../../facts/edges.ts";
 
@@ -152,3 +153,17 @@ ${island(ev, "ev")}<script>${inline(siteScript())}</script></body></html>`;
 
 export const diagramImage = (svg: string) =>
   Effect.map(assets(["site/assets/kit.css", "site/assets/diagram.css"]), (css) => svg.replace("<defs>", `<style>${css}\n.dg { background: var(--background); }</style><defs>`));
+
+export const diffSite = ({ atlas }: SiteLoad) => Effect.gen(function* () {
+  const changes = (yield* Effect.forEach(yield* listFiles(atlas.facts("changes"), ".json"), (f) => readChange(atlas, path.basename(f, ".json")))).flatMap((c) => (c ? [c] : [])).sort((a, b) => a.date.localeCompare(b.date));
+  const pages = yield* Effect.forEach(changes, (c) => Effect.map(changePage(atlas, c), (page) => ({ ...c, page })));
+  const card = (href: string, t: string, s: string) => `<a class="card" href="${href}"><span class="t">${withCode(t)}</span><span class="s">${withCode(s)}</span></a>`;
+  return {
+    nav: changes.map((c) => ({ group: "Changes", href: `changes/${c.id}.html`, title: c.title.slice(0, 60), order: 50 })),
+    pictures: changes.length ? [{ order: 30, render: () => `<h2>Recent changes</h2><div class="cards">${changes.slice(-6).reverse().map((c) => card(`changes/${c.id}.html`, c.title, c.headline)).join("")}</div>` }] : [],
+    render: (r) => pages.map((c) => {
+      const rel = `changes/${c.id}.html`;
+      return [rel, r.shell(rel, c.title, `<link rel="stylesheet" href="../assets/change.css">${c.page.body}`, c.page.ev)] as [string, string];
+    }),
+  } satisfies SitePart;
+});
