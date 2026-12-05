@@ -1,6 +1,6 @@
 # Handoff
 
-What passes between the agents that work in the repository: what a spec review brief holds, when a ticket's agent reports and in what shape, and who merges. The coordinator is whatever starts one agent session per issue and posts the project's news; a ticket's session starts its own reviewers, and every session reports to whatever started it, by the route its brief gives.
+What passes between the agents that work in the repository: what a spec review brief holds, when a ticket's agent reports and in what shape, and who merges. The coordinator is whatever starts one agent session per issue and posts the project's news; a ticket's session starts its own reviewers as subagents, whose final response is their reply, and reports to whatever started it, by the route its brief gives.
 
 ## A spec review brief
 
@@ -10,10 +10,9 @@ The ticket's agent starts the spec reviewer as `ticket-spec` says. Its brief hol
 - the issue's key and title, and a link to the spec;
 - the files the spec changes, on origin's main;
 - the requester's words, quoted, as the ticket brief gave them;
-- the neighbouring tickets;
-- how to reply: the route back to the ticket's session, to send the findings there once, the most important first, with the same findings in its final response.
+- the neighbouring tickets.
 
-The no-comments and deslop review briefs are in `landing-a-change`.
+The deslop review brief is in `landing-a-change`.
 
 ## When to report
 
