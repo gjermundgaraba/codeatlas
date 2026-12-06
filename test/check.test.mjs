@@ -18,7 +18,7 @@ test("a claim audited wrong passes check only once rewritten or re-audited, and 
   const first = f.atlas("check");
   assert.equal(first.code, 0, first.out);
   const firstClaims = fs.readFileSync(path.join(f.dir, "build/claims.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
-  const claim = firstClaims.find((c) => c.page === "overview"), modelClaim = firstClaims.find((c) => c.kind === "model");
+  const claim = firstClaims.find((c) => c.page === "overview");
   const row = { id: claim.id, key: claim.key, text: claim.claim, verdict: "wrong", note: "it is an in-memory array", by: "v1" };
   f.write("content/audits/v1.jsonl", [row, { ...row, by: undefined }].map((r) => JSON.stringify(r)).join("\n") + "\n");
   const malformed = f.atlas("check");
@@ -36,21 +36,18 @@ test("a claim audited wrong passes check only once rewritten or re-audited, and 
   const rewritten = f.read("build/claims.jsonl").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((c) => c.page === "overview");
   const reaudit = { id: rewritten.id, key: rewritten.key, text: rewritten.claim, verdict: "confirmed", note: "", by: "v1" };
   fs.appendFileSync(path.join(f.dir, "content/audits/v1.jsonl"), JSON.stringify(reaudit) + "\n");
-  f.write("content/audits/v2.jsonl", JSON.stringify({ id: modelClaim.id, key: modelClaim.key, text: modelClaim.claim, verdict: "confirmed", note: "", by: "v2" }) + "\n");
-  const built = f.atlas("build", "--no-model");
-  assert.equal(built.code, 0, `--no-model skips the model's audit rows with the model: ${built.out}`);
+  const built = f.atlas("build");
+  assert.equal(built.code, 0, built.out);
   assert.match(built.out, /audits: 1 audited \(1 confirmed\)/, "a re-audit is a row for the claim's current text");
   assert.match(f.read("build/site/overview.html"), /<span>1 audited \(1 confirmed\)<\/span>/, "the page counts the audits check counts");
-  assert.ok(f.read("build/claims.jsonl").includes(`"id":${JSON.stringify(modelClaim.id)}`), "a --no-model check keeps the model claims the last full check wrote");
-  assert.ok(!f.read("build/site/claims.html").includes(modelClaim.id), "a --no-model site shows only the claims its own check extracted");
   fs.rmSync(path.join(f.dir, "content/pages/overview.md"));
-  for (const file of ["v1.jsonl", "v2.jsonl"]) fs.rmSync(path.join(f.dir, "content/audits", file));
+  fs.rmSync(path.join(f.dir, "content/audits/v1.jsonl"));
 });
 
 test("a claim split mid-sentence is checked against every citation in its sentence", (t) => {
   t.after(() => fs.rmSync(path.join(f.dir, "content/pages/overview.md")));
   f.write("content/pages/overview.md", "# Overview\n\nThe API parses each body as JSON ⟦packages/api/src/server.ts#L4⟧, and the store keeps it ⟦packages/store/src/orders.ts#L4⟧. Health says ok ⟦packages/api/src/health.ts#L2⟧.\n");
-  const r = f.atlas("check", "--no-model");
+  const r = f.atlas("check");
   assert.equal(r.code, 0, r.out);
   const claims = f.read("build/claims.jsonl").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((c) => c.page === "overview");
   assert.deepEqual(claims.map((c) => [c.id, c.evidence.map((e) => e.path)]), [
@@ -111,7 +108,7 @@ test("atlas flow starts from a file:line inside a declaration, as the walkthroug
   assert.deepEqual(JSON.parse(r.out).steps.map((s) => s.code.map((c) => c.path)), [["packages/api/src/server.ts"], ["packages/store/src/orders.ts"]]);
   assert.deepEqual(JSON.parse(r.out).steps.map((s) => [s.from, s.to]), [[undefined, "api.src"], ["api.src", "store.src"]], "lanes are the model's components");
   f.write("content/walkthroughs/server.json", r.out);
-  const c = f.atlas("check", "--no-model").out;
+  const c = f.atlas("check").out;
   assert.match(c, /walkthrough\/server\/\S+: write its label and text/);
   assert.match(c, /walkthrough\/server: delete the flow fields/);
   assert.doesNotMatch(c, /walkthrough\/server: .*\(steps\./);
@@ -149,7 +146,7 @@ forbid: path:packages/store -> path:packages/api
   const claims = new Map(f.read("build/claims.jsonl").split("\n").filter(Boolean).map((l) => JSON.parse(l)).map((c) => [c.id, c]));
   const confirmed = (id, note) => ({ id, key: claims.get(id).key, text: claims.get(id).claim, verdict: "confirmed", note, by: "v1" });
   f.write("content/audits/invariants.jsonl", [confirmed("invariants#2", "Store boundary audit"), confirmed("fenced#2", "Page fence audit")].map((r) => JSON.stringify(r)).join("\n") + "\n");
-  const b = f.atlas("build", "--no-model");
+  const b = f.atlas("build");
   assert.equal(b.code, 0, b.out);
   assert.match(f.read("build/site/invariants.html"), /<p>Reason:[^\n]*<span class="badge confirmed"[^>]*Store boundary audit/);
   assert.match(f.read("build/site/fenced.html"), /The store keeps the orders\.[^\n]*<span class="badge confirmed"[^>]*Page fence audit/);

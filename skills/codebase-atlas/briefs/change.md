@@ -36,4 +36,4 @@ Work read-only on the target. Write only `{{ATLAS}}/content/changes/<id>.json`, 
 
 ## Done when
 
-`node <codeatlas>/bin/atlas.ts check --no-model` from {{ATLAS}} prints no problem for `change/<id>`, and `node <codeatlas>/bin/atlas.ts diff <base>..<head> --id <id>` rebuilds the page with your text; open `build/changes/<id>.html` and step through the chapters: each one should light the boxes it talks about, and the text should read well next to the diagram. Your final message gives the intent and anything you could not confirm.
+`node <codeatlas>/bin/atlas.ts check` from {{ATLAS}} prints no problem for `change/<id>`, and `node <codeatlas>/bin/atlas.ts diff <base>..<head> --id <id>` rebuilds the page with your text; open `build/changes/<id>.html` and step through the chapters: each one should light the boxes it talks about, and the text should read well next to the diagram. Your final message gives the intent and anything you could not confirm.

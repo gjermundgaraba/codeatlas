@@ -3,7 +3,11 @@
     "target": "es2023",
     "module": "esnext",
     "moduleResolution": "bundler",
-    "lib": ["es2023", "dom", "dom.iterable"],
+    "lib": [
+      "es2023",
+      "dom",
+      "dom.iterable"
+    ],
     "strict": true,
     "exactOptionalPropertyTypes": true,
     "noEmit": true,
@@ -13,5 +17,8 @@
     "verbatimModuleSyntax": true,
     "types": []
   },
-  "include": ["src"]
+  "include": [
+    "src",
+    "../lib/**/browser"
+  ]
 }

@@ -22,24 +22,24 @@ const diagram = (edges, extra = {}) => JSON.stringify({
 
 test("a diagram edge is checked like a citation", () => {
   f.write("content/views/order.json", diagram([{ from: "api", to: "store", label: "calls", evidence: "packages/api/src/server.ts#L5" }]));
-  const ok = f.atlas("check", "--no-model");
+  const ok = f.atlas("check");
   assert.equal(ok.code, 0, ok.out);
   const claims = f.read("build/claims.jsonl").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((c) => c.page === "view/order");
   assert.deepEqual(claims.map((c) => c.claim).sort(), ["An order reaches the store in one call", "handleRequest", "handleRequest calls saveOrder"], "the title is a claim the verifier audits, like each node and edge");
 
   f.write("content/views/order.json", diagram([{ from: "api", to: "store", label: "calls", evidence: "packages/api/src/server.ts#L50" }]));
-  assert.match(f.atlas("check", "--no-model").out, /view\/order edge 1 api -> store: packages\/api\/src\/server\.ts#L50-L50 range outside 1-6/);
+  assert.match(f.atlas("check").out, /view\/order edge 1 api -> store: packages\/api\/src\/server\.ts#L50-L50 range outside 1-6/);
 });
 
 test("a diagram edge must call the declaration it points at", () => {
   const edge = (to) => JSON.stringify({ title: "The API stores each order", nodes: [{ id: "api", label: "handleRequest" }, { id: "to", label: to }], edges: [{ from: "api", to: "to", label: "stores", evidence: "packages/api/src/server.ts#L5" }] });
   f.write("content/views/order.json", edge("db"));
-  assert.match(f.atlas("check", "--no-model").out, /view\/order edge 1 api -> to: packages\/api\/src\/server\.ts#L5-L5 calls or names saveOrder, not db/);
+  assert.match(f.atlas("check").out, /view\/order edge 1 api -> to: packages\/api\/src\/server\.ts#L5-L5 calls or names saveOrder, not db/);
   f.write("content/views/order.json", edge("saveOrder"));
-  const ok = f.atlas("check", "--no-model");
+  const ok = f.atlas("check");
   assert.equal(ok.code, 0, ok.out);
   f.write("content/views/order.json", edge("saveOrder").replace("api/src/server.ts#L5", "store/src/orders.ts#L3-L6"));
-  const own = f.atlas("check", "--no-model");
+  const own = f.atlas("check");
   assert.equal(own.code, 0, own.out);
   f.writeRepo("packages/api/src/audit.ts", 'import { saveOrder } from "../../store/src/orders.js";\nimport { db } from "../../store/src/db.js";\n\nexport const size = () => db.length;\nexport const keep = (o: { id: string }) => saveOrder(o);\n');
   f.writeRepo("packages/api/src/clock.ts", 'import { Context, Effect, Layer } from "effect";\n\nexport class Clock extends Context.Service<Clock, { readonly now: () => number }>()("Clock") {}\nexport const ClockLive = Layer.succeed(Clock, Clock.of({ now: () => Date.now() }));\nexport const stamp = Effect.gen(function* () {\n  const clock = yield* Clock;\n  return clock.now();\n});\n');
@@ -48,31 +48,31 @@ test("a diagram edge must call the declaration it points at", () => {
   f.git("commit", "-qm", "audit");
   assert.equal(f.atlas("analyze").code, 0);
   f.write("content/views/order.json", edge("saveOrder").replace("server.ts#L5", "audit.ts#L1-L4"));
-  const imported = f.atlas("check", "--no-model");
+  const imported = f.atlas("check");
   assert.equal(imported.code, 0, imported.out);
   f.write("content/views/order.json", edge("saveOrder").replace("server.ts#L5", "replay.ts#L4"));
-  const namespaced = f.atlas("check", "--no-model");
+  const namespaced = f.atlas("check");
   assert.equal(namespaced.code, 0, namespaced.out);
   f.write("content/views/order.json", edge("Clock").replace("server.ts#L5", "clock.ts#L7"));
-  const service = f.atlas("check", "--no-model");
+  const service = f.atlas("check");
   assert.equal(service.code, 0, service.out);
   fs.rmSync(path.join(f.dir, "content/views/order.json"));
 });
 
 test("a diagram edge without evidence, or to a missing node, fails check", () => {
   f.write("content/views/order.json", diagram([{ from: "api", to: "store", label: "calls" }, { from: "api", to: "db", label: "writes", evidence: "packages/store/src/db.ts" }]));
-  const r = f.atlas("check", "--no-model");
+  const r = f.atlas("check");
   assert.equal(r.code, 1);
   assert.match(r.out, /view\/order: Missing key \(edges\.0\.evidence\)/);
   assert.match(r.out, /view\/order: evidence must be path#La-Lb \(edges\.1\.evidence\)/);
   f.write("content/views/order.json", diagram([{ from: "api", to: "db", label: "writes", evidence: "packages/store/src/db.ts#L1" }]));
-  assert.match(f.atlas("check", "--no-model").out, /edge 1 api -> db: db is not a node/);
+  assert.match(f.atlas("check").out, /edge 1 api -> db: db is not a node/);
   fs.rmSync(path.join(f.dir, "content/views/order.json"));
 });
 
 test("a prose line on a cited page must end with a citation, a facts note or UNVERIFIED:, unless it asks a question", () => {
   f.write("content/pages/orders.md", "# Orders\n\nIt has 91 revisions and no tests.\n\nEach order is saved once (facts: hotspots).\n\nThe store saves each order\nand returns its ID. ⟦packages/store/src/orders.ts#L3-L6⟧ This can never fail.\n\nThe store hands off like this:\n\n![Hotspots](chart:hotspots)\n\nA colon before prose still needs one:\n\nIt ends here.\n\n<details><summary>Answers</summary>\n\n1. What does the API do?\n\n</details>\n\n- The store hands off like this:\n\n![Hotspots](chart:hotspots)\n");
-  const out = f.atlas("check", "--no-model").out;
+  const out = f.atlas("check").out;
   assert.match(out, /orders:3: ends without a citation: "It has 91 revisions and no tests\."/);
   assert.match(out, /orders:8: ends without a citation: "This can never fail\."/);
   assert.match(out, /orders:14: ends without a citation: "A colon before prose still needs one:"/);
@@ -80,11 +80,10 @@ test("a prose line on a cited page must end with a citation, a facts note or UNV
   assert.doesNotMatch(out, /orders:(5|7|10|12|20|24):/);
 });
 
-test("an embed must name an existing view, chart, eval or agent file, and --no-model names the model: embeds it skips", () => {
+test("an embed must name an existing view, chart, eval or agent file", () => {
   f.write("content/pages/orders.md", "# Orders\n\nThe API hands each order to the store. ⟦packages/api/src/server.ts#L3-L6⟧\n\n![Flow](view:nope)\n![Chart](chart:hotspotz)\n![Eval](eval:nope)\n![Draft](agentfile:NOPE.md)\n![Containers](model:containers)\n");
-  const out = f.atlas("check", "--no-model").out;
-  assert.match(out, /not checked \(--no-model\).*orders:9 model:containers/);
-  assert.match(out, /orders:5: view:nope has no content\/views\/nope\.json or \.html/);
+  const out = f.atlas("check").out;
+  assert.match(out, /orders:5: view:nope has no content\/views\/nope\.json or content\/views\/nope\.html/);
   assert.match(out, /orders:6: chart:hotspotz is not a chart/);
   assert.match(out, /orders:7: eval:nope has no content\/evals\/nope\.json/);
   assert.match(out, /orders:8: agentfile:NOPE\.md has no content\/agent-files\/NOPE\.md/);

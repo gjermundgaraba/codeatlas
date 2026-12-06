@@ -59,4 +59,4 @@ The site lays it out as a flow, boxes placed along the arrows; for calls in orde
 
 ## Done when
 
-`node <codeatlas>/bin/atlas.ts check --no-model` from {{ATLAS}} prints no problem in `guide.md` or your diagrams. A pending one may stay only when it names a walkthrough the plan gives another writer; fix any other. The orchestrator builds the site and looks at it once every writer is done. Your final message lists the reader questions from the plan that the guide answers and those it leaves to the walkthroughs or the model views.
+`node <codeatlas>/bin/atlas.ts check` from {{ATLAS}} prints no problem in `guide.md` or your diagrams. A pending one may stay only when it names a walkthrough the plan gives another writer or a model view the Model writer has not written yet; fix any other. The orchestrator builds the site and looks at it once every writer is done. Your final message lists the reader questions from the plan that the guide answers and those it leaves to the walkthroughs or the model views.

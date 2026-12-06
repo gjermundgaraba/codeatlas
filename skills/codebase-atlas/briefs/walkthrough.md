@@ -42,4 +42,4 @@ Write `text` from the code you printed, not from doc comments, and cite in `code
 
 ## Done when
 
-`node <codeatlas>/bin/atlas.ts check --no-model` from {{ATLAS}} prints no problem for your walkthrough. Your final message gives the flow's insight in one sentence and lists any hop you could not trace.
+`node <codeatlas>/bin/atlas.ts check` from {{ATLAS}} prints no problem for your walkthrough. Your final message gives the flow's insight in one sentence and lists any hop you could not trace.

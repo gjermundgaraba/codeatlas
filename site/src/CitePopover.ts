@@ -6,7 +6,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { citedBy, evidence } from "./evidence.ts";
-import { lineSpan, type Cited } from "../../lib/facts.ts";
+import { lineSpan, type Cited } from "../../lib/core/labels.ts";
 
 const HOVER_DELAY = 150, LEAVE_DELAY = 250;
 
