@@ -57,6 +57,13 @@ These are the project's own hard boundaries: reasons to keep handling for a corn
 - **Atlas content is never lost or corrupted.** The text agents wrote under `content/` is hours of their work that no command can recompute. A command writes only what it generates, such as `content/model/components.generated.c4` or the citations `refresh --relink` moves, and never drops or rewrites that text.
 - **Claim ids stay stable.** Audit rows and links point at them, so a change to how `citationGroups` splits claims renumbers what people already reviewed.
 
+## Standing rules
+
+Go-aheads and limits people set for agents in this project, such as a release that needs no go-ahead or who reviews what. Each is in the words of the person who set it, with who and when, and wins over the skills. When a person sets one, add it here in a PR.
+
+- "We can do larger redesigns, no problem", Gjermund Garaba, 2026-11-30, on starting the larger redesign issues instead of more fix rounds.
+- "this is the kind of small change i dont need to be asked about", Gjermund Garaba, 2026-12-07, of a one-sentence verbatim sync of software factory text.
+
 ## Enforced rules
 
 Each rule below came from review findings that repeated across PRs. Add a row when a correction repeats, following the `correct` skill, enforce it with a type, a test or an `atlas check` rule where one can, and drop the row once the mistake can't happen. An exception goes on the offending line as a `@ts-expect-error` comment for that line with its reason, and a temporary one also names its expiry date. The PR that adds an exception asks a maintainer to approve it.
