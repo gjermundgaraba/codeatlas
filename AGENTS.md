@@ -62,7 +62,7 @@ These are the project's own hard boundaries: reasons to keep handling for a corn
 Go-aheads and limits people set for agents in this project, such as a release that needs no go-ahead or who reviews what. Each is in the words of the person who set it, with who and when, and wins over the skills. When a person sets one, add it here in a PR.
 
 - "We can do larger redesigns, no problem", Gjermund Garaba, 2026-11-30, on starting the larger redesign issues instead of more fix rounds.
-- "this is the kind of small change i dont need to be asked about", Gjermund Garaba, 2026-12-07, of a one-sentence verbatim sync of software factory text.
+- "this is the kind of small change i dont need to be asked about", Gjermund Garaba, 2026-12-07, of a one-sentence verbatim copy of skill text.
 
 ## Enforced rules
 
